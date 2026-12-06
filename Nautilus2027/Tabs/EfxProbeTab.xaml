@@ -1,4 +1,4 @@
-<UserControl x:Class="Nautilus2027.EfxProbeTab"
+﻿<UserControl x:Class="Nautilus2027.EfxProbeTab"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:Nautilus2027">
@@ -50,27 +50,33 @@
             <StackPanel Grid.Column="1" HorizontalAlignment="Center">
                 <TextBlock Text="PROBE Converter" Style="{StaticResource ToolTitleTextBlockStyle}"/>
                 <Border x:Name="PROBEToolDragArea" Style="{StaticResource DragAreaStyle2}" Drop="ProbeDragDropHandler" MouseLeftButtonUp="ClickToBrowseProbeHandler">
-                    <TextBlock x:Name="PROBEToolDragAreaText" Text="Drag Scene / Object Zips, Folders or PROBE / SCENE / JSON / GLB / FBX Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
+                    <TextBlock x:Name="PROBEToolDragAreaText" Text="Drag Scene / Object Zips, Folders or PROBE (PR 1.0 / 2.1) / BORP / SCENE / JSON / GLB / FBX Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
                 </Border>
 
                 <!-- Output format -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="10,7,0,5">
-                    <TextBlock Text="PROBE:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"/>
+                    <TextBlock Text="PR 1.0:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="ProbeTargetPROBE" GroupName="ProbeTarget" Tag="PROBE" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
+                    <TextBlock Text="PR 2.1:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
+                    <RadioButton x:Name="ProbeTargetPR2" GroupName="ProbeTarget" Tag="PR2" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
+                    <TextBlock Text="BORP:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
+                    <RadioButton x:Name="ProbeTargetBORP" GroupName="ProbeTarget" Tag="BORP" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
                     <TextBlock Text="JSON:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="ProbeTargetJSON" GroupName="ProbeTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
                     <TextBlock Text="GLB:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="ProbeTargetGLB" GroupName="ProbeTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
                     <TextBlock Text="FBX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="ProbeTargetFBX" GroupName="ProbeTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
+                    <TextBlock Text="OBJ:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
+                    <RadioButton x:Name="ProbeTargetOBJ" GroupName="ProbeTarget" Tag="OBJ" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ProbeConvertButton_Click"
-                            ToolTip="PROBE -&gt; JSON (every light: name, type, position, direction, colour; exact back) or GLB / FBX (a ball per light, a cone for the sun; move / turn them in Blender); JSON / GLB / FBX -&gt; PROBE. A .SCENE converts the probe it uses (PROBE picked copies it out). The baked lighting grid is kept as it is. Results go to the tab's output folder (Settings): PROBE\&lt;format&gt;"/>
+                            ToolTip="BORP -&gt; PR 1.0 converts split cluster-ID / PCA-weight arrays into dense Sample records. PR 2.1 -&gt; PR 1.0 is allowed only for a complete, non-overlapping dense grid; sparse PR 2.1 stays sparse. BORP cannot store live-light records: when downgrading a probe that contains them, you will be asked before those records are discarded; all other unsupported or unrepresentable fields still block conversion. PR 1.0 / BORP -&gt; PR 2.1 writes one full-grid subvolume and a root search-tree node. JSON lets you edit, add and remove live lights (a BORP source is upgraded automatically when you add lights); GLB / FBX / OBJ include both the baked sample volume and live-light markers. Baked lighting still requires a Home-tool rebake after light edits. A .SCENE converts the probe it uses. Results go to the tab's output folder (Settings): PROBE\&lt;format&gt;"/>
                     <Button Content="Inspect" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ProbeInspectButton_Click"
-                            ToolTip="Show the version, grid and lights of each listed probe (or the probe a scene uses)"/>
+                            ToolTip="Show format/version, grid, sample integrity, subvolume/tree integrity and live-light details for each listed probe"/>
                     <Button Content="Preview" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ProbePreviewButton_Click"
-                            ToolTip="Open the 3D viewer on the probe's lights (the file on the clicked line first)"/>
+                            ToolTip="Open the 3D viewer on the baked probe sample grid and nearby live-light markers (the file on the clicked line first)"/>
                     <Button x:Name="PROBEToolClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearListHandler"/>
                 </StackPanel>
 

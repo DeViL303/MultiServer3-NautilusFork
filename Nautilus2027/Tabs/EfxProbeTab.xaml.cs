@@ -1,4 +1,4 @@
-#nullable disable
+﻿#nullable disable
 using System;
 using System.IO;
 using System.Linq;
@@ -83,9 +83,66 @@ namespace Nautilus2027
         private async void ProbeConvertButton_Click(object sender, RoutedEventArgs e)
         {
             string target = _probeTarget;
+            bool discardLiveLights = false;
+
+            // BORP has no live-light table. Ask once for the whole batch before allowing the
+            // explicitly lossy downgrade; other safety checks (sparse grids, PCA count,
+            // reserved fields and unknown trailing data) remain enforced by the converter.
+            if (string.Equals(target, "BORP", StringComparison.OrdinalIgnoreCase))
+            {
+                var files = FileListTools.ListedFiles(PROBEToolTextBox, ProbeExtensions);
+                var affected = new System.Collections.Generic.List<string>();
+                int totalLights = 0;
+                foreach (var file in files)
+                {
+                    try
+                    {
+                        int lightCount = AtmosEfxConverter.ProbeLiveLightDowngradeCount(file, out string sourceFormat);
+                        if (lightCount > 0)
+                        {
+                            affected.Add($"{Path.GetFileName(file)} ({sourceFormat}): {lightCount:N0} live-light record(s)");
+                            totalLights += lightCount;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        // The normal conversion report will show the detailed per-file error.
+                        Main.LogDebugInfo($"PROBE downgrade preflight: {Path.GetFileName(file)}: {ex.Message}");
+                    }
+                }
+
+                if (affected.Count > 0)
+                {
+                    const int maxShown = 12;
+                    var message = new StringBuilder();
+                    message.AppendLine("BORP cannot store editable scene-light records.");
+                    message.AppendLine();
+                    message.AppendLine($"{totalLights:N0} live-light record(s) in {affected.Count:N0} file(s) will be removed from the BORP output.");
+                    message.AppendLine();
+                    message.AppendLine("The baked lighting grid, cluster coefficients and supported per-sample flags will be retained. The live lights (their type, position, colour, direction and other settings) will NOT be saved in the BORP file. This may change the result if your tools or game use those editable light records separately from the baked volume.");
+                    message.AppendLine();
+                    message.AppendLine("This cannot be undone from the BORP file alone. Keep the original PR file, or choose No and export its lights to JSON first.");
+                    message.AppendLine();
+                    message.AppendLine("Files affected:");
+                    foreach (var item in affected.Take(maxShown)) message.AppendLine("  • " + item);
+                    if (affected.Count > maxShown) message.AppendLine($"  … and {affected.Count - maxShown:N0} more file(s)");
+                    message.AppendLine();
+                    message.Append("Do you want to continue and discard these live-light records?");
+
+                    var answer = MessageBox.Show(message.ToString(), "Confirm lossy PROBE → BORP conversion",
+                        MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                    if (answer != MessageBoxResult.Yes)
+                    {
+                        TemporaryMessageHelper.ShowTemporaryMessage(PROBEToolDragAreaText, "BORP conversion cancelled; no files were changed.", 3000);
+                        return;
+                    }
+                    discardLiveLights = true;
+                }
+            }
+
             var overwrite = Main._settings.FileOverwriteBehavior;
             await ModelToolTab.RunConversion(PROBEToolTextBox, PROBEToolDragAreaText, ProbeExtensions, "PROBE Converter", target,
-                file => AtmosEfxConverter.ConvertProbe(file, target, ProbeOutputDirectory(target), overwrite));
+                file => AtmosEfxConverter.ConvertProbe(file, target, ProbeOutputDirectory(target), overwrite, discardLiveLights));
         }
 
         private async void ProbeInspectButton_Click(object sender, RoutedEventArgs e) =>

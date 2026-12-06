@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="Nautilus2027.AnimationToolTab"
+<UserControl x:Class="Nautilus2027.AnimationToolTab"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:Nautilus2027">
@@ -32,10 +32,17 @@
                     <RadioButton x:Name="AnimationTargetGLB" GroupName="AnimationTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="AnimationTargetRadio_Checked"/>
                     <TextBlock Text="FBX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="AnimationTargetFBX" GroupName="AnimationTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="AnimationTargetRadio_Checked"/>
+                    <TextBlock Text="Encoding:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="10,5,4,5" Foreground="White" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="AnimationEncodingComboBox" Width="160" Height="22" Padding="2" FontSize="11" Margin="1,0" SelectedIndex="0"
+                              Style="{StaticResource DarkModeComboBoxStyle}" SelectionChanged="AnimationEncoding_SelectionChanged"
+                              ToolTip="Full Hermite is the broad compatibility encoding. Packed Hermite writes AC11 type 4 with exact 32-bit float components (256 bits per key); this is not yet size-optimised and can be much larger than game-packed clips.">
+                        <ComboBoxItem Content="Full Hermite" Tag="FULL"/>
+                        <ComboBoxItem Content="Packed Hermite (exact)" Tag="PACKED"/>
+                    </ComboBox>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="AnimationConvertButton_Click"
-                            ToolTip="ANI -&gt; GLB (exact) or FBX (baked 30 fps, skinned), with the skeleton and a skinned model found beside it; GLB / FBX -&gt; ANI (one clip per animation / take). Results go to the tab's output folder (Settings): ANI\&lt;format&gt;"/>
+                            ToolTip="ANI -&gt; ANI converts to the selected AC11 channel encoding (full-Hermite or packed-Hermite); locomotion payloads are refused because they are not yet preserved. ANI -&gt; GLB / FBX exports the clip; GLB / FBX -&gt; ANI uses the selected encoding. Results go to the tab's output folder (Settings): ANI\&lt;format\&gt;"/>
                     <Button Content="Inspect" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="AnimationInspectButton_Click"
                             ToolTip="Show joints, channels, keys and the matching skeleton / model for each listed file"/>
                     <Button Content="Preview" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="AnimationPreviewButton_Click"
@@ -62,10 +69,18 @@
                     <RadioButton x:Name="SkeletonTargetGLB" GroupName="SkeletonTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="SkeletonTargetRadio_Checked"/>
                     <TextBlock Text="FBX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="SkeletonTargetFBX" GroupName="SkeletonTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="SkeletonTargetRadio_Checked"/>
+                    <TextBlock Text="Face rig:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="10,5,4,5" Foreground="White" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="SkeletonFaceRigComboBox" Width="142" Height="22" Padding="2" FontSize="11" Margin="1,0"
+                              SelectedIndex="0" IsEnabled="True" Style="{StaticResource DarkModeComboBoxStyle}"
+                              ToolTip="SKN files share the same SK08 container. This selects the supplied face-rig profile only; body skeletons are identical across the two sample generations.">
+                        <ComboBoxItem Content="Keep source" Tag="PRESERVE"/>
+                        <ComboBoxItem Content="Legacy face" Tag="LEGACY"/>
+                        <ComboBoxItem Content="Extended face" Tag="EXTENDED"/>
+                    </ComboBox>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="SkeletonConvertButton_Click"
-                            ToolTip="SKN -&gt; GLB / FBX (with a skinned model that uses it, when found beside it); GLB / FBX -&gt; SKN. Results go to the tab's output folder (Settings): SKN\&lt;format&gt;"/>
+                            ToolTip="SKN -&gt; GLB / FBX; GLB / FBX -&gt; SKN; or convert the supplied canonical face rig between Legacy and Extended profiles. The SKN container stays SK08. Results go to the tab's output folder (Settings): SKN\&lt;format&gt;"/>
                     <Button Content="Inspect" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="SkeletonInspectButton_Click"
                             ToolTip="Show joints, channels, keys and the matching skeleton / model for each listed file"/>
                     <Button Content="Preview" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="SkeletonPreviewButton_Click"

@@ -13,6 +13,9 @@
   <ItemGroup>
     <!-- one-body HKX exported by the HDK: the writer reuses its header and containers -->
     <EmbeddedResource Include="HKX_TEMPLATE.HKX" LogicalName="Mdl2Hkx.HKX_TEMPLATE.HKX" />
+    <EmbeddedResource Include="HKX_MESH_CLASS_TEMPLATE.HKX" LogicalName="Mdl2Hkx.HKX_MESH_CLASS_TEMPLATE.HKX" />
+    <!-- User-supplied Home Havok 3.3 PIN fixture: one hkRigidBody + hkFixedRigidMotion + hkConvexVerticesShape. -->
+    <EmbeddedResource Include="LEGACY33_PIN_TEMPLATE.HKX" LogicalName="Mdl2Hkx.LEGACY33_PIN_TEMPLATE.HKX" />
   </ItemGroup>
 
 </Project>

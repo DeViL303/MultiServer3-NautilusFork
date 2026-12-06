@@ -25,6 +25,9 @@ namespace Nautilus2027.Formats
             public int VirtualFixupsOffset;
             public int ExportsOffset;
             public int ImportsOffset;
+            // EndOffset is normalized to the effective section byte length. Older Havok 3.x
+            // packfiles store 0xFFFFFFFF here and use ImportsOffset as the section end.
+            public int DeclaredEndOffset;
             public int EndOffset;
         }
 
@@ -40,6 +43,7 @@ namespace Nautilus2027.Formats
         public int ContentsClassNameSectionOffset;
         public string ContentsVersion = "";
         public int Flags;
+        public int MaxPredicate;
         public List<Section> Sections = new List<Section>();
         /// <summary>Class of the root object (e.g. hkRootLevelContainer), if it could be read.</summary>
         public string RootClassName;
@@ -102,6 +106,7 @@ namespace Nautilus2027.Formats
             hkx.ContentsClassNameSectionOffset = I32(0x24);
             hkx.ContentsVersion = ReadCString(data, 0x28, 16);
             hkx.Flags = I32(0x38);
+            hkx.MaxPredicate = I32(0x3C);
 
             if (numSections < 0 || numSections > 64)
                 throw new InvalidDataException($"Unreasonable section count {numSections}.");
@@ -130,8 +135,36 @@ namespace Nautilus2027.Formats
                     VirtualFixupsOffset = I32(o + 0x20),
                     ExportsOffset = I32(o + 0x24),
                     ImportsOffset = I32(o + 0x28),
+                    DeclaredEndOffset = I32(o + 0x2C),
                     EndOffset = I32(o + 0x2C),
                 });
+            }
+
+            // Havok 3.3.0-b2 uses the same 0x40-byte file header and 0x30-byte section
+            // headers, but writes 0xFFFFFFFF in each section EndOffset field. In those
+            // files ImportsOffset is the effective section length (including fixup tables).
+            // Normalize it for structural dumping while keeping the original header bytes
+            // untouched in HeaderAndSectionHeadersHex.
+            for (int i = 0; i < hkx.Sections.Count; i++)
+            {
+                var section = hkx.Sections[i];
+                int available = data.Length - section.AbsoluteDataStart;
+                if (section.AbsoluteDataStart < 0 || available < 0)
+                    throw new InvalidDataException($"Section {section.Tag} starts outside the file.");
+
+                if (section.EndOffset < 0 || section.EndOffset > available)
+                {
+                    int effectiveLength = section.ImportsOffset;
+                    if (effectiveLength < section.VirtualFixupsOffset || effectiveLength > available)
+                    {
+                        effectiveLength = i + 1 < hkx.Sections.Count
+                            ? hkx.Sections[i + 1].AbsoluteDataStart - section.AbsoluteDataStart
+                            : available;
+                    }
+                    if (effectiveLength < 0 || effectiveLength > available)
+                        throw new InvalidDataException($"Section {section.Tag} has no valid effective end offset.");
+                    section.EndOffset = effectiveLength;
+                }
             }
 
             // Root object's class name: a string inside the class-name section.
@@ -142,22 +175,46 @@ namespace Nautilus2027.Formats
                     hkx.RootClassName = ReadCString(data, at, 256);
             }
 
-            // Class list: entries of (u32 signature, 0x09, name\0) until the section's data ends.
+            // Class-name pools vary by packfile generation:
+            // - Havok 5.x: u32 signature, marker 0x09, null-terminated class name.
+            // - Havok 3.3: plain null-terminated class names, padded with 0xFF.
             var classSection = hkx.Sections.Find(s => s.Tag == "__classnames__");
             if (classSection != null)
             {
                 int pos = classSection.AbsoluteDataStart;
                 int end = Math.Min(data.Length, classSection.AbsoluteDataStart + classSection.LocalFixupsOffset);
-                while (pos + 5 < end)
+                bool modernPool = pos + 5 < end && data[pos + 4] == 0x09;
+                if (modernPool)
                 {
-                    uint signature = (uint)I32(pos);
-                    if (signature == 0xFFFFFFFF || data[pos + 4] != 0x09)
-                        break;
-                    string name = ReadCString(data, pos + 5, end - (pos + 5));
-                    if (name.Length == 0)
-                        break;
-                    hkx.ClassNames.Add(name);
-                    pos += 5 + name.Length + 1;
+                    while (pos + 5 < end)
+                    {
+                        uint signature = (uint)I32(pos);
+                        if (signature == 0xFFFFFFFF || data[pos + 4] != 0x09)
+                            break;
+                        string name = ReadCString(data, pos + 5, end - (pos + 5));
+                        if (name.Length == 0)
+                            break;
+                        hkx.ClassNames.Add(name);
+                        pos += 5 + name.Length + 1;
+                    }
+                }
+                else
+                {
+                    while (pos < end && data[pos] != 0xFF)
+                    {
+                        if (data[pos] == 0)
+                        {
+                            pos++;
+                            continue;
+                        }
+                        if (data[pos] < 0x20 || data[pos] > 0x7E)
+                            break;
+                        string name = ReadCString(data, pos, end - pos);
+                        if (name.Length == 0)
+                            break;
+                        hkx.ClassNames.Add(name);
+                        pos += name.Length + 1;
+                    }
                 }
             }
 

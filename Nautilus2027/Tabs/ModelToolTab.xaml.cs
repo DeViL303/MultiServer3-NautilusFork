@@ -28,8 +28,10 @@ namespace Nautilus2027
             InitializeComponent();
             MaxTextureSizeComboBox.ItemsSource = MaxTextureSizeOptions;
             MaxTextureSizeComboBox.SelectedIndex = 0;
-            CollisionComplexityComboBox.ItemsSource = CollisionTools.ComplexityNames;
+            ModelVersionComboBox.IsEnabled = true;
+            CollisionComplexityComboBox.ItemsSource = new[] { "1", "2", "3", "4", "5" };
             CollisionComplexityComboBox.SelectedIndex = 1;   // 2 - Simple: the preset verified in Home
+            HkxVersionComboBox.IsEnabled = true;
         }
 
         // Output formats chosen with the radio buttons (each RadioButton's Tag is the format).
@@ -40,20 +42,46 @@ namespace Nautilus2027
         {
             if (sender is RadioButton rb && rb.Tag is string format)
                 _modelTarget = format;
+            if (ModelVersionComboBox != null)
+                ModelVersionComboBox.IsEnabled = string.Equals(_modelTarget, "MDL", StringComparison.OrdinalIgnoreCase);
         }
 
         private void CollisionTargetRadio_Checked(object sender, RoutedEventArgs e)
         {
             if (sender is RadioButton rb && rb.Tag is string format)
                 _collisionTarget = format;
+            if (HkxVersionComboBox != null)
+                HkxVersionComboBox.IsEnabled = string.Equals(_collisionTarget, "HKX", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private ModelConverter.HkxExportTargetVersion SelectedHkxExportVersion
+        {
+            get
+            {
+                var selected = HkxVersionComboBox?.SelectedItem as ComboBoxItem;
+                string tag = selected?.Tag as string;
+                if (string.Equals(tag, "LEGACY_3_3_0_B2", StringComparison.Ordinal))
+                    return ModelConverter.HkxExportTargetVersion.LegacyHavok330B2;
+                return ModelConverter.HkxExportTargetVersion.HomeHavok500R1;
+            }
         }
 
         /// <summary>Collision complexity preset 1 (fewest, biggest boxes) .. 5 (exact, largest files).</summary>
         private int SelectedComplexity => Math.Max(0, CollisionComplexityComboBox.SelectedIndex) + 1;
 
-        private static readonly string[] MaxTextureSizeOptions = { "Don't change", "2048", "1536", "1024", "512", "256" };
+        private static readonly string[] MaxTextureSizeOptions = { "As is", "2048", "1536", "1024", "512", "256" };
 
-        /// <summary>Selected max texture size in pixels, or null for "Don't change".</summary>
+        private ushort SelectedModelVersion
+        {
+            get
+            {
+                var selected = ModelVersionComboBox?.SelectedItem as ComboBoxItem;
+                string tag = selected?.Tag as string;
+                return ushort.TryParse(tag, System.Globalization.NumberStyles.HexNumber, null, out ushort version) ? version : (ushort)0x0103;
+            }
+        }
+
+        /// <summary>Selected max texture size in pixels, or null for "As is".</summary>
         private int? SelectedMaxTextureSize =>
             int.TryParse(MaxTextureSizeComboBox.SelectedItem as string, out int size) ? size : (int?)null;
 
@@ -72,9 +100,10 @@ namespace Nautilus2027
         {
             string target = _modelTarget;
             int maxTextureSize = SelectedMaxTextureSize ?? 0;
+            ushort modelVersion = SelectedModelVersion;
             var overwrite = Main._settings.FileOverwriteBehavior;
             await RunConversion(MDLToolTextBox, MDLToolDragAreaText, ModelConverter.ModelExtensions, "Model Converter", target,
-                file => ModelConverter.ConvertModel(file, target, ModelOutputDirectory(target), overwrite, maxTextureSize));
+                file => ModelConverter.ConvertModel(file, target, ModelOutputDirectory(target), overwrite, maxTextureSize, modelVersion));
         }
 
         private async void ModelInspectButton_Click(object sender, RoutedEventArgs e) =>
@@ -96,8 +125,9 @@ namespace Nautilus2027
             string target = _collisionTarget;
             var overwrite = Main._settings.FileOverwriteBehavior;
             int complexity = SelectedComplexity;
+            var hkxTargetVersion = SelectedHkxExportVersion;
             await RunConversion(HKXToolTextBox, HKXToolDragAreaText, ModelConverter.CollisionExtensions, "Collision Converter", target,
-                file => ModelConverter.ConvertToCollision(file, target, CollisionOutputDirectory(target), overwrite, complexity));
+                file => ModelConverter.ConvertToCollision(file, target, CollisionOutputDirectory(target), overwrite, complexity, hkxTargetVersion));
         }
 
         private async void CollisionInspectButton_Click(object sender, RoutedEventArgs e) =>
@@ -106,7 +136,7 @@ namespace Nautilus2027
         // ------------------------------------------------------------------ shared actions
 
         internal static async Task RunConversion(TextBox list, TextBlock dragText, string[] extensions, string toolName, string target,
-            Func<string, ModelConverter.Result> convert)
+            Func<string, ModelConverter.Result> convert, Func<string, string> confirmationMessage = null)
         {
             var files = FileListTools.TakeFiles(list, extensions);
             if (files.Count == 0)
@@ -115,15 +145,51 @@ namespace Nautilus2027
                 return;
             }
 
-            Main.LogDebugInfo($"{toolName}: Converting {files.Count} file(s) to {target}");
-            LogBox.Line(list, $"-- Converting {files.Count} file(s) to {target}...");
-            TemporaryMessageHelper.ShowTemporaryMessage(dragText, $"Converting {files.Count} file(s) to {target}...", 2000);
+            // Confirm any potentially lossy operation on the UI thread, never inside Task.Run.
+            var approvedFiles = new List<string>();
+            var preflight = new StringBuilder();
+            foreach (var file in files)
+            {
+                try
+                {
+                    string prompt = confirmationMessage?.Invoke(file);
+                    if (string.IsNullOrWhiteSpace(prompt))
+                    {
+                        approvedFiles.Add(file);
+                        continue;
+                    }
+                    var choice = MessageBox.Show(Main, prompt, toolName + " – Confirm conversion",
+                        MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                    if (choice == MessageBoxResult.Yes) approvedFiles.Add(file);
+                    else preflight.AppendLine($"-- CANCELLED: {Path.GetFileName(file)} was left unchanged (user declined the conversion).");
+                }
+                catch (NotSupportedException ex)
+                {
+                    preflight.AppendLine($"-- Not supported: {Path.GetFileName(file)}: {ex.Message}");
+                }
+                catch (Exception ex)
+                {
+                    preflight.AppendLine($"-- ERROR: {Path.GetFileName(file)}: preflight failed: {ex.Message}");
+                }
+            }
+
+            Main.LogDebugInfo($"{toolName}: Converting {approvedFiles.Count} approved of {files.Count} file(s) to {target}");
+            LogBox.Line(list, $"-- Converting {approvedFiles.Count} approved of {files.Count} file(s) to {target}...");
+            TemporaryMessageHelper.ShowTemporaryMessage(dragText, $"Converting {approvedFiles.Count} file(s) to {target}...", 2000);
+
+            if (approvedFiles.Count == 0)
+            {
+                if (preflight.Length == 0) preflight.AppendLine("-- No files were approved for conversion.");
+                FileListTools.AppendReport(list, preflight.ToString());
+                TemporaryMessageHelper.ShowTemporaryMessage(dragText, "No files converted", 2500);
+                return;
+            }
 
             var (report, converted) = await Task.Run(() =>
             {
                 var sb = new StringBuilder();
                 int ok = 0;
-                foreach (var file in files)
+                foreach (var file in approvedFiles)
                 {
                     string name = Path.GetFileName(file);
                     try
@@ -148,13 +214,13 @@ namespace Nautilus2027
                         sb.AppendLine($"-- ERROR: {name}: {ex.Message}");
                     }
                 }
-                sb.AppendLine($"-- {ok} of {files.Count} file(s) converted to {target}.");
+                sb.AppendLine($"-- {ok} of {approvedFiles.Count} approved file(s) converted to {target}.");
                 return (sb.ToString(), ok);
             });
 
-            FileListTools.AppendReport(list, report);
-            Main.LogDebugInfo($"{toolName}: {converted} of {files.Count} file(s) converted to {target}");
-            TemporaryMessageHelper.ShowTemporaryMessage(dragText, $"{converted} of {files.Count} file(s) converted", 3000);
+            FileListTools.AppendReport(list, preflight.ToString() + report);
+            Main.LogDebugInfo($"{toolName}: {converted} of {approvedFiles.Count} approved file(s) converted to {target}");
+            TemporaryMessageHelper.ShowTemporaryMessage(dragText, $"{converted} of {approvedFiles.Count} approved file(s) converted", 3000);
         }
 
         private static async Task RunInspect(TextBox list, TextBlock dragText, string[] extensions, string toolName)

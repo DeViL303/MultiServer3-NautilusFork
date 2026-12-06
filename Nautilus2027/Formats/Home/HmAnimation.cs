@@ -279,7 +279,17 @@ namespace Nautilus2027.Formats.Home
         /// Write a clip: constant channels first (type 0), animated channels as full Hermite keys (type 2) with float times,
         /// items sorted by hash - the layout of the kit's in-game-verified writer. Long clips are split into several timeblocks.
         /// </summary>
-        public static byte[] Write(HmAnimClip clip)
+        public static byte[] Write(HmAnimClip clip) => WriteInternal(clip, packedHermite: false);
+
+        /// <summary>
+        /// Write AC11 with type-4 packed-Hermite channels. The first implementation uses exact IEEE-754
+        /// single-precision components (1 sign + 8 exponent + 23 mantissa bits) rather than quantising them.
+        /// This emits the packed runtime representation without introducing additional loss; it is not yet
+        /// a size-optimised compressor.
+        /// </summary>
+        public static byte[] WritePacked(HmAnimClip clip) => WriteInternal(clip, packedHermite: true);
+
+        private static byte[] WriteInternal(HmAnimClip clip, bool packedHermite)
         {
             foreach (var it in clip.Items) it.Channels.RemoveAll(c => !c.IsConstant && c.Keys.Count == 0);
             var items = clip.Items.Where(i => i.Channels.Count > 0).OrderBy(i => i.Hash).ToList();
@@ -319,8 +329,10 @@ namespace Nautilus2027.Formats.Home
             SetU16(12, items.Count);
             SetU16(14, blocks.Count);
             SetU16(16, nC);
-            int[] tcount = { consts.Count, 0, herms.Count, 0, 0 };
-            int[] tstart = { 0, consts.Count, consts.Count, nC, nC };
+            int[] tcount = packedHermite
+                ? new[] { consts.Count, 0, 0, 0, herms.Count }
+                : new[] { consts.Count, 0, herms.Count, 0, 0 };
+            int[] tstart = { 0, consts.Count, consts.Count, consts.Count, consts.Count };
             for (int i = 0; i < 5; i++) { SetU16(0x50 + 2 * i, tcount[i]); SetU16(0x5A + 2 * i, tstart[i]); }
 
             int cnst = buf.Count;
@@ -347,16 +359,57 @@ namespace Nautilus2027.Formats.Home
                 }
             }
             Pad(16);
-            int herm = buf.Count;
-            // keys: block by block, channel by channel
+            int herm = 0, bitsArr = 0, specs = 0, specIdx = 0, xf = 0, xfIdx = 0;
             var bitIdx = new int[blocks.Count, herms.Count];
-            for (int b = 0; b < blocks.Count; b++)
-                for (int c = 0; c < herms.Count; c++)
-                {
-                    bitIdx[b, c] = (buf.Count - herm) * 8;
-                    foreach (var k in blocks[b].Keys[c]) { for (int q = 0; q < 4; q++) AddF32(k.V[q]); for (int q = 0; q < 4; q++) AddF32(k.G[q]); }
-                }
-            int bitsArr = buf.Count;
+            if (!packedHermite)
+            {
+                herm = buf.Count;
+                // Type-2 keys: block by block, channel by channel, each value/tangent as vec4 float.
+                for (int b = 0; b < blocks.Count; b++)
+                    for (int c = 0; c < herms.Count; c++)
+                    {
+                        bitIdx[b, c] = checked((buf.Count - herm) * 8);
+                        foreach (var k in blocks[b].Keys[c]) { for (int q = 0; q < 4; q++) AddF32(k.V[q]); for (int q = 0; q < 4; q++) AddF32(k.G[q]); }
+                    }
+                bitsArr = buf.Count;
+            }
+            else
+            {
+                var packed = new AniBitWriter();
+                // Type-4 keys are a single MSB-first bitstream. The key spec below declares 256 bits:
+                // 4 x IEEE float value followed by 4 x IEEE float tangent.
+                for (int b = 0; b < blocks.Count; b++)
+                    for (int c = 0; c < herms.Count; c++)
+                    {
+                        bitIdx[b, c] = packed.BitCount;
+                        foreach (var k in blocks[b].Keys[c])
+                        {
+                            for (int q = 0; q < 4; q++) packed.WriteFloat32(k.V[q]);
+                            for (int q = 0; q < 4; q++) packed.WriteFloat32(k.G[q]);
+                        }
+                    }
+
+                bitsArr = buf.Count;
+                buf.AddRange(packed.ToArray());
+                Pad(4);
+
+                specs = buf.Count;
+                buf.Add(1); buf.Add(0); // u16: 256 bits per packed key; mode = 0 (no reconstruction component)
+                // The spec contains two four-component arrays of 10-bit descriptors.
+                const int ieee754Descriptor = (1 << 9) | (8 << 5) | 23;
+                var valueDescriptors = new AniBitWriter();
+                for (int q = 0; q < 4; q++) valueDescriptors.WriteBits(ieee754Descriptor, 10);
+                buf.AddRange(valueDescriptors.ToArray());
+                var tangentDescriptors = new AniBitWriter();
+                for (int q = 0; q < 4; q++) tangentDescriptors.WriteBits(ieee754Descriptor, 10);
+                buf.AddRange(tangentDescriptors.ToArray());
+
+                specIdx = buf.Count;
+                for (int c = 0; c < herms.Count; c++) { buf.Add(0); buf.Add(0); }
+                xf = 0; // transform index 0 means identity and is handled without dereferencing this table
+                xfIdx = buf.Count;
+                for (int c = 0; c < herms.Count; c++) { buf.Add(0); buf.Add(0); }
+            }
             for (int b = 0; b < blocks.Count; b++)
             {
                 Pad(128);
@@ -388,9 +441,36 @@ namespace Nautilus2027.Formats.Home
             }
             // header pointers: the same targets as the kit's writer (and the shipped clips it was matched to)
             foreach (var (o, t) in new[] { (0x14, cnst), (0x18, tbi), (0x1C, tbi), (0x20, 0), (0x24, itab), (0x28, names), (0x2C, ci0), (0x30, itab), (0x34, herm),
-                                          (0x38, 0), (0x3C, bitsArr), (0x40, itab), (0x44, itab), (0x48, itab), (0x4C, itab) })
+                                          (0x38, 0), (0x3C, packedHermite ? bitsArr : 0), (0x40, specs), (0x44, specIdx), (0x48, xf), (0x4C, xfIdx) })
                 SetRel(o, t);
             return buf.ToArray();
+        }
+
+        private sealed class AniBitWriter
+        {
+            private readonly List<byte> _bytes = new List<byte>();
+            public int BitCount { get; private set; }
+
+            public void WriteBits(ulong value, int count)
+            {
+                if (count < 0 || count > 32) throw new ArgumentOutOfRangeException(nameof(count));
+                for (int bit = count - 1; bit >= 0; bit--)
+                {
+                    if ((BitCount & 7) == 0) _bytes.Add(0);
+                    if (((value >> bit) & 1UL) != 0)
+                        _bytes[BitCount >> 3] |= (byte)(1 << (7 - (BitCount & 7)));
+                    BitCount++;
+                }
+            }
+
+            public void WriteFloat32(double value)
+            {
+                float f = (float)value;
+                if (!float.IsFinite(f)) throw new InvalidDataException("cannot write a non-finite value in packed-Hermite animation data");
+                WriteBits(unchecked((uint)BitConverter.SingleToInt32Bits(f)), 32);
+            }
+
+            public byte[] ToArray() => _bytes.ToArray();
         }
 
         private sealed class Block

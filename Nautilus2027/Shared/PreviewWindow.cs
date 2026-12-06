@@ -412,6 +412,14 @@ namespace Nautilus2027
             ApplyMaterials();
 
             var bounds = built.Bounds;
+            var frame = built.Data.FrameBounds;
+            if (frame != null && frame.Length >= 6 && frame.Take(6).All(double.IsFinite) &&
+                frame[3] >= frame[0] && frame[4] >= frame[1] && frame[5] >= frame[2])
+            {
+                double sx = frame[3] - frame[0], sy = frame[4] - frame[1], sz = frame[5] - frame[2];
+                if (sx > 0 || sy > 0 || sz > 0)
+                    bounds = new Rect3D(frame[0], frame[1], frame[2], Math.Max(sx, 1e-3), Math.Max(sy, 1e-3), Math.Max(sz, 1e-3));
+            }
             SetupAnimation(built.Data.Animation, ref bounds);
             if (bounds.IsEmpty) bounds = new Rect3D(-0.5, -0.5, -0.5, 1, 1, 1);
             _size = Math.Max(1e-3, Math.Sqrt(bounds.SizeX * bounds.SizeX + bounds.SizeY * bounds.SizeY + bounds.SizeZ * bounds.SizeZ));

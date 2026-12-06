@@ -10,8 +10,9 @@ using System.Linq;
 //   +8 s16 ownsMemory  +10 s16 joint count
 //   +12 / +16 / +20 self-relative offsets: linkage[8 B] (s16 flags, parent, next sibling, first child),
 //                   bind pose[48 B] (local rotation quat xyzw, translation xyzw, scale xyzw), names[8 B] (hash, index; sorted by hash)
-//   +24 skeletal LOD, +28 / +32 procedural joints (offsets, 0 in every shipped file seen), +36 3 x u32 reserved.
-// All values are big-endian. Joint flag 1 = kParentScaleCompensate (the parent's scale doesn't scale this joint's rotation).
+//   +24 skeletal LOD, +28 / +32 procedural joints, +36 3 x u32 reserved.
+// The current reader does not rewrite these optional/extension fields; any non-zero word in +24..+44
+// is therefore marked as extra data and guarded against lossy profile conversion. All values are big-endian. Joint flag 1 = kParentScaleCompensate (the parent's scale doesn't scale this joint's rotation).
 namespace Nautilus2027.Formats.Home
 {
     public sealed class SkJoint
@@ -32,7 +33,7 @@ namespace Nautilus2027.Formats.Home
         public uint Key;
         public short OwnsMemory;
         public List<SkJoint> Joints = new List<SkJoint>();
-        /// <summary>True when the file has LOD or procedural-joint data (not rewritten by this code).</summary>
+        /// <summary>True when optional LOD, procedural-joint, or other extension/header data is present (not rewritten here).</summary>
         public bool HasExtras;
 
         public int IndexOf(uint hash)
@@ -83,7 +84,7 @@ namespace Nautilus2027.Formats.Home
                 int n = HmCoreBE.S16(d, 10);
                 if (n < 0 || n > 4096) throw new InvalidDataException("joint count is not plausible");
                 int L = Rel(d, 12), B = Rel(d, 16), N = Rel(d, 20);
-                sk.HasExtras = HmCoreBE.U32(d, 24) != 0 || HmCoreBE.U32(d, 28) != 0;
+                sk.HasExtras = new[] { 24, 28, 32, 36, 40, 44 }.Any(o => HmCoreBE.U32(d, o) != 0);
                 for (int i = 0; i < n; i++)
                 {
                     float F(int k) => HmCoreBE.F32(d, B + 48 * i + 4 * k);

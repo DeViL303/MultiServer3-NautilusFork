@@ -264,7 +264,154 @@ namespace Nautilus2027.Formats
             return scene;
         }
 
-        public static ModelConverter.Result ConvertAnimation(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize = 0)
+        /// <summary>
+        /// Re-encode an existing AC11 clip to either full-Hermite or packed-Hermite channel storage.
+        /// The reader expands indexed constants, half-Hermite and packed-Hermite channels into a common key model first.
+        /// Locomotion payloads are refused because this reader currently records only their presence, not their data.
+        /// </summary>
+        private static ModelConverter.Result ReencodeAnimation(string input, HmAnimClip clip, string outputDir, OverwriteBehavior overwrite, bool packedOutput)
+        {
+            if (clip.HasLocomotion)
+                throw new NotSupportedException("This AC11 clip contains locomotion data. Re-encoding is disabled because the locomotion payload is not yet preserved.");
+
+            Directory.CreateDirectory(outputDir);
+            string encodingSuffix = packedOutput ? "_PACKED" : "_FULL";
+            string baseName = Path.GetFileNameWithoutExtension(input).ToUpperInvariant() + encodingSuffix;
+            string outName = ModelConverter.ReserveName(baseName, n => Path.Combine(outputDir, n + ".ANI"), overwrite, out bool renamed);
+            if (outName == null) return null;
+            string outputPath = Path.Combine(outputDir, outName + ".ANI");
+
+            // Never replace the source in place, even when the user's general overwrite setting is Overwrite.
+            if (string.Equals(Path.GetFullPath(outputPath), Path.GetFullPath(input), StringComparison.OrdinalIgnoreCase))
+            {
+                outName = ModelConverter.ReserveName(baseName, n => Path.Combine(outputDir, n + ".ANI"), OverwriteBehavior.Rename, out bool forceRenamed);
+                if (outName == null) return null;
+                renamed |= forceRenamed;
+                outputPath = Path.Combine(outputDir, outName + ".ANI");
+            }
+
+            int sourceTypeCounts = clip.TypeCounts?.Length ?? 0;
+            int expandedChannels = sourceTypeCounts == 5 ? clip.TypeCounts[1] + clip.TypeCounts[3] + clip.TypeCounts[4] : 0;
+            byte[] bytes = packedOutput
+                ? HmAnimation.WritePacked(CloneAnimation(clip))
+                : HmAnimation.Write(CloneAnimation(clip));
+            var decoded = HmAnimation.Read(bytes);
+            VerifyReencodedClip(clip, decoded, packedOutput);
+
+            File.WriteAllBytes(outputPath, bytes);
+            int animatedChannels = decoded.Items.Sum(i => i.Channels.Count(c => !c.IsConstant));
+            int keyCount = decoded.Items.Sum(i => i.Channels.Sum(c => c.Keys.Count));
+            var details = packedOutput
+                ? new List<string>
+                {
+                    "Output encoding: AC11 type-4 packed-Hermite with exact IEEE-754 single-precision components.",
+                    "The packed bitstream retains full float precision at 256 bits per key. This is format-compatible but not size-optimised; supplied game-packed clips use much smaller per-channel bit counts. Values, timings and tangents are checked after writing."
+                }
+                : new List<string>
+                {
+                    "Output encoding: AC11 type-2 full-Hermite with constant channels.",
+                    "Indexed constants and compressed key encodings are expanded; animation values, timings and tangents are checked after writing."
+                };
+            if (expandedChannels > 0)
+                details.Add($"Expanded {expandedChannels} indexed-constant / half-Hermite / packed-Hermite source channel(s) before writing the selected encoding.");
+            details.Add("The source file was not modified. Keep the original as a backup until the converted clip is tested in-game.");
+
+            return new ModelConverter.Result
+            {
+                OutputPath = outputPath,
+                Renamed = renamed,
+                Summary = $"Re-encoded AC11, {clip.Duration:0.###} s, {decoded.Items.Count} animated item(s), {animatedChannels} animated channel(s), {keyCount:N0} key(s), {bytes.Length:N0} bytes",
+                Details = details,
+            };
+        }
+
+        private static HmAnimClip CloneAnimation(HmAnimClip source) => new HmAnimClip
+        {
+            Duration = source.Duration,
+            Flags = source.Flags,
+            Timeblocks = source.Timeblocks,
+            ChannelCount = source.ChannelCount,
+            TypeCounts = source.TypeCounts == null ? new int[5] : (int[])source.TypeCounts.Clone(),
+            HasLocomotion = source.HasLocomotion,
+            Items = source.Items.Select(item => new AniItem
+            {
+                Hash = item.Hash,
+                Channels = item.Channels.Select(channel => new AniChannel
+                {
+                    Name = channel.Name,
+                    Constant = channel.Constant == null ? null : (double[])channel.Constant.Clone(),
+                    Keys = channel.Keys.Select(key => new AniKey
+                    {
+                        T = key.T,
+                        V = (double[])key.V.Clone(),
+                        G = (double[])key.G.Clone(),
+                    }).ToList(),
+                }).ToList(),
+            }).ToList(),
+        };
+
+        private static void VerifyReencodedClip(HmAnimClip source, HmAnimClip result, bool packedOutput)
+        {
+            static bool Near(double a, double b, double tolerance = 2e-5) =>
+                double.IsFinite(a) && double.IsFinite(b) && Math.Abs(a - b) <= tolerance * Math.Max(1.0, Math.Max(Math.Abs(a), Math.Abs(b)));
+
+            static void CheckVector(double[] a, double[] b, string where)
+            {
+                if (a == null || b == null || a.Length != b.Length)
+                    throw new InvalidDataException($"ANI re-encode verification failed at {where}: vector layout changed");
+                for (int i = 0; i < a.Length; i++)
+                    if (!Near(a[i], b[i]))
+                        throw new InvalidDataException($"ANI re-encode verification failed at {where}[{i}]: value changed ({a[i]} -> {b[i]})");
+            }
+
+            if (source.Flags != result.Flags || !Near(source.Duration, result.Duration, 1e-6))
+                throw new InvalidDataException("ANI re-encode verification failed: clip flags or duration changed");
+            if (source.Items.Count != result.Items.Count)
+                throw new InvalidDataException("ANI re-encode verification failed: animated item count changed");
+
+            var resultItems = result.Items.ToDictionary(i => i.Hash);
+            foreach (var srcItem in source.Items)
+            {
+                if (!resultItems.TryGetValue(srcItem.Hash, out var dstItem))
+                    throw new InvalidDataException($"ANI re-encode verification failed: item 0x{srcItem.Hash:x8} was lost");
+                if (srcItem.Channels.Count != dstItem.Channels.Count)
+                    throw new InvalidDataException($"ANI re-encode verification failed: channel count changed for item 0x{srcItem.Hash:x8}");
+
+                for (int c = 0; c < srcItem.Channels.Count; c++)
+                {
+                    var a = srcItem.Channels[c];
+                    var b = dstItem.Channels[c];
+                    if (a.Name != b.Name)
+                        throw new InvalidDataException($"ANI re-encode verification failed: channel ordering/name changed for item 0x{srcItem.Hash:x8}");
+
+                    // A one-key animated channel is equivalent to a constant in AC11; the writer canonicalises it.
+                    if (a.IsConstant || a.Keys.Count <= 1)
+                    {
+                        CheckVector(a.Evaluate(0), b.Evaluate(0), $"{srcItem.Hash:x8}/{HmAnimation.ChannelLabel(a.Name)}@0");
+                        CheckVector(a.Evaluate(source.Duration), b.Evaluate(source.Duration), $"{srcItem.Hash:x8}/{HmAnimation.ChannelLabel(a.Name)}@end");
+                        continue;
+                    }
+
+                    if (b.IsConstant || a.Keys.Count != b.Keys.Count)
+                        throw new InvalidDataException($"ANI re-encode verification failed: key count changed for item 0x{srcItem.Hash:x8}");
+                    for (int k = 0; k < a.Keys.Count; k++)
+                    {
+                        if (!Near(a.Keys[k].T, b.Keys[k].T, 1e-5))
+                            throw new InvalidDataException($"ANI re-encode verification failed: key time changed for item 0x{srcItem.Hash:x8}");
+                        CheckVector(a.Keys[k].V, b.Keys[k].V, $"{srcItem.Hash:x8}/{HmAnimation.ChannelLabel(a.Name)}/key{k}/value");
+                        CheckVector(a.Keys[k].G, b.Keys[k].G, $"{srcItem.Hash:x8}/{HmAnimation.ChannelLabel(a.Name)}/key{k}/tangent");
+                    }
+                }
+            }
+            int expectedAnimated = source.Items.SelectMany(i => i.Channels).Count(c => !c.IsConstant && c.Keys.Count > 1);
+            bool wrongEncoding = packedOutput
+                ? result.TypeCounts[1] != 0 || result.TypeCounts[2] != 0 || result.TypeCounts[3] != 0 || result.TypeCounts[4] != expectedAnimated
+                : result.TypeCounts[1] != 0 || result.TypeCounts[3] != 0 || result.TypeCounts[4] != 0 || result.TypeCounts[2] != expectedAnimated;
+            if (result.HasLocomotion || wrongEncoding)
+                throw new InvalidDataException("ANI re-encode verification failed: output channel encoding does not match the selected profile");
+        }
+
+        public static ModelConverter.Result ConvertAnimation(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize = 0, bool packedAniOutput = false)
         {
             string ext = Ext(input);
             target = target.ToUpperInvariant();
@@ -273,8 +420,9 @@ namespace Nautilus2027.Formats
 
             if (ext == ".ani")
             {
-                if (target == "ANI") throw new NotSupportedException("The file is already ANI.");
                 var clip = HmAnimation.Read(File.ReadAllBytes(input));
+                if (target == "ANI")
+                    return ReencodeAnimation(input, clip, outputDir, overwrite, packedAniOutput);
                 string sknPath = FindSkeletonFor(input, clip, out var sk);
                 var scene = sk != null ? SkeletonScene(input, sk, name, true, maxTextureSize, notes) : new ExportScene { Name = name };
                 if (sknPath != null) notes.Insert(0, $"skeleton: {Path.GetFileName(sknPath)} ({sk.Joints.Count} joints){(HomeObjects.IsBuiltIn(sknPath) ? ", " + HomeObjects.BuiltInLabel(sknPath) : "")}");
@@ -295,17 +443,19 @@ namespace Nautilus2027.Formats
                 var outs = new List<string>();
                 foreach (var (an, clip) in doc.Clips)
                 {
-                    string baseName = doc.Clips.Count == 1 ? name : name + "_" + HmConvert.SafeFileName(an);
+                    string encodingSuffix = packedAniOutput ? "_PACKED" : "_FULL";
+                    string baseName = (doc.Clips.Count == 1 ? name : name + "_" + HmConvert.SafeFileName(an)) + encodingSuffix;
                     string outName = ModelConverter.ReserveName(baseName.ToUpperInvariant(), n => Path.Combine(outputDir, n + ".ANI"), overwrite, out bool renamed);
                     if (outName == null) { res.Details.Add($"{an}: skipped (exists)"); continue; }
-                    var bytes = HmAnimation.Write(clip);
+                    var bytes = packedAniOutput ? HmAnimation.WritePacked(CloneAnimation(clip)) : HmAnimation.Write(CloneAnimation(clip));
                     var back = HmAnimation.Read(bytes);   // read-back check
+                    VerifyReencodedClip(clip, back, packedAniOutput);
                     if (back.Items.Count != clip.Items.Count) throw new InvalidDataException("read-back check failed");
                     string p = Path.Combine(outputDir, outName + ".ANI");
                     File.WriteAllBytes(p, bytes);
                     outs.Add(p);
                     res.Renamed |= renamed;
-                    res.Details.Add($"{an} -> {Path.GetFileName(p)}: {clip.Duration:0.###} s, {clip.Items.Count} joint(s), {clip.Items.Sum(i => i.Channels.Count(c => !c.IsConstant))} animated channel(s), {bytes.Length:N0} bytes");
+                    res.Details.Add($"{an} -> {Path.GetFileName(p)}: {clip.Duration:0.###} s, {clip.Items.Count} joint(s), {clip.Items.Sum(i => i.Channels.Count(c => !c.IsConstant))} animated channel(s), {(packedAniOutput ? "packed-Hermite" : "full-Hermite")}, {bytes.Length:N0} bytes");
                 }
                 if (outs.Count == 0) return null;
                 res.OutputPath = outs.Count == 1 ? outs[0] : outputDir;
@@ -320,7 +470,25 @@ namespace Nautilus2027.Formats
             return Write(sc, target, outputDir, name, overwrite);
         }
 
-        public static ModelConverter.Result ConvertSkeleton(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize = 0)
+        /// <summary>UI-thread preflight message for a face-rig downgrade that removes joints.</summary>
+        public static string SkeletonProfileConfirmationMessage(string input, string target, string faceRigTarget)
+        {
+            if (Ext(input) != ".skn" || !string.Equals(target, "SKN", StringComparison.OrdinalIgnoreCase) ||
+                string.IsNullOrWhiteSpace(faceRigTarget) || faceRigTarget == HmSkeletonProfiles.Preserve)
+                return null;
+            var source = HmSkeleton.Read(File.ReadAllBytes(input));
+            var plan = HmSkeletonProfiles.Plan(source, faceRigTarget);
+            if (plan.RemovedJointCount <= 0 || !plan.IsExactCanonicalSource) return null;
+            string model = FindModelFor(input, source.Key);
+            return $"Downgrade {Path.GetFileName(input)} from {plan.SourceLabel} to {plan.TargetLabel}?\n\n" +
+                   $"This will remove {plan.RemovedJointCount} extended face joint(s) and change the skeleton key from 0x{plan.SourceKey:x8} to 0x{plan.TargetKey:x8}.\n\n" +
+                   "Animations that target those joints will no longer animate them, and any skinned model that uses those joints may lose valid skin influences. " +
+                   "The linked ANI / MDL files are not changed by this operation.\n\n" +
+                   (model != null ? $"A nearby model uses the source key: {Path.GetFileName(model)}. Its skeleton reference will need separate attention.\n\n" : "") +
+                   "Keep the original file as a backup. Do you want to continue?";
+        }
+
+        public static ModelConverter.Result ConvertSkeleton(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize = 0, string faceRigTarget = "PRESERVE")
         {
             string ext = Ext(input);
             target = target.ToUpperInvariant();
@@ -329,9 +497,53 @@ namespace Nautilus2027.Formats
 
             if (ext == ".skn")
             {
-                if (target == "SKN") throw new NotSupportedException("The file is already SKN.");
                 var sk = HmSkeleton.Read(File.ReadAllBytes(input));
-                if (sk.HasExtras) notes.Add("the skeleton has LOD / procedural joint data, which isn't exported");
+                if (target == "SKN")
+                {
+                    HmSkeletonFile converted;
+                    HmSkeletonProfiles.ConversionPlan plan = null;
+                    byte[] bytes;
+                    if (string.Equals(faceRigTarget, HmSkeletonProfiles.Preserve, StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Preserve the complete source container, including any optional data not understood by this writer.
+                        converted = sk;
+                        bytes = File.ReadAllBytes(input);
+                        notes.Add("source SKN preserved byte-for-byte; select Legacy face or Extended face to request a recognised face-profile conversion");
+                    }
+                    else
+                    {
+                        converted = HmSkeletonProfiles.ConvertFaceRig(sk, faceRigTarget, out plan, out notes);
+                        bytes = HmSkeleton.Write(converted);
+                    }
+
+                    var back = HmSkeleton.Read(bytes);
+                    if (back.Key != converted.Key || back.Joints.Count != converted.Joints.Count)
+                        throw new InvalidDataException("SKN profile conversion read-back check failed");
+
+                    Directory.CreateDirectory(outputDir);
+                    string suffix = plan == null || plan.IsBodyRig ? "" : (faceRigTarget == HmSkeletonProfiles.LegacyFace ? "_FACE_LEGACY" : "_FACE_EXTENDED");
+                    string outStem = name;
+                    if (!string.IsNullOrEmpty(suffix) && !outStem.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) outStem += suffix;
+                    string outName = ModelConverter.ReserveName(outStem.ToUpperInvariant(), n => Path.Combine(outputDir, n + ".SKN"), overwrite, out bool renamed);
+                    if (outName == null) return null;
+                    string p = Path.Combine(outputDir, outName + ".SKN");
+                    File.WriteAllBytes(p, bytes);
+                    if (plan != null && plan.IsBodyRig) notes.Add("no rig conversion was needed: the supplied female / male body SKNs are identical across the two asset generations");
+                    if (plan != null && plan.IsNoOp && !plan.IsBodyRig) notes.Add("the input already uses the selected face-rig profile; the SK08 skeleton data is preserved");
+                    string mdl = FindModelFor(input, sk.Key);
+                    if (mdl != null && sk.Key != converted.Key)
+                        notes.Add($"nearby model {Path.GetFileName(mdl)} still stores the source skeleton key 0x{sk.Key:x8}; update its matching model reference separately to 0x{converted.Key:x8}");
+                    notes.Add("the SKN container remains SK08; this operation changes the face-rig profile, not the binary file-format version");
+                    return new ModelConverter.Result
+                    {
+                        OutputPath = p,
+                        Renamed = renamed,
+                        Summary = $"{back.Joints.Count} joint(s), key 0x{back.Key:x8}, {bytes.Length:N0} bytes, {(plan == null ? HmSkeletonProfiles.Describe(back) : plan.TargetLabel)}",
+                        Details = notes,
+                    };
+                }
+
+                if (sk.HasExtras) notes.Add("the skeleton has optional / extension header data, which this exporter does not preserve");
                 var scene = SkeletonScene(input, sk, name, true, maxTextureSize, notes);
                 scene.Notes.InsertRange(0, notes);
                 return Write(scene, target, outputDir, name, overwrite);
@@ -340,6 +552,8 @@ namespace Nautilus2027.Formats
             var doc = ParseOpen(input);
             if (target == "SKN")
             {
+                if (!string.IsNullOrWhiteSpace(faceRigTarget) && faceRigTarget != HmSkeletonProfiles.Preserve)
+                    notes.Add("Face rig profile selection applies only to a recognised SKN input; this GLB / FBX skeleton is written as provided");
                 Directory.CreateDirectory(outputDir);
                 string outName = ModelConverter.ReserveName(name.ToUpperInvariant(), n => Path.Combine(outputDir, n + ".SKN"), overwrite, out bool renamed);
                 if (outName == null) return null;
@@ -379,6 +593,8 @@ namespace Nautilus2027.Formats
                 int roots = sk.Joints.Count(j => j.Parent < 0), depth = 0;
                 foreach (var j in sk.Joints) { int d = 0; for (int p = j.Parent; p >= 0; p = sk.Joints[p].Parent) d++; depth = Math.Max(depth, d); }
                 sb.AppendLine($"     Home skeleton (SK08), {sk.Joints.Count} joint(s), {roots} root(s), {depth + 1} level(s), key 0x{sk.Key:x8}");
+                sb.AppendLine("     Rig profile: " + HmSkeletonProfiles.Describe(sk));
+                sb.AppendLine("     File-format note: all supplied generations use the same SK08 container; the face-rig change is a joint-profile change, not a header version");
                 sb.AppendLine("     Joints: " + string.Join(", ", sk.Joints.Take(24).Select(j => j.Name)) + (sk.Joints.Count > 24 ? $", ... ({sk.Joints.Count - 24} more)" : ""));
                 string mdl = FindModelFor(path, sk.Key);
                 if (mdl != null) sb.AppendLine($"     Used by {Path.GetFileName(mdl)} (same key)");
@@ -388,7 +604,7 @@ namespace Nautilus2027.Formats
                     catch (Exception) { return false; }
                 }).Select(Path.GetFileName).ToList();
                 if (clips.Count > 0) sb.AppendLine("     Clips beside it for this skeleton: " + string.Join(", ", clips));
-                if (sk.HasExtras) sb.AppendLine("     Has LOD / procedural joint data");
+                if (sk.HasExtras) sb.AppendLine("     Has optional / extension header data that this exporter does not preserve");
             }
             else if (ext == ".ani")
             {

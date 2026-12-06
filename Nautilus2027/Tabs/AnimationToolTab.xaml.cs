@@ -25,10 +25,14 @@ namespace Nautilus2027
 
         private string _animationTarget = "ANI";
         private string _skeletonTarget = "SKN";
+        private bool _animationPackedEncoding;
 
         public AnimationToolTab()
         {
             InitializeComponent();
+            AnimationEncodingComboBox.IsEnabled = _animationTarget == "ANI";
+            _animationPackedEncoding = (AnimationEncodingComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() == "PACKED";
+            SkeletonFaceRigComboBox.IsEnabled = _skeletonTarget == "SKN";
         }
 
         // ------------------------------------------------------------------ animation side
@@ -45,7 +49,16 @@ namespace Nautilus2027
         private void AnimationTargetRadio_Checked(object sender, RoutedEventArgs e)
         {
             if (sender is RadioButton rb && rb.Tag is string format)
+            {
                 _animationTarget = format;
+                if (AnimationEncodingComboBox != null) AnimationEncodingComboBox.IsEnabled = format == "ANI";
+            }
+        }
+
+        private void AnimationEncoding_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (sender is ComboBox combo && combo.SelectedItem is ComboBoxItem item)
+                _animationPackedEncoding = item.Tag?.ToString() == "PACKED";
         }
 
         private async void AnimationConvertButton_Click(object sender, RoutedEventArgs e)
@@ -53,7 +66,7 @@ namespace Nautilus2027
             string target = _animationTarget;
             var overwrite = Main._settings.FileOverwriteBehavior;
             await ModelToolTab.RunConversion(ANIToolTextBox, ANIToolDragAreaText, AnimationExtensions, "Animation Converter", target,
-                file => AnimationConverter.ConvertAnimation(file, target, AnimationOutputDirectory(target), overwrite));
+                file => AnimationConverter.ConvertAnimation(file, target, AnimationOutputDirectory(target), overwrite, packedAniOutput: _animationPackedEncoding));
         }
 
         private async void AnimationInspectButton_Click(object sender, RoutedEventArgs e) =>
@@ -76,15 +89,20 @@ namespace Nautilus2027
         private void SkeletonTargetRadio_Checked(object sender, RoutedEventArgs e)
         {
             if (sender is RadioButton rb && rb.Tag is string format)
+            {
                 _skeletonTarget = format;
+                if (SkeletonFaceRigComboBox != null) SkeletonFaceRigComboBox.IsEnabled = format == "SKN";
+            }
         }
 
         private async void SkeletonConvertButton_Click(object sender, RoutedEventArgs e)
         {
             string target = _skeletonTarget;
+            string rigProfile = (SkeletonFaceRigComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "PRESERVE";
             var overwrite = Main._settings.FileOverwriteBehavior;
             await ModelToolTab.RunConversion(SKNToolTextBox, SKNToolDragAreaText, SkeletonExtensions, "Skeleton Converter", target,
-                file => AnimationConverter.ConvertSkeleton(file, target, SkeletonOutputDirectory(target), overwrite));
+                file => AnimationConverter.ConvertSkeleton(file, target, SkeletonOutputDirectory(target), overwrite, faceRigTarget: rigProfile),
+                file => AnimationConverter.SkeletonProfileConfirmationMessage(file, target, rigProfile));
         }
 
         private async void SkeletonInspectButton_Click(object sender, RoutedEventArgs e) =>

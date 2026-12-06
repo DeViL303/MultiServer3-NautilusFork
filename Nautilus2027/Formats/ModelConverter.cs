@@ -15,17 +15,33 @@ namespace Nautilus2027.Formats
     /// </summary>
     public static class ModelConverter
     {
+        /// <summary>
+        /// HKX output profile. PreserveSource retains the imported profile. The 3.3-to-Home-5
+        /// path writes native hkpSimpleMeshShape/MOPP objects for legacy triangle meshes and
+        /// direct convex shapes for legacy convex bodies. The reverse Home-5-to-3.3 path
+        /// currently supports direct convex bodies; mesh bodies are explicitly refused until
+        /// a native 3.3 MOPP/simple-mesh writer is available.
+        /// </summary>
+        public enum HkxExportTargetVersion
+        {
+            PreserveSource = 0,
+            HomeHavok500R1 = 1,
+            LegacyHavok330B2 = 2,
+        }
+
+        private const string HomeHkxContentsVersion = "Havok-5.0.0-r1";
+        private const string Legacy33HkxContentsVersion = "Havok-3.3.0-b2";
         /// <summary>Files accepted on the model side.</summary>
         public static readonly string[] ModelExtensions = { ".mdl", ".glb", ".fbx", ".obj" };
 
-        /// <summary>Files accepted on the collision side: collision formats plus every model format.</summary>
-        public static readonly string[] CollisionExtensions = { ".hkx", ".mdl", ".glb", ".fbx", ".obj" };
+        /// <summary>Files accepted on the collision side: HKX, Nautilus collision JSON, plus every model format.</summary>
+        public static readonly string[] CollisionExtensions = { ".hkx", ".json", ".mdl", ".glb", ".fbx", ".obj" };
 
         /// <summary>Formats a model can be converted to.</summary>
         public static readonly string[] ModelTargets = { "MDL", "GLB", "FBX", "OBJ" };
 
-        /// <summary>Formats a collision can be converted to.</summary>
-        public static readonly string[] CollisionTargets = { "HKX", "OBJ", "GLB" };
+        /// <summary>Formats a collision can be converted to, including the readable/lossless JSON archive.</summary>
+        public static readonly string[] CollisionTargets = { "HKX", "OBJ", "GLB", "JSON" };
 
 
         public sealed class Result
@@ -66,10 +82,20 @@ namespace Nautilus2027.Formats
         /// Convert a model. <paramref name="maxTextureSize"/> limits the longest texture side (0 = keep the source size).
         /// Returns null when the output exists and the overwrite setting says skip.
         /// </summary>
-        public static Result ConvertModel(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize = 0)
+        public static Result ConvertModel(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize = 0, ushort modelVersion = 0x0103)
         {
             string ext = Ext(input);
             target = target.ToUpperInvariant();
+            if (modelVersion < 0x0101 || modelVersion > 0x0104)
+                throw new ArgumentOutOfRangeException(nameof(modelVersion), "Home MDL output version must be 1.01, 1.02, 1.03 or 1.04.");
+            // Legacy MR04 is a different model family, so MDL -> MDL is a useful upgrade operation.
+            if (ext == ".mdl" && target == "MDL")
+            {
+                byte[] sourceBytes = File.ReadAllBytes(input);
+                if (LegacyMdl04Reader.LooksLike(sourceBytes))
+                    return LegacyMdl04ToHm(input, sourceBytes, outputDir, overwrite, modelVersion);
+                throw new NotSupportedException("The file is already HM MDL.");
+            }
             if (ext == "." + target.ToLowerInvariant())
                 throw new NotSupportedException($"The file is already {target}.");
             if (!ModelExtensions.Contains(ext))
@@ -80,7 +106,7 @@ namespace Nautilus2027.Formats
 
             var doc = LoadSource(input);
             return target == "MDL"
-                ? SourceToMdl(input, doc, outputDir, overwrite, maxTextureSize)
+                ? SourceToMdl(input, doc, outputDir, overwrite, maxTextureSize, modelVersion)
                 : SourceToModel(input, doc, target, outputDir, overwrite, maxTextureSize);
         }
 
@@ -90,11 +116,12 @@ namespace Nautilus2027.Formats
             return (n.Length > 0 ? n : "MODEL").ToUpperInvariant();
         }
 
-        private static HmConvertSettings SettingsFor(SourceDoc doc, string modelName, int maxTextureSize) => new HmConvertSettings
+        private static HmConvertSettings SettingsFor(SourceDoc doc, string modelName, int maxTextureSize, ushort modelVersion = 0x0103) => new HmConvertSettings
         {
             ModelName = modelName,
             FlipV = doc.DefaultFlipV,
             MaxSize = Math.Max(0, maxTextureSize),
+            Version = modelVersion,
         };
 
         private static ConversionPlan PlanFor(SourceDoc doc, HmConvertSettings settings)
@@ -176,7 +203,7 @@ namespace Nautilus2027.Formats
         }
 
         /// <summary>GLB / FBX / OBJ -> Home MDL + DDS textures in OUTPUT\NAME\NAME.MDL and OUTPUT\NAME\TEXTURES\.</summary>
-        private static Result SourceToMdl(string input, SourceDoc doc, string outputDir, OverwriteBehavior overwrite, int maxTextureSize)
+        private static Result SourceToMdl(string input, SourceDoc doc, string outputDir, OverwriteBehavior overwrite, int maxTextureSize, ushort modelVersion)
         {
             string name = ReserveName(HomeModelName(input), n => Path.Combine(outputDir, n, n + ".MDL"), overwrite, out bool renamed);
             if (name == null)
@@ -187,10 +214,10 @@ namespace Nautilus2027.Formats
                 var allParts = doc.Collect("full").Where(p => p.Tris.Count > 0).ToList();
                 var matched = MatchHomeData(input, doc, allParts, out var modelMeta, out var sidecar);
                 if (matched.Any(m => m.Mesh != null))
-                    return RebuildMdl(input, doc, matched, modelMeta, sidecar, name, renamed, outputDir, maxTextureSize);
+                    return RebuildMdl(input, doc, matched, modelMeta, sidecar, name, renamed, outputDir, maxTextureSize, modelVersion);
             }
 
-            var settings = SettingsFor(doc, name, maxTextureSize);
+            var settings = SettingsFor(doc, name, maxTextureSize, modelVersion);
             var plan = PlanFor(doc, settings);
             var built = HmConvert.Build(plan, i => ImageAt(doc, i));
             if (built.Errors.Count > 0)
@@ -228,12 +255,12 @@ namespace Nautilus2027.Formats
         /// Parts without Home data (added in an editor) go through the normal conversion and are appended.
         /// </summary>
         private static Result RebuildMdl(string input, SourceDoc doc, List<ExactPart> parts, HomeMetaModel modelMeta, HomeMetaModel sidecar,
-            string name, bool renamed, string outputDir, int maxTextureSize)
+            string name, bool renamed, string outputDir, int maxTextureSize, ushort modelVersion)
         {
             var log = new List<string>();
             var model = new HmModel
             {
-                Version = (ushort)(modelMeta != null && modelMeta.Version >= 0x0101 && modelMeta.Version <= 0x0104 ? modelMeta.Version : 0x0103),
+                Version = modelVersion,
                 Skeleton = modelMeta?.Skeleton ?? 0,
                 Word8 = modelMeta?.Word8 ?? 0,
             };
@@ -287,8 +314,7 @@ namespace Nautilus2027.Formats
             if (generic.Count > 0)
             {
                 var sub = new SourceDoc { Format = doc.Format, Images = doc.Images, Materials = doc.Materials, DefaultFlipV = doc.DefaultFlipV, Collect = _ => generic, SkeletonKey = doc.SkeletonKey, SkeletonJoints = doc.SkeletonJoints };
-                var settings = SettingsFor(sub, name, maxTextureSize);
-                settings.Version = model.Version;
+                var settings = SettingsFor(sub, name, maxTextureSize, model.Version);
                 var plan = HmConvert.Plan(sub, settings, i =>
                 {
                     var img = ImageAt(doc, i);
@@ -421,6 +447,133 @@ namespace Nautilus2027.Formats
             return r;
         }
 
+        /// <summary>Upgrade a legacy MR04 model resource to the selected modern HM MDL version.</summary>
+        private static Result LegacyMdl04ToHm(string input, byte[] bytes, string outputDir, OverwriteBehavior overwrite, ushort modelVersion)
+        {
+            var model = LegacyMdl04Reader.Read(bytes, out var notes);
+            if (model.Meshes.Any(m => m.HasDeformers)
+                || notes.Any(n => n.Contains("inverse-bind matrix", StringComparison.OrdinalIgnoreCase)
+                              || n.Contains("static transform instance", StringComparison.OrdinalIgnoreCase)
+                              || n.Contains("uses transform index", StringComparison.OrdinalIgnoreCase)
+                              || n.Contains("blend targets", StringComparison.OrdinalIgnoreCase)))
+                throw new NotSupportedException("This MR04 model contains skinning, morph/deformation data or scene transforms. It can be previewed as its base mesh, but that extra data cannot yet be written to HM MDL.");
+            model.Version = modelVersion;
+            int tangentsAdded = PrepareLegacyModelForHmWrite(model, out int windingFlipped);
+            if (tangentsAdded > 0)
+                notes.Add($"generated a fallback tangent stream for {tangentsAdded} submesh(es) that did not have legacy IN.tangent data; the old format does not store a tangent stream on every submesh");
+            if (windingFlipped > 0)
+                notes.Add($"flipped triangle winding in {windingFlipped} submesh(es) where the legacy faces predominantly pointed away from their vertex normals");
+            string baseName = HomeModelName(input);
+            string name = ReserveName(baseName, n => Path.Combine(outputDir, n, n + ".MDL"), overwrite, out bool renamed);
+            if (name == null) return null;
+            string dir = Path.Combine(outputDir, name);
+            Directory.CreateDirectory(dir);
+            string mdlPath = Path.Combine(dir, name + ".MDL");
+            byte[] mdl = HmCore.WriteMdl(model);
+            var verify = HmCore.Verify(mdl);
+            if (verify.Count > 0)
+                throw new InvalidDataException("the converted HM MDL failed verification: " + string.Join("; ", verify));
+            File.WriteAllBytes(mdlPath, mdl);
+            var result = new Result
+            {
+                OutputPath = mdlPath,
+                Renamed = renamed,
+                Summary = $"legacy MR04 upgraded to HM 0x{modelVersion:X4}: {model.Meshes.Count} element(s), {model.Meshes.Sum(m => m.VertexCount):N0} vertices, {model.Meshes.Sum(m => HmCore.DecodeTriangles(m.Indices, m.Prim).Count):N0} triangles, {model.Materials.Count} material(s)",
+            };
+            result.Details.Add("material definitions and original texture paths are retained; texture files are not copied because MR04 stores game-relative asset references");
+            result.Details.AddRange(notes);
+            return result;
+        }
+
+        /// <summary>
+        /// The HM writer/validator expects a bounding sphere and tangent field on every mesh.
+        /// MR04 submeshes omit tangents in many scene assets, so create a stable orthogonal
+        /// fallback only for the explicit MR04 -> HM upgrade path.
+        /// </summary>
+        private static int PrepareLegacyModelForHmWrite(HmModel model, out int windingFlipped)
+        {
+            int tangentsAdded = 0;
+            windingFlipped = 0;
+            foreach (var mesh in model.Meshes)
+            {
+                var positions = HmCore.MeshAttribute(mesh, HmCore.HPosition);
+                var normals = HmCore.MeshAttribute(mesh, HmCore.HNormal);
+                if (positions == null || normals == null || positions.Count != mesh.VertexCount || normals.Count != mesh.VertexCount)
+                    throw new InvalidDataException("legacy mesh is missing readable position or normal data");
+
+                // Bounds are not part of the legacy SubMeshResource record. Recompute the
+                // sphere from its position stream so HM validation and culling have a valid bound.
+                // Match the HM build pipeline: if most clear faces oppose their normals,
+                // invert the winding. A strip is expanded to a triangle list only in this case.
+                int agree = 0, considered = 0;
+                var triangles = HmCore.DecodeTriangles(mesh.Indices, mesh.Prim);
+                foreach (var tri in triangles)
+                {
+                    V3 a = new V3(positions[tri[0]][0], positions[tri[0]][1], positions[tri[0]][2]);
+                    V3 b = new V3(positions[tri[1]][0], positions[tri[1]][1], positions[tri[1]][2]);
+                    V3 c = new V3(positions[tri[2]][0], positions[tri[2]][1], positions[tri[2]][2]);
+                    V3 face = V3.Cross(b - a, c - a);
+                    V3 normal = new V3(normals[tri[0]][0] + normals[tri[1]][0] + normals[tri[2]][0],
+                                       normals[tri[0]][1] + normals[tri[1]][1] + normals[tri[2]][1],
+                                       normals[tri[0]][2] + normals[tri[1]][2] + normals[tri[2]][2]);
+                    double lf = face.Length, ln = normal.Length;
+                    if (lf < 1e-12 || ln < 1e-6) continue;
+                    double facing = V3.Dot(face, normal) / (lf * ln);
+                    if (Math.Abs(facing) < 0.3) continue;
+                    considered++;
+                    if (facing > 0) agree++;
+                }
+                if (considered > 0 && agree < considered * 0.5)
+                {
+                    mesh.Indices = triangles.SelectMany(t => new[] { (ushort)t[0], (ushort)t[2], (ushort)t[1] }).ToArray();
+                    mesh.Prim = HmCore.PrimTriangles;
+                    windingFlipped++;
+                }
+
+                var meshPoints = positions.Select(p => new V3(p[0], p[1], p[2])).ToList();
+                mesh.Bound = HmCore.BoundingSphere(meshPoints);
+
+                if (mesh.Fields.Any(f => f.Name == HmCore.HTangent)) continue;
+                if (mesh.Stride + 12 > byte.MaxValue)
+                    throw new InvalidDataException("legacy mesh vertex stride is too large to add the HM tangent field");
+                int oldStride = mesh.Stride;
+                byte[] expanded = new byte[mesh.VertexCount * (oldStride + 12)];
+                for (int i = 0; i < mesh.VertexCount; i++)
+                {
+                    Buffer.BlockCopy(mesh.Vertices, i * oldStride, expanded, i * (oldStride + 12), oldStride);
+                    double nx = normals[i][0], ny = normals[i][1], nz = normals[i][2];
+                    // Cross the normal with an axis that is not nearly parallel to it.
+                    double ax = Math.Abs(ny) < 0.9 ? 0 : 1;
+                    double ay = Math.Abs(ny) < 0.9 ? 1 : 0;
+                    double tx = ny * 0 - nz * ay;
+                    double ty = nz * ax - nx * 0;
+                    double tz = nx * ay - ny * ax;
+                    double len = Math.Sqrt(tx * tx + ty * ty + tz * tz);
+                    if (len < 1e-12) { tx = 1; ty = 0; tz = 0; len = 1; }
+                    int at = i * (oldStride + 12) + oldStride;
+                    HmCore.PutF32(expanded, at, (float)(tx / len));
+                    HmCore.PutF32(expanded, at + 4, (float)(ty / len));
+                    HmCore.PutF32(expanded, at + 8, (float)(tz / len));
+                }
+                mesh.Vertices = expanded;
+                mesh.Stride = oldStride + 12;
+                mesh.Fields.Add(new HmField { Name = HmCore.HTangent, Offset = (byte)oldStride, Type = HmCore.StFloat, Count = 3, Normalised = 0 });
+                tangentsAdded++;
+            }
+            if (model.Version < 0x0104)
+            {
+                var allPoints = new List<V3>();
+                foreach (var mesh in model.Meshes)
+                {
+                    var positions = HmCore.MeshAttribute(mesh, HmCore.HPosition);
+                    foreach (int index in new HashSet<int>(mesh.Indices.Select(x => (int)x)))
+                        allPoints.Add(new V3(positions[index][0], positions[index][1], positions[index][2]));
+                }
+                model.ModelBound = HmCore.BoundingSphere(allPoints);
+            }
+            return tangentsAdded;
+        }
+
         /// <summary>Home MDL -> GLB / FBX / OBJ. Textures are found from the MDL's own paths (see FindHomeTexture).</summary>
         /// <summary>
         /// Export scene of an MDL with its textures (found from the MDL's own paths). With <paramref name="homeData"/> it carries
@@ -428,11 +581,22 @@ namespace Nautilus2027.Formats
         /// </summary>
         internal static ExportScene MdlScene(string input, bool homeData, int maxTextureSize, out HmModel model, List<string> notes)
         {
-            model = HmCore.ReadMdl(File.ReadAllBytes(input), false);
+            byte[] mdlBytes = File.ReadAllBytes(input);
+            bool legacyMr04 = LegacyMdl04Reader.LooksLike(mdlBytes);
+            if (legacyMr04)
+            {
+                model = LegacyMdl04Reader.Read(mdlBytes, out var legacyNotes);
+                notes.AddRange(legacyNotes);
+                notes.Add("legacy MR04 model: static geometry and material/texture references are read from the old HDK resource format");
+            }
+            else
+            {
+                model = HmCore.ReadMdl(mdlBytes, false);
+            }
             var missing = new List<string>();
             var resolver = new FileResolver(input);
             // inside a Home object, clothing materials take their textures from the object's bindings
-            var overrides = HomeObjects.TextureOverrides(input, model, notes);
+            var overrides = legacyMr04 ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : HomeObjects.TextureOverrides(input, model, notes);
             ExportTextureSource TexFor(string homePath)
             {
                 string found = homePath != null && overrides.TryGetValue(homePath, out var bound) && File.Exists(bound) ? bound : FindHomeTexture(input, homePath, resolver);
@@ -567,20 +731,777 @@ namespace Nautilus2027.Formats
             return (resolver ?? new FileResolver(mdlPath)).FindPath(file, true);
         }
 
+        private static void ValidateHkxExportTargetVersion(string sourceContentsVersion, HkxExportTargetVersion targetVersion)
+        {
+            if (string.IsNullOrWhiteSpace(sourceContentsVersion))
+                throw new InvalidDataException("The imported HKX does not declare a readable Havok contents version.");
+
+            if (targetVersion == HkxExportTargetVersion.PreserveSource)
+                return;
+
+            bool sourceHome5 = string.Equals(sourceContentsVersion, HomeHkxContentsVersion, StringComparison.Ordinal);
+            bool sourceLegacy33 = string.Equals(sourceContentsVersion, Legacy33HkxContentsVersion, StringComparison.Ordinal);
+            if (targetVersion == HkxExportTargetVersion.HomeHavok500R1 && (sourceHome5 || sourceLegacy33))
+                return;
+            if (targetVersion == HkxExportTargetVersion.LegacyHavok330B2 && (sourceHome5 || sourceLegacy33))
+                return;
+
+            if (targetVersion == HkxExportTargetVersion.HomeHavok500R1)
+                throw new NotSupportedException(
+                    $"Cross-version HKX export from '{sourceContentsVersion}' to '{HomeHkxContentsVersion}' is not supported. " +
+                    "Supported source profiles are PlayStation Home Havok 5.0.0-r1 and Havok 3.3.0-b2.");
+            if (targetVersion == HkxExportTargetVersion.LegacyHavok330B2)
+                throw new NotSupportedException(
+                    $"Cross-version HKX export from '{sourceContentsVersion}' to '{Legacy33HkxContentsVersion}' is not supported. " +
+                    "The 5.0 to 3.3 writer currently supports direct convex shapes only. Native legacy 3.3 MOPP/simple-mesh serialization is not implemented, so mesh bodies are refused rather than approximated.");
+
+            throw new NotSupportedException($"HKX export target '{targetVersion}' is not supported.");
+        }
+
+        private static int CountHome5RigidBodies(byte[] bytes, HkxPackfile packfile)
+        {
+            static uint ReadU32(byte[] data, int offset) =>
+                ((uint)data[offset] << 24) | ((uint)data[offset + 1] << 16) |
+                ((uint)data[offset + 2] << 8) | data[offset + 3];
+
+            var classSection = packfile.Sections.FirstOrDefault(section => section.Tag == "__classnames__");
+            var dataSection = packfile.Sections.FirstOrDefault(section => section.Tag == "__data__");
+            if (classSection == null || dataSection == null)
+                throw new InvalidDataException("Home Havok 5 rigid-body inventory requires __classnames__ and __data__ sections.");
+
+            var classNames = new Dictionary<uint, string>();
+            int classPos = classSection.AbsoluteDataStart;
+            int classEnd = checked(classPos + classSection.LocalFixupsOffset);
+            if (classPos < 0 || classEnd < classPos || classEnd > bytes.Length)
+                throw new InvalidDataException("Home Havok 5 class-name pool bounds are invalid.");
+            while (classPos + 5 < classEnd)
+            {
+                uint signature = ReadU32(bytes, classPos);
+                if (signature == uint.MaxValue || bytes[classPos + 4] != 0x09) break;
+                int nameStart = classPos + 5;
+                int nameEnd = Array.IndexOf(bytes, (byte)0, nameStart, classEnd - nameStart);
+                if (nameEnd < 0) throw new InvalidDataException("Home Havok 5 class-name pool contains an unterminated entry.");
+                string name = Encoding.ASCII.GetString(bytes, nameStart, nameEnd - nameStart);
+                classNames[(uint)(nameStart - classSection.AbsoluteDataStart)] = name;
+                classPos = nameEnd + 1;
+            }
+
+            int virtualStart = checked(dataSection.AbsoluteDataStart + dataSection.VirtualFixupsOffset);
+            int virtualEnd = checked(dataSection.AbsoluteDataStart + dataSection.ImportsOffset);
+            if (virtualStart < dataSection.AbsoluteDataStart || virtualEnd < virtualStart || virtualEnd > bytes.Length)
+                throw new InvalidDataException("Home Havok 5 class-name or virtual-fixup table bounds are invalid.");
+            int rigidBodyCount = 0;
+            for (int offset = virtualStart; offset + 12 <= virtualEnd; offset += 12)
+            {
+                uint objectOffset = ReadU32(bytes, offset);
+                if (objectOffset == uint.MaxValue) continue;
+                uint classNameOffset = ReadU32(bytes, offset + 8);
+                if (classNames.TryGetValue(classNameOffset, out string className) && className == "hkpRigidBody")
+                    rigidBodyCount++;
+            }
+            return rigidBodyCount;
+        }
+
+        private static byte[] BuildLegacy33HkxFromHome5(byte[] sourceBytes, string outputName)
+        {
+            var sourcePackfile = HkxPackfile.Read(sourceBytes);
+            if (!string.Equals(sourcePackfile.ContentsVersion, HomeHkxContentsVersion, StringComparison.Ordinal) ||
+                sourcePackfile.LittleEndian || sourcePackfile.PointerSize != 4 || sourcePackfile.FileVersion != 5)
+                throw new NotSupportedException("The Havok 5 to 3.3 converter requires a big-endian, 32-bit PlayStation Home Havok-5.0.0-r1 packfile.");
+
+            int sourceRigidBodyCount = CountHome5RigidBodies(sourceBytes, sourcePackfile);
+            var sourceBodies = Mdl2Hkx.HkxReader.Read(sourceBytes);
+            int decodedRigidBodyCount = sourceBodies.Select(body => body.HavokBodyOffset).Where(offset => offset > 0).Distinct().Count();
+            if (sourceRigidBodyCount == 0 || decodedRigidBodyCount != sourceRigidBodyCount)
+                throw new NotSupportedException(
+                    $"The Home Havok 5 reader decoded collision geometry for {decodedRigidBodyCount} of {sourceRigidBodyCount} rigid bodies. " +
+                    "The 3.3 conversion was stopped to avoid silently omitting a source collision body.");
+            byte[] written = Mdl2Hkx.HkxLegacy33Writer.BuildFromHome5(sourceBodies, outputName);
+            ValidateWrittenHkxVersion(written, Legacy33HkxContentsVersion);
+
+            // Re-open with Nautilus' independent legacy reflection/geometry reader. A source
+            // mesh may become several spatial convex pieces, but every source triangle must
+            // be enclosed by at least one piece carrying that source body's name.
+            var readBack = HkxCollisionJson.ReadDocument(written, Path.GetFileNameWithoutExtension(outputName) + ".HKX");
+            var convertedBodies = readBack.LegacyCollisionBodies ?? new List<HkxJsonLegacyCollisionBody>();
+            if (convertedBodies.Count < sourceBodies.Count || (readBack.LegacyCollisionMeshBodies?.Count ?? 0) > 0)
+                throw new InvalidDataException(
+                    $"Havok 3.3 read-back found {convertedBodies.Count} direct convex bodies and {readBack.LegacyCollisionMeshBodies?.Count ?? 0} mesh bodies; expected at least {sourceBodies.Count} direct convex pieces.");
+
+            foreach (var convertedBody in convertedBodies)
+            {
+                var geometry = convertedBody.ShapeLocalGeometry;
+                if (geometry == null || geometry.Vertices == null || geometry.Vertices.Count < 4 ||
+                    geometry.PlaneEquations == null || geometry.PlaneEquations.Count < 4)
+                    throw new InvalidDataException($"Havok 3.3 read-back did not recover a valid convex hull for body '{convertedBody.BodyName}'.");
+                foreach (var plane in geometry.PlaneEquations)
+                    if (plane == null || plane.Count < 4 || plane.Any(v => double.IsNaN(v) || double.IsInfinity(v)))
+                        throw new InvalidDataException($"Havok 3.3 read-back body '{convertedBody.BodyName}' contains an invalid plane equation.");
+            }
+
+            int matchedPieceCount = 0;
+            for (int sourceBodyIndex = 0; sourceBodyIndex < sourceBodies.Count; sourceBodyIndex++)
+            {
+                var sourceBody = sourceBodies[sourceBodyIndex];
+                string sourceName = sourceBody.Name ?? string.Empty;
+                // The writer encodes the stable source-body index before the readable name,
+                // so names with shared prefixes cannot be mistaken for each other.
+                string targetNamePrefix = $"Collision|b{sourceBodyIndex:D4}_";
+                var matchingPieces = convertedBodies.Where(body => !string.IsNullOrEmpty(body.BodyName) &&
+                    body.BodyName.StartsWith(targetNamePrefix, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (matchingPieces.Count == 0)
+                    throw new InvalidDataException($"Havok 3.3 read-back did not retain an identifiable target piece for source body '{sourceName}'.");
+                matchedPieceCount += matchingPieces.Count;
+
+                bool PieceContains(HkxJsonLegacyCollisionBody piece, Mdl2Hkx.Vec3 point)
+                {
+                    var planes = piece.ShapeLocalGeometry.PlaneEquations;
+                    foreach (var plane in planes)
+                    {
+                        double normalLength = Math.Sqrt(plane[0] * plane[0] + plane[1] * plane[1] + plane[2] * plane[2]);
+                        double signedDistance = plane[0] * point.X + plane[1] * point.Y + plane[2] * point.Z + plane[3];
+                        if (signedDistance > 0.01 * Math.Max(1.0, normalLength)) return false;
+                    }
+                    return true;
+                }
+
+                if (string.Equals(sourceBody.Kind, "convex", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (matchingPieces.Count != 1)
+                        throw new InvalidDataException($"Source convex body '{sourceName}' should remain one target hull, but read-back found {matchingPieces.Count} pieces.");
+                    var geometry = matchingPieces[0].ShapeLocalGeometry;
+                    if (geometry.Vertices.Count != sourceBody.Verts.Length)
+                        throw new InvalidDataException($"Havok 3.3 read-back changed the vertex count of source convex body '{sourceName}'.");
+                    for (int v = 0; v < sourceBody.Verts.Length; v++)
+                    {
+                        var expected = sourceBody.Verts[v];
+                        var actual = geometry.Vertices[v];
+                        if (Math.Abs(expected.X - actual.X) > 1e-4 || Math.Abs(expected.Y - actual.Y) > 1e-4 || Math.Abs(expected.Z - actual.Z) > 1e-4)
+                            throw new InvalidDataException($"Havok 3.3 read-back changed source convex vertex {v} in body '{sourceName}'.");
+                    }
+                    foreach (var vertex in sourceBody.Verts)
+                        if (!PieceContains(matchingPieces[0], vertex))
+                            throw new InvalidDataException($"Havok 3.3 read-back hull for '{sourceName}' does not enclose one of its original convex vertices.");
+                }
+                else if (sourceBody.Tris != null && sourceBody.Tris.Length > 0)
+                {
+                    // Validate triangle coverage, not just per-vertex coverage: all three
+                    // corners of every source triangle must lie in the same target piece.
+                    for (int ti = 0; ti < sourceBody.Tris.Length; ti++)
+                    {
+                        var triangle = sourceBody.Tris[ti];
+                        var a = sourceBody.Verts[triangle.Item1];
+                        var b = sourceBody.Verts[triangle.Item2];
+                        var c = sourceBody.Verts[triangle.Item3];
+                        if (triangle.Item1 == triangle.Item2 || triangle.Item2 == triangle.Item3 || triangle.Item3 == triangle.Item1 ||
+                            Mdl2Hkx.Vec3.Cross(b - a, c - a).Length <= 1e-12)
+                            continue; // Zero-area source triangles have no collision surface.
+                        if (!matchingPieces.Any(piece => PieceContains(piece, a) && PieceContains(piece, b) && PieceContains(piece, c)))
+                            throw new InvalidDataException($"Havok 3.3 read-back pieces for '{sourceName}' do not enclose source triangle {ti} in one convex piece.");
+                    }
+                }
+                else
+                {
+                    foreach (var vertex in sourceBody.Verts)
+                        if (!matchingPieces.Any(piece => PieceContains(piece, vertex)))
+                            throw new InvalidDataException($"Havok 3.3 read-back pieces for '{sourceName}' do not enclose source vertex ({vertex.X}, {vertex.Y}, {vertex.Z}).");
+                }
+            }
+            if (matchedPieceCount != convertedBodies.Count)
+                throw new InvalidDataException($"Havok 3.3 read-back contains {convertedBodies.Count - matchedPieceCount} target body/ies that could not be associated with a source rigid body.");
+
+            return written;
+        }
+
+        private static List<string> BuildLegacy33ConversionDetails(byte[] sourceBytes, byte[] outputBytes)
+        {
+            var sourceBodies = Mdl2Hkx.HkxReader.Read(sourceBytes);
+            var targetDocument = HkxCollisionJson.ReadDocument(outputBytes, "converted.HKX");
+            var targetBodies = targetDocument.LegacyCollisionBodies ?? new List<HkxJsonLegacyCollisionBody>();
+            var details = new List<string>();
+            int directConvexCount = sourceBodies.Count(body => string.Equals(body.Kind, "convex", StringComparison.OrdinalIgnoreCase));
+            int meshCount = sourceBodies.Count(body => string.Equals(body.Kind, "mesh", StringComparison.OrdinalIgnoreCase));
+            int meshPieceCount = 0;
+            int degenerateTriangleCount = 0;
+
+            details.Add($"Created {targetBodies.Count} separate static hkRigidBody / hkConvexVerticesShape pieces from {sourceBodies.Count} source rigid bodies ({directConvexCount} direct convex bodies and {meshCount} decomposed mesh bodies).");
+            details.Add($"Convex hull builder: {Mdl2Hkx.HkxLegacy33Writer.HullAlgorithmRevision}; exact duplicate positions are welded and triangle connectivity is determined by shared geometric edges. Near-planar classification uses max(0.00005 m, cluster diagonal × 1e-6); incremental hulls that miss a source point by more than 0.5 mm are rebuilt from verified supporting planes.");
+            for (int sourceBodyIndex = 0; sourceBodyIndex < sourceBodies.Count; sourceBodyIndex++)
+            {
+                var sourceBody = sourceBodies[sourceBodyIndex];
+                string targetPrefix = $"Collision|b{sourceBodyIndex:D4}_";
+                int pieceCount = targetBodies.Count(body => !string.IsNullOrEmpty(body.BodyName) &&
+                    body.BodyName.StartsWith(targetPrefix, StringComparison.OrdinalIgnoreCase));
+                if (string.Equals(sourceBody.Kind, "mesh", StringComparison.OrdinalIgnoreCase))
+                {
+                    meshPieceCount += pieceCount;
+                    if (sourceBody.Tris != null)
+                    {
+                        foreach (var triangle in sourceBody.Tris)
+                        {
+                            var a = sourceBody.Verts[triangle.Item1];
+                            var b = sourceBody.Verts[triangle.Item2];
+                            var c = sourceBody.Verts[triangle.Item3];
+                            if (triangle.Item1 == triangle.Item2 || triangle.Item2 == triangle.Item3 || triangle.Item3 == triangle.Item1 ||
+                                Mdl2Hkx.Vec3.Cross(b - a, c - a).Length <= 1e-12)
+                                degenerateTriangleCount++;
+                        }
+                    }
+                }
+                details.Add($"Source body {sourceBodyIndex + 1} '{sourceBody.Name}': {pieceCount} target convex piece(s).");
+            }
+            details.Add($"Mesh decomposition produced {meshPieceCount} convex pieces. Exact duplicate vertex positions are welded first; edge-connected surface components are then split by deterministic adjacency-grown local clusters, capped at 48 triangles / 64 welded positions per piece.");
+            details.Add("Direct convex source bodies retain their decoded world-space vertices and plane equations. Mesh pieces are convex approximations of their assigned source triangles; concavities within a piece may be filled and neighbouring pieces may overlap.");
+            details.Add("MOPP bytecode, original mesh triangle topology, materials, filters, constraints and dynamic motion behaviour are not preserved. Every emitted target body is static/fixed, and source transforms are baked into world-space vertices and planes.");
+            details.Add("Planar/near-planar clusters are extruded to at least 2 mm total (±1 mm minimum along the fitted plane normal, with allowance for source deviation) so the legacy target receives a closed 3-D convex shape.");
+            if (degenerateTriangleCount > 0)
+                details.Add($"Omitted {degenerateTriangleCount} repeated-index / zero-area mesh triangle(s); these have no collision surface.");
+            details.Add("The legacy hkPhysicsSystem.rigidBodies array and all local/global/virtual fixups were rebuilt. Read-back requires every non-degenerate source mesh triangle to fit within one target piece; incomplete or undecodable source geometry aborts conversion.");
+            return details;
+        }
+
+        private static bool Legacy33ClassDerivesFrom(HkxCollisionDocument document, string className, string baseClassName)
+        {
+            if (document?.Packfile?.ClassSchemas == null || string.IsNullOrWhiteSpace(className) || string.IsNullOrWhiteSpace(baseClassName))
+                return false;
+            var schemas = document.Packfile.ClassSchemas.Where(s => s != null && !string.IsNullOrWhiteSpace(s.Name))
+                .GroupBy(s => s.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            var visited = new HashSet<string>(StringComparer.Ordinal);
+            string current = className;
+            while (!string.IsNullOrWhiteSpace(current) && visited.Add(current))
+            {
+                if (string.Equals(current, baseClassName, StringComparison.Ordinal)) return true;
+                if (!schemas.TryGetValue(current, out var schema)) return false;
+                current = schema.ParentClassName;
+            }
+            return false;
+        }
+
+        private static void RequireLegacy33FixedMotion(HkxCollisionDocument document, int bodyOffset,
+            int? motionOffset, string motionClassName, string bodyName)
+        {
+            // Fixed/keyframed motion subclasses may carry the same reflected motionState.transform.
+            // We accept a class only when its schema proves it derives from hkMotion, the source
+            // body explicitly has both fixed flags set, and the parser extracted the complete matrix.
+            if (!Legacy33ClassDerivesFrom(document, motionClassName, "hkMotion"))
+                throw new NotSupportedException(
+                    $"Legacy body '{bodyName}' uses motion class '{motionClassName ?? "(unknown)"}', which is not reflected as an hkMotion subclass.");
+
+            var bodyObjects = document.Packfile.VirtualObjects?.Where(o => o != null &&
+                o.ObjectOffset == (uint)bodyOffset && string.Equals(o.ClassName, "hkRigidBody", StringComparison.Ordinal)).ToList();
+            if (bodyObjects == null || bodyObjects.Count != 1 || bodyObjects[0].DecodedFields == null)
+                throw new NotSupportedException(
+                    $"Legacy body '{bodyName}' has no unique decoded hkRigidBody field record; fixed-body semantics cannot be verified.");
+            if (!motionOffset.HasValue || document.Packfile.VirtualObjects?.Count(o => o != null &&
+                o.SectionIndex == bodyObjects[0].SectionIndex && o.ObjectOffset == (uint)motionOffset.Value &&
+                string.Equals(o.ClassName, motionClassName, StringComparison.Ordinal)) != 1)
+                throw new InvalidDataException($"Legacy body '{bodyName}' does not resolve to exactly one same-section '{motionClassName}' object.");
+
+            foreach (string fixedFlagName in new[] { "fixed", "isFixedOrKeyframed" })
+            {
+                var fixedFlags = bodyObjects[0].DecodedFields.Where(f =>
+                    string.Equals(f.Name, fixedFlagName, StringComparison.Ordinal) &&
+                    string.Equals(f.DeclaringClass, "hkEntity", StringComparison.Ordinal) &&
+                    string.Equals(f.Type, "BOOL", StringComparison.Ordinal)).ToList();
+                if (fixedFlags.Count != 1 || !string.Equals(fixedFlags[0].RawBytesHex, "01", StringComparison.Ordinal))
+                    throw new NotSupportedException(
+                        $"Legacy body '{bodyName}' does not explicitly declare '{fixedFlagName}=true'. " +
+                        "Only fixed/keyframed legacy bodies can be normalized to static Home convex bodies.");
+            }
+        }
+
+        private static (double[,] Rotation, Mdl2Hkx.Vec3 Translation) ParseLegacy33RigidTransform(
+            List<double> raw, string bodyName)
+        {
+            if (raw == null || raw.Count != 16 || raw.Any(v => double.IsNaN(v) || double.IsInfinity(v)))
+                throw new NotSupportedException($"Legacy body '{bodyName}' has no complete finite 4x4 motion transform.");
+            const double tolerance = 2e-4;
+            if (Math.Abs(raw[3]) > tolerance || Math.Abs(raw[7]) > tolerance ||
+                Math.Abs(raw[11]) > tolerance || Math.Abs(raw[15] - 1.0) > tolerance)
+                throw new NotSupportedException($"Legacy body '{bodyName}' has a non-affine or unrecognized hkTransform layout.");
+
+            // Havok hkTransform stores the three basis columns followed by translation.
+            var rotation = new double[3, 3];
+            for (int row = 0; row < 3; row++)
+                for (int column = 0; column < 3; column++)
+                    rotation[row, column] = raw[column * 4 + row];
+
+            for (int a = 0; a < 3; a++)
+            for (int b = 0; b < 3; b++)
+            {
+                double dot = 0;
+                for (int row = 0; row < 3; row++) dot += rotation[row, a] * rotation[row, b];
+                double expected = a == b ? 1.0 : 0.0;
+                if (Math.Abs(dot - expected) > tolerance)
+                    throw new NotSupportedException(
+                        $"Legacy body '{bodyName}' has scale, shear or a non-orthonormal motion basis; only rigid transforms are supported.");
+            }
+            double determinant =
+                rotation[0, 0] * (rotation[1, 1] * rotation[2, 2] - rotation[1, 2] * rotation[2, 1]) -
+                rotation[0, 1] * (rotation[1, 0] * rotation[2, 2] - rotation[1, 2] * rotation[2, 0]) +
+                rotation[0, 2] * (rotation[1, 0] * rotation[2, 1] - rotation[1, 1] * rotation[2, 0]);
+            if (Math.Abs(determinant - 1.0) > tolerance)
+                throw new NotSupportedException($"Legacy body '{bodyName}' has a reflected or invalid motion basis (determinant {determinant:G6}).");
+
+            return (rotation, new Mdl2Hkx.Vec3(raw[12], raw[13], raw[14]));
+        }
+
+        private static Mdl2Hkx.Vec3 TransformLegacy33Point(double[,] rotation,
+            Mdl2Hkx.Vec3 translation, Mdl2Hkx.Vec3 point) => new Mdl2Hkx.Vec3(
+                rotation[0, 0] * point.X + rotation[0, 1] * point.Y + rotation[0, 2] * point.Z + translation.X,
+                rotation[1, 0] * point.X + rotation[1, 1] * point.Y + rotation[1, 2] * point.Z + translation.Y,
+                rotation[2, 0] * point.X + rotation[2, 1] * point.Y + rotation[2, 2] * point.Z + translation.Z);
+
+        private static Mdl2Hkx.Vec3 TransformLegacy33Direction(double[,] rotation, Mdl2Hkx.Vec3 direction) => new Mdl2Hkx.Vec3(
+            rotation[0, 0] * direction.X + rotation[0, 1] * direction.Y + rotation[0, 2] * direction.Z,
+            rotation[1, 0] * direction.X + rotation[1, 1] * direction.Y + rotation[1, 2] * direction.Z,
+            rotation[2, 0] * direction.X + rotation[2, 1] * direction.Y + rotation[2, 2] * direction.Z);
+
+        private static Mdl2Hkx.Vec3 TransformLegacy33PlaneNormal(double[,] rotation, Mdl2Hkx.Vec3 normal) =>
+            TransformLegacy33Direction(rotation, normal);
+
+        private static (Mdl2Hkx.Vec3 Center, Mdl2Hkx.Vec3 HalfExtents) CalculateLegacy33Aabb(IList<Mdl2Hkx.Vec3> vertices, string bodyName)
+        {
+            if (vertices == null || vertices.Count < 4)
+                throw new InvalidDataException($"Legacy body '{bodyName}' has too few transformed vertices to form a Home convex hull.");
+            var min = new Mdl2Hkx.Vec3(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
+            var max = new Mdl2Hkx.Vec3(double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity);
+            foreach (var vertex in vertices)
+            {
+                if (!double.IsFinite(vertex.X) || !double.IsFinite(vertex.Y) || !double.IsFinite(vertex.Z))
+                    throw new InvalidDataException($"Legacy body '{bodyName}' contains a non-finite transformed vertex.");
+                min = new Mdl2Hkx.Vec3(Math.Min(min.X, vertex.X), Math.Min(min.Y, vertex.Y), Math.Min(min.Z, vertex.Z));
+                max = new Mdl2Hkx.Vec3(Math.Max(max.X, vertex.X), Math.Max(max.Y, vertex.Y), Math.Max(max.Z, vertex.Z));
+            }
+            var center = (min + max) * 0.5;
+            var half = (max - min) * 0.5;
+            if (half.X <= 0 || half.Y <= 0 || half.Z <= 0)
+                throw new InvalidDataException($"Legacy body '{bodyName}' has a zero-width transformed AABB and cannot be serialized as a 3-D convex hull.");
+            return (center, half);
+        }
+
+        private static bool Legacy33HullContainsTriangle(Mdl2Hkx.HkxConvexHull hull,
+            Mdl2Hkx.Vec3 a, Mdl2Hkx.Vec3 b, Mdl2Hkx.Vec3 c, double tolerance)
+        {
+            foreach (var point in new[] { a, b, c })
+            foreach (var plane in hull.Planes)
+            {
+                double signed = plane.Normal.X * point.X + plane.Normal.Y * point.Y + plane.Normal.Z * point.Z + plane.Distance;
+                if (signed > tolerance * Math.Max(1.0, plane.Normal.Length)) return false;
+            }
+            return true;
+        }
+
+        private static byte[] BuildHomeHkxFromLegacy33(HkxCollisionDocument document, out List<string> conversionDetails)
+        {
+            conversionDetails = new List<string>();
+            if (document?.Packfile == null ||
+                !string.Equals(document.Packfile.ContentsVersion, Legacy33HkxContentsVersion, StringComparison.Ordinal))
+                throw new InvalidDataException("The source document is not a Havok 3.3.0-b2 packfile.");
+
+            var legacyBodies = document.LegacyCollisionBodies ?? new List<HkxJsonLegacyCollisionBody>();
+            var legacyMeshBodies = document.LegacyCollisionMeshBodies ?? new List<HkxJsonLegacyCollisionMeshBody>();
+            if (legacyBodies.Any(body => body == null) || legacyMeshBodies.Any(body => body == null))
+                throw new InvalidDataException("The legacy collision views contain a null body record.");
+            if (legacyBodies.Count == 0 && legacyMeshBodies.Count == 0)
+                throw new NotSupportedException("Havok 3.3 to Home 5 conversion requires supported direct convex or MOPP/simple-mesh collision bodies; none were found.");
+
+            // Every rigid-body object must map to exactly one recognized legacy geometry view.
+            int sourceRigidBodyCount = document.Packfile.VirtualObjects?.Count(o =>
+                o != null && (string.Equals(o.ClassName, "hkRigidBody", StringComparison.Ordinal) ||
+                              string.Equals(o.ClassName, "hkpRigidBody", StringComparison.Ordinal))) ?? 0;
+            int decodedBodyCount = legacyBodies.Count + legacyMeshBodies.Count;
+            if (sourceRigidBodyCount == 0 || sourceRigidBodyCount != decodedBodyCount)
+                throw new NotSupportedException(
+                    $"Havok 3.3 to Home 5 conversion stopped: the packfile contains {sourceRigidBodyCount} rigid-body objects, " +
+                    $"but only {decodedBodyCount} are represented by supported direct-convex or MOPP/simple-mesh readers. Refusing a partial conversion.");
+            if (legacyBodies.Select(b => b.BodyObjectOffset).Concat(legacyMeshBodies.Select(b => b.BodyObjectOffset)).Distinct().Count() != decodedBodyCount)
+                throw new InvalidDataException("The legacy collision views contain duplicate rigid-body object references.");
+
+            var hulls = new List<Mdl2Hkx.HkxConvexHull>();
+            var meshBodies = new List<Mdl2Hkx.HkxSimpleMeshBody>();
+            double identityPlaneTolerance = 2e-3;
+            int unreferencedMeshVertices = 0;
+            var sourceBodyOrdinals = legacyBodies.Select(b => b.BodyObjectOffset)
+                .Concat(legacyMeshBodies.Select(b => b.BodyObjectOffset))
+                .OrderBy(offset => offset).Select((offset, index) => new { offset, index })
+                .ToDictionary(item => item.offset, item => item.index);
+
+            foreach (var legacyBody in legacyBodies.OrderBy(b => b.BodyObjectOffset))
+            {
+                int sourceBodyIndex = sourceBodyOrdinals[legacyBody.BodyObjectOffset];
+                string bodyName = string.IsNullOrWhiteSpace(legacyBody.BodyName) ? $"legacy_convex_{sourceBodyIndex}" : legacyBody.BodyName;
+                if (!string.Equals(legacyBody.BodyClassName, "hkRigidBody", StringComparison.Ordinal) ||
+                    !string.Equals(legacyBody.ShapeClassName, "hkConvexVerticesShape", StringComparison.Ordinal))
+                    throw new NotSupportedException($"Legacy body '{bodyName}' is not an hkRigidBody directly referencing hkConvexVerticesShape.");
+
+                bool linkedShapeExists = document.Packfile.VirtualObjects?.Any(o => o != null &&
+                    o.SectionIndex == legacyBody.ShapeSectionIndex && o.ObjectOffset == (uint)legacyBody.ShapeObjectOffset &&
+                    string.Equals(o.ClassName, "hkConvexVerticesShape", StringComparison.Ordinal)) == true;
+                if (!linkedShapeExists)
+                    throw new InvalidDataException($"Legacy body '{bodyName}' does not resolve to its declared hkConvexVerticesShape object.");
+
+                RequireLegacy33FixedMotion(document, legacyBody.BodyObjectOffset, legacyBody.MotionObjectOffset,
+                    legacyBody.MotionClassName, bodyName);
+                var transform = ParseLegacy33RigidTransform(legacyBody.MotionTransformRawFloats, bodyName);
+
+                var geometry = legacyBody.ShapeLocalGeometry;
+                if (geometry == null || !string.Equals(geometry.GeometryType, "hkConvexVerticesShape", StringComparison.Ordinal) ||
+                    !string.Equals(geometry.CoordinateSpace, "shape-local", StringComparison.Ordinal))
+                    throw new NotSupportedException($"Legacy body '{bodyName}' has no supported shape-local convex geometry.");
+                if (geometry.Vertices == null || geometry.Vertices.Count != geometry.DeclaredVertexCount || geometry.Vertices.Count < 4 ||
+                    geometry.PlaneEquations == null || geometry.PlaneEquations.Count != geometry.PlaneCount || geometry.PlaneEquations.Count < 4)
+                    throw new InvalidDataException($"Legacy body '{bodyName}' has incomplete vertex or plane arrays.");
+                if (geometry.AabbHalfExtents == null || geometry.AabbHalfExtents.Count != 4 ||
+                    geometry.AabbCenter == null || geometry.AabbCenter.Count != 4 ||
+                    geometry.AabbHalfExtents.Any(v => !double.IsFinite(v)) || geometry.AabbCenter.Any(v => !double.IsFinite(v)) ||
+                    Math.Abs(geometry.AabbCenter[3]) > 1e-7 || geometry.AabbHalfExtents[3] < 0)
+                    throw new InvalidDataException($"Legacy body '{bodyName}' has unsupported four-vector AABB or convex-radius metadata.");
+
+                var vertices = geometry.Vertices.Select(v =>
+                {
+                    if (v == null || !double.IsFinite(v.X) || !double.IsFinite(v.Y) || !double.IsFinite(v.Z))
+                        throw new InvalidDataException($"Legacy body '{bodyName}' contains a null or non-finite vertex.");
+                    return TransformLegacy33Point(transform.Rotation, transform.Translation, new Mdl2Hkx.Vec3(v.X, v.Y, v.Z));
+                }).ToArray();
+                var planes = geometry.PlaneEquations.Select((plane, index) =>
+                {
+                    if (plane == null || plane.Count != 4 || plane.Any(v => !double.IsFinite(v)))
+                        throw new InvalidDataException($"Legacy body '{bodyName}' plane {index} is not a finite four-component equation.");
+                    var localNormal = new Mdl2Hkx.Vec3(plane[0], plane[1], plane[2]);
+                    if (localNormal.Length < 1e-8)
+                        throw new InvalidDataException($"Legacy body '{bodyName}' plane {index} has a zero normal.");
+                    var worldNormal = TransformLegacy33PlaneNormal(transform.Rotation, localNormal);
+                    double worldDistance = plane[3] - (worldNormal.X * transform.Translation.X +
+                        worldNormal.Y * transform.Translation.Y + worldNormal.Z * transform.Translation.Z);
+                    return (Normal: worldNormal, Distance: worldDistance);
+                }).ToArray();
+                foreach (var plane in planes)
+                foreach (var vertex in vertices)
+                {
+                    double signed = plane.Normal.X * vertex.X + plane.Normal.Y * vertex.Y + plane.Normal.Z * vertex.Z + plane.Distance;
+                    if (signed > identityPlaneTolerance * Math.Max(1.0, plane.Normal.Length))
+                        throw new InvalidDataException($"Transformed plane does not enclose all vertices in legacy convex body '{bodyName}'.");
+                }
+                var bounds = CalculateLegacy33Aabb(vertices, bodyName);
+                hulls.Add(new Mdl2Hkx.HkxConvexHull
+                {
+                    Name = $"s{sourceBodyIndex:D4}_{bodyName}",
+                    Vertices = vertices,
+                    Planes = planes,
+                    AabbHalfExtents = bounds.HalfExtents,
+                    AabbCenter = bounds.Center,
+                    BodyTranslation = new Mdl2Hkx.Vec3(0, 0, 0),
+                    ConvexRadius = geometry.AabbHalfExtents[3]
+                });
+            }
+
+            foreach (var meshBody in legacyMeshBodies.OrderBy(b => b.BodyObjectOffset))
+            {
+                int sourceBodyIndex = sourceBodyOrdinals[meshBody.BodyObjectOffset];
+                string bodyName = string.IsNullOrWhiteSpace(meshBody.BodyName) ? $"legacy_mesh_{sourceBodyIndex}" : meshBody.BodyName;
+                if (!string.Equals(meshBody.BodyClassName, "hkRigidBody", StringComparison.Ordinal) ||
+                    !string.Equals(meshBody.ShapeCollectionClassName, "hkSimpleMeshShape", StringComparison.Ordinal) ||
+                    !string.Equals(meshBody.MoppCodeClassName, "hkMoppCode", StringComparison.Ordinal))
+                    throw new NotSupportedException($"Legacy body '{bodyName}' does not use the observed hkMoppBvTreeShape -> hkSimpleMeshShape / hkMoppCode chain.");
+                bool moppShapeExists = document.Packfile.VirtualObjects?.Count(o => o != null &&
+                    o.SectionIndex == meshBody.MoppShapeSectionIndex && o.ObjectOffset == (uint)meshBody.MoppShapeObjectOffset &&
+                    string.Equals(o.ClassName, "hkMoppBvTreeShape", StringComparison.Ordinal)) == 1;
+                bool meshObjectExists = document.Packfile.VirtualObjects?.Count(o => o != null &&
+                    o.SectionIndex == meshBody.MeshSectionIndex && o.ObjectOffset == (uint)meshBody.MeshObjectOffset &&
+                    string.Equals(o.ClassName, "hkSimpleMeshShape", StringComparison.Ordinal)) == 1;
+                bool moppCodeExists = document.Packfile.VirtualObjects?.Count(o => o != null &&
+                    o.SectionIndex == meshBody.MoppCodeSectionIndex && o.ObjectOffset == (uint)meshBody.MoppCodeObjectOffset &&
+                    string.Equals(o.ClassName, "hkMoppCode", StringComparison.Ordinal)) == 1;
+                if (!moppShapeExists || !meshObjectExists || !moppCodeExists)
+                    throw new InvalidDataException($"Legacy body '{bodyName}' has an unresolved MOPP shape, simple-mesh or MOPP-code object reference.");
+
+                // Motion state is deliberately not transferred as dynamic behaviour in this first
+                // topology-preserving writer. Its finite rigid transform is baked into the mesh
+                // vertices so the visible collision remains in the same pose; the emitted body is static.
+                var transform = ParseLegacy33RigidTransform(meshBody.MotionTransformRawFloats, bodyName);
+                var mesh = meshBody.MeshLocalGeometry;
+                if (mesh == null || !string.Equals(mesh.GeometryType, "hkSimpleMeshShape", StringComparison.Ordinal) ||
+                    mesh.VerticesVector4 == null || mesh.VerticesVector4.Count != mesh.VertexCount || mesh.VertexCount < 3 ||
+                    mesh.Triangles == null || mesh.Triangles.Count != mesh.TriangleCount || mesh.TriangleCount == 0)
+                    throw new InvalidDataException($"Legacy MOPP body '{bodyName}' has incomplete simple-mesh geometry arrays.");
+                int materialIndexCount = mesh.MaterialIndices?.Count ?? 0;
+                if (mesh.MaterialIndexCount != materialIndexCount)
+                    throw new InvalidDataException($"Legacy MOPP body '{bodyName}' declares {mesh.MaterialIndexCount} material-index bytes but decoded {materialIndexCount}.");
+                if (materialIndexCount != 0 && materialIndexCount != mesh.TriangleCount)
+                    throw new NotSupportedException($"Legacy MOPP body '{bodyName}' has {materialIndexCount} material-index bytes for {mesh.TriangleCount} triangles; exact per-triangle mapping is not known.");
+                if (!double.IsFinite(mesh.Radius) || mesh.Radius < 0 || mesh.Radius > float.MaxValue)
+                    throw new InvalidDataException($"Legacy MOPP body '{bodyName}' has an invalid simple-mesh radius.");
+
+                var vertices = new List<Mdl2Hkx.Vec3>(mesh.VerticesVector4.Count);
+                for (int i = 0; i < mesh.VerticesVector4.Count; i++)
+                {
+                    var value = mesh.VerticesVector4[i];
+                    if (value == null || value.Count != 4 || value.Any(v => !double.IsFinite(v)))
+                        throw new InvalidDataException($"Legacy MOPP body '{bodyName}' vertex {i} is not a finite VECTOR4.");
+                    if (Math.Abs(value[3]) > 1e-5)
+                        throw new NotSupportedException($"Legacy MOPP body '{bodyName}' vertex {i} has a non-zero homogeneous W lane; this variant is not mapped.");
+                    vertices.Add(TransformLegacy33Point(transform.Rotation, transform.Translation,
+                        new Mdl2Hkx.Vec3(value[0], value[1], value[2])));
+                }
+                var triangles = new List<int[]>(mesh.Triangles.Count);
+                var referencedVertices = new HashSet<int>();
+                foreach (var triangle in mesh.Triangles)
+                {
+                    if (triangle == null || triangle.A < 0 || triangle.B < 0 || triangle.C < 0 ||
+                        triangle.A >= vertices.Count || triangle.B >= vertices.Count || triangle.C >= vertices.Count)
+                        throw new InvalidDataException($"Legacy MOPP body '{bodyName}' contains a triangle index outside its vertex array.");
+                    triangles.Add(new[] { triangle.A, triangle.B, triangle.C });
+                    referencedVertices.Add(triangle.A);
+                    referencedVertices.Add(triangle.B);
+                    referencedVertices.Add(triangle.C);
+                }
+                unreferencedMeshVertices += vertices.Count - referencedVertices.Count;
+
+                // 3.3 MOPP bytecode is not copied. The triangle topology is authoritative;
+                // compile new Home 5 MOPP code against the exact float32 vertices being written.
+                var compilerVertices = vertices.Select(v => new HkxJsonVector3((float)v.X, (float)v.Y, (float)v.Z)).ToList();
+                var compiledMopp = HkxMoppCompiler.Compile(compilerVertices, triangles);
+                var materialIndices = (mesh.MaterialIndices ?? new List<int>()).Select((value, index) =>
+                {
+                    if (value < 0 || value > 255)
+                        throw new InvalidDataException($"Legacy MOPP body '{bodyName}' material index {index} is outside the UINT8 range.");
+                    return (byte)value;
+                }).ToArray();
+                meshBodies.Add(new Mdl2Hkx.HkxSimpleMeshBody
+                {
+                    Name = $"s{sourceBodyIndex:D4}_{bodyName}",
+                    Vertices = vertices.ToArray(),
+                    Triangles = triangles.ToArray(),
+                    MaterialIndices = materialIndices,
+                    Radius = mesh.Radius,
+                    WeldingType = 0, // legacy 3.3 triangle records contain no explicit welding type/info
+                    MoppCode = compiledMopp.Code,
+                    MoppHeaderValues = compiledMopp.HeaderValues
+                });
+                conversionDetails.Add($"Source body {sourceBodyIndex + 1} '{bodyName}': native hkpSimpleMeshShape with {mesh.VertexCount} vertices / {mesh.TriangleCount} original triangles; MOPP bytecode regenerated.");
+            }
+
+            if (hulls.Count > 0 && meshBodies.Count > 0)
+                throw new NotSupportedException("This build writes native Home simple meshes and legacy direct convex bodies separately; a single source file containing both shape families is not yet supported without a mixed-shape packfile writer.");
+            if (hulls.Count == 0 && meshBodies.Count == 0)
+                throw new InvalidDataException("No Home collision geometry was generated from the legacy 3.3 input.");
+
+            byte[] written = meshBodies.Count > 0
+                ? Mdl2Hkx.HkxWriter.BuildSimpleMeshBodies(meshBodies, Mdl2Hkx.HkxTemplate.Bytes, Mdl2Hkx.HkxTemplate.MeshClassTemplateBytes)
+                : Mdl2Hkx.HkxWriter.BuildConvexHulls(hulls, Mdl2Hkx.HkxTemplate.Bytes);
+            ValidateWrittenHkxVersion(written, HomeHkxContentsVersion);
+            var readBack = Mdl2Hkx.HkxReader.Read(written);
+            int expectedBodyCount = hulls.Count + meshBodies.Count;
+            if (readBack.Count != expectedBodyCount)
+                throw new InvalidDataException($"Home HKX read-back validation found {readBack.Count} bodies; expected {expectedBodyCount}.");
+
+            if (meshBodies.Count > 0)
+            {
+                int totalTriangles = 0;
+                for (int i = 0; i < meshBodies.Count; i++)
+                {
+                    var expected = meshBodies[i];
+                    var actual = readBack[i];
+                    if (actual.Kind != "mesh" || actual.LocalVerts.Length != expected.Vertices.Length ||
+                        actual.Tris.Length != expected.Triangles.Length || actual.MoppCodeBytes == null || actual.MoppCodeBytes.Length == 0)
+                        throw new InvalidDataException($"Home HKX read-back failed to recover native mesh geometry/MOPP for '{expected.Name}'.");
+                    if (actual.Translation.Length > 1e-5 || actual.RotationMatrix.Length != 9 ||
+                        actual.RotationMatrix.Where((value, index) => !double.IsFinite(value) || Math.Abs(value - (index % 4 == 0 ? 1.0 : 0.0)) > 1e-5).Any())
+                        throw new InvalidDataException($"Home HKX read-back changed the static identity body transform for '{expected.Name}'.");
+                    for (int v = 0; v < expected.Vertices.Length; v++)
+                    {
+                        var e = expected.Vertices[v]; var a = actual.LocalVerts[v];
+                        if (Math.Abs(a.X - (float)e.X) > 1e-6 || Math.Abs(a.Y - (float)e.Y) > 1e-6 || Math.Abs(a.Z - (float)e.Z) > 1e-6)
+                            throw new InvalidDataException($"Home HKX read-back changed mesh vertex {v} in '{expected.Name}'.");
+                    }
+                    for (int t = 0; t < expected.Triangles.Length; t++)
+                    {
+                        var e = expected.Triangles[t]; var a = actual.Tris[t];
+                        if (a.Item1 != e[0] || a.Item2 != e[1] || a.Item3 != e[2])
+                            throw new InvalidDataException($"Home HKX read-back changed triangle {t} connectivity/order in '{expected.Name}'.");
+                    }
+                    if (actual.MeshMaterialIndices == null || !actual.MeshMaterialIndices.SequenceEqual(expected.MaterialIndices))
+                        throw new InvalidDataException($"Home HKX read-back changed per-triangle material indices in '{expected.Name}'.");
+                    totalTriangles += expected.Triangles.Length;
+                }
+                conversionDetails.Insert(0, $"Converted {meshBodies.Count} legacy 3.3 MOPP/simple-mesh bodies to native Home Havok 5.0 hkpSimpleMeshShape bodies, preserving {meshBodies.Sum(m => m.Vertices.Length)} vertex records and {totalTriangles} triangle records without convex decomposition.");
+                conversionDetails.Add("Triangle order, all three vertex indices per triangle, vertex order/positions (float32), simple-mesh radius and one-per-triangle material indices are checked against the Home 5 read-back. New MOPP BVH bytecode is compiled from the written geometry.");
+                conversionDetails.Add("Legacy 3.3 welding metadata is not present in the source triangle records; Home 5 weldingInfo values are initialized to zero and weldingType to the fixture's zero/default value.");
+                conversionDetails.Add("Rigid transforms are baked into the mesh vertex positions for the current pose. Dynamic motion properties/velocities are not transferred; output rigid bodies use the static template and identity transform.");
+                if (unreferencedMeshVertices > 0)
+                    conversionDetails.Add($"Preserved {unreferencedMeshVertices} decoded vertex record(s) that are not referenced by any triangle; they define no collision surface but remain in the output vertex array.");
+            }
+            else
+            {
+                for (int i = 0; i < hulls.Count; i++)
+                {
+                    if (readBack[i].Kind != "convex" || readBack[i].LocalVerts.Length != hulls[i].Vertices.Length ||
+                        readBack[i].LocalPlanes.Length != hulls[i].Planes.Length)
+                        throw new InvalidDataException($"Home HKX read-back validation failed for converted body {i} ('{hulls[i].Name}').");
+                    for (int v = 0; v < hulls[i].Vertices.Length; v++)
+                        if ((readBack[i].LocalVerts[v] - hulls[i].Vertices[v]).Length > 1e-5)
+                            throw new InvalidDataException($"Home HKX read-back changed vertex {v} in convex body '{hulls[i].Name}'.");
+                }
+                conversionDetails.Insert(0, $"Converted {hulls.Count} legacy direct convex body/bodies to Home Havok 5.0 convex shapes.");
+            }
+            return written;
+        }
+
+        private static void ValidateWrittenHkxVersion(byte[] bytes, string expectedContentsVersion)
+        {
+            var written = HkxPackfile.Read(bytes);
+            if (!string.Equals(written.ContentsVersion, expectedContentsVersion, StringComparison.Ordinal))
+                throw new InvalidDataException(
+                    $"HKX export profile mismatch: expected '{expectedContentsVersion}', wrote '{written.ContentsVersion}'.");
+
+            if (string.Equals(expectedContentsVersion, HomeHkxContentsVersion, StringComparison.Ordinal) &&
+                (written.LittleEndian || written.PointerSize != 4 || written.FileVersion != 5))
+                throw new InvalidDataException(
+                    $"The Home Havok 5.0.0-r1 writer profile must be big-endian, 32-bit pointers, file version 5; " +
+                    $"received byteOrder={written.ByteOrder}, pointerSize={written.PointerSize}, fileVersion={written.FileVersion}.");
+
+            if (string.Equals(expectedContentsVersion, Legacy33HkxContentsVersion, StringComparison.Ordinal) &&
+                (written.LittleEndian || written.PointerSize != 4 || written.FileVersion != 3))
+                throw new InvalidDataException(
+                    $"The Home Havok 3.3.0-b2 writer profile must be big-endian, 32-bit pointers, file version 3; " +
+                    $"received byteOrder={written.ByteOrder}, pointerSize={written.PointerSize}, fileVersion={written.FileVersion}.");
+        }
+
         // ------------------------------------------------------------------ anything -> collision
 
         /// <summary>
         /// Convert a collision file, or turn a model into a collision mesh: one welded, triangle-only mesh in world space
         /// with no materials or UVs.
         /// </summary>
-        public static Result ConvertToCollision(string input, string target, string outputDir, OverwriteBehavior overwrite, int complexity = 2)
+        public static Result ConvertToCollision(string input, string target, string outputDir, OverwriteBehavior overwrite,
+            int complexity = 2, HkxExportTargetVersion hkxTargetVersion = HkxExportTargetVersion.HomeHavok500R1)
         {
             string ext = Ext(input);
             target = target.ToUpperInvariant();
+
+            // Nautilus collision JSON can be restored to HKX or exported to a viewable mesh.
+            if (ext == ".json")
+            {
+                if (target == "HKX")
+                {
+                    var sourceDocument = HkxCollisionJson.ReadDocument(input);
+                    string sourceContentsVersion = sourceDocument.Packfile?.ContentsVersion;
+                    ValidateHkxExportTargetVersion(sourceContentsVersion, hkxTargetVersion);
+
+                    // Cross-version conversions always start from the immutable original HKX bytes.
+                    // JSON edits cannot bypass source-profile guards or change the imported object graph.
+                    byte[] outputBytes;
+                    string originalFileName;
+                    List<string> legacyToHomeDetails = null;
+                    bool homeToLegacy33 = hkxTargetVersion == HkxExportTargetVersion.LegacyHavok330B2 &&
+                        string.Equals(sourceContentsVersion, HomeHkxContentsVersion, StringComparison.Ordinal);
+                    bool legacy33ToHome = hkxTargetVersion == HkxExportTargetVersion.HomeHavok500R1 &&
+                        string.Equals(sourceContentsVersion, Legacy33HkxContentsVersion, StringComparison.Ordinal);
+                    byte[] sourceBytes = HkxCollisionJson.RestoreOriginalHkx(input, out originalFileName);
+                    if (homeToLegacy33)
+                        outputBytes = BuildLegacy33HkxFromHome5(sourceBytes, Path.GetFileNameWithoutExtension(originalFileName));
+                    else if (legacy33ToHome)
+                    {
+                        var sourceBinaryDocument = HkxCollisionJson.ReadDocument(sourceBytes, originalFileName);
+                        outputBytes = BuildHomeHkxFromLegacy33(sourceBinaryDocument, out legacyToHomeDetails);
+                    }
+                    else
+                    {
+                        outputBytes = sourceBytes;
+                        ValidateWrittenHkxVersion(outputBytes, sourceContentsVersion);
+                    }
+                    string outputBaseName = Path.GetFileNameWithoutExtension(originalFileName);
+                    Directory.CreateDirectory(outputDir);
+                    string restoredName = ReserveName(outputBaseName, n => Path.Combine(outputDir, n + ".HKX"), overwrite, out bool restoredRenamed);
+                    if (restoredName == null) return null;
+                    string restoredPath = Path.Combine(outputDir, restoredName + ".HKX");
+                    File.WriteAllBytes(restoredPath, outputBytes);
+                    var result = new Result
+                    {
+                        OutputPath = restoredPath,
+                        Renamed = restoredRenamed,
+                        Summary = homeToLegacy33
+                            ? $"converted {sourceContentsVersion} to '{Legacy33HkxContentsVersion}': direct convex bodies only, {outputBytes.Length:N0} bytes; mesh topology is not approximated"
+                            : legacy33ToHome
+                                ? $"converted {sourceContentsVersion} to '{HomeHkxContentsVersion}': {legacyToHomeDetails?.FirstOrDefault() ?? "legacy convex conversion"}; {outputBytes.Length:N0} bytes; Home HKX read-back validated"
+                                : $"rebuilt HKX from JSON in '{sourceContentsVersion}' profile, {outputBytes.Length:N0} bytes; original profile retained and read-back validated"
+                    };
+                    if (homeToLegacy33)
+                        result.Details.AddRange(BuildLegacy33ConversionDetails(sourceBytes, outputBytes));
+                    else if (legacy33ToHome && legacyToHomeDetails != null)
+                        result.Details.AddRange(legacyToHomeDetails);
+                    return result;
+                }
+
+                if (target == "OBJ" || target == "GLB")
+                {
+                    var jsonBodies = HkxCollisionJson.ReadBodies(input);
+                    if (jsonBodies.Count == 0)
+                        throw new InvalidDataException("The JSON contains no collision bodies.");
+                    string jsonName = Path.GetFileNameWithoutExtension(input);
+                    var jsonScene = CollisionTools.SceneFromHkx(jsonName, jsonBodies, out int jsonTris);
+                    var jsonResult = WriteScene(jsonScene, target, outputDir, jsonName, overwrite);
+                    if (jsonResult == null) return null;
+                    jsonResult.Summary = $"{jsonBodies.Count} bodies ({jsonBodies.Count(b => b.Kind == "convex")} convex, {jsonBodies.Count(b => b.Kind == "mesh")} mesh), {jsonTris:N0} triangles";
+                    return jsonResult;
+                }
+
+                throw new NotSupportedException("For a Nautilus collision JSON input, choose HKX to restore it or OBJ / GLB to export its geometry.");
+            }
+
+            // JSON is a first-class output format in the same Convert workflow as HKX / OBJ / GLB.
+            if (target == "JSON")
+                return ConvertCollisionToJson(input, ext, outputDir, overwrite, complexity);
+
             if (ext == ".hkx")
             {
                 if (target == "HKX")
-                    throw new NotSupportedException("The file is already HKX.");
+                {
+                    byte[] sourceBytes = File.ReadAllBytes(input);
+                    var sourcePackfile = HkxPackfile.Read(sourceBytes);
+                    ValidateHkxExportTargetVersion(sourcePackfile.ContentsVersion, hkxTargetVersion);
+                    bool homeToLegacy33 = hkxTargetVersion == HkxExportTargetVersion.LegacyHavok330B2 &&
+                        string.Equals(sourcePackfile.ContentsVersion, HomeHkxContentsVersion, StringComparison.Ordinal);
+                    bool legacy33ToHome = hkxTargetVersion == HkxExportTargetVersion.HomeHavok500R1 &&
+                        string.Equals(sourcePackfile.ContentsVersion, Legacy33HkxContentsVersion, StringComparison.Ordinal);
+                    byte[] outputBytes;
+                    List<string> legacyToHomeDetails = null;
+                    if (homeToLegacy33)
+                        outputBytes = BuildLegacy33HkxFromHome5(sourceBytes, Path.GetFileNameWithoutExtension(input));
+                    else if (legacy33ToHome)
+                    {
+                        var sourceDocument = HkxCollisionJson.ReadDocument(sourceBytes, Path.GetFileName(input));
+                        outputBytes = BuildHomeHkxFromLegacy33(sourceDocument, out legacyToHomeDetails);
+                    }
+                    else
+                    {
+                        ValidateWrittenHkxVersion(sourceBytes, sourcePackfile.ContentsVersion);
+                        outputBytes = sourceBytes;
+                    }
+
+                    Directory.CreateDirectory(outputDir);
+                    string sourceBaseName = Path.GetFileNameWithoutExtension(input);
+                    string outputName = ReserveName(sourceBaseName, n => Path.Combine(outputDir, n + ".HKX"), overwrite, out bool renamed);
+                    if (outputName == null) return null;
+                    string outputPath = Path.Combine(outputDir, outputName + ".HKX");
+                    File.WriteAllBytes(outputPath, outputBytes);
+                    var result = new Result
+                    {
+                        OutputPath = outputPath,
+                        Renamed = renamed,
+                        Summary = homeToLegacy33
+                            ? $"converted {sourcePackfile.ContentsVersion} to '{Legacy33HkxContentsVersion}': direct convex bodies only, {outputBytes.Length:N0} bytes; mesh topology is not approximated"
+                            : legacy33ToHome
+                                ? $"converted {sourcePackfile.ContentsVersion} to '{HomeHkxContentsVersion}': output {outputBytes.Length:N0} bytes; Home HKX read-back validated"
+                                : $"HKX copied/re-exported losslessly in '{sourcePackfile.ContentsVersion}' profile ({outputBytes.Length:N0} bytes); no cross-version rewrite was performed"
+                    };
+                    if (homeToLegacy33)
+                        result.Details.AddRange(BuildLegacy33ConversionDetails(sourceBytes, outputBytes));
+                    else if (legacy33ToHome && legacyToHomeDetails != null)
+                        result.Details.AddRange(legacyToHomeDetails);
+                    return result;
+                }
                 // collision -> OBJ / GLB to look at it (boxes, Sony's convex hulls and triangle meshes)
                 var bodies = Mdl2Hkx.HkxReader.Read(File.ReadAllBytes(input));
                 if (bodies.Count == 0)
@@ -594,7 +1515,14 @@ namespace Nautilus2027.Formats
                 return hr;
             }
             if (target == "HKX")
-                return CollisionTools.ToHkx(input, outputDir, overwrite, complexity);
+            {
+                if (hkxTargetVersion != HkxExportTargetVersion.HomeHavok500R1)
+                    throw new NotSupportedException("A model has no imported HKX version to preserve. Choose the supported Home Havok 5.0.0-r1 export profile.");
+                var generated = CollisionTools.ToHkx(input, outputDir, overwrite, complexity);
+                if (generated != null && File.Exists(generated.OutputPath))
+                    ValidateWrittenHkxVersion(File.ReadAllBytes(generated.OutputPath), HomeHkxContentsVersion);
+                return generated;
+            }
             if (target != "OBJ" && target != "GLB")
                 throw new NotSupportedException($"{target} isn't a collision output format.");
 
@@ -679,6 +1607,90 @@ namespace Nautilus2027.Formats
             r.Summary = $"collision mesh: {welded.Count:N0} vertices, {outTris.Count / 3:N0} triangles";
             r.Details.AddRange(notes);
             return r;
+        }
+
+        /// <summary>
+        /// Build a collision HKX from a model when needed, then write a readable JSON description
+        /// alongside an exact source-byte payload for lossless restoration.
+        /// </summary>
+        private static Result ConvertCollisionToJson(string input, string ext, string outputDir, OverwriteBehavior overwrite, int complexity)
+        {
+            byte[] hkxBytes;
+            string hkxFileName;
+            string tempDirectory = null;
+
+            if (ext == ".hkx")
+            {
+                hkxBytes = File.ReadAllBytes(input);
+                hkxFileName = Path.GetFileName(input);
+            }
+            else if (ModelExtensions.Contains(ext))
+            {
+                tempDirectory = Path.Combine(Path.GetTempPath(), "Nautilus-HKX-JSON-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    Directory.CreateDirectory(tempDirectory);
+                    var generated = CollisionTools.ToHkx(input, tempDirectory, OverwriteBehavior.Overwrite, complexity);
+                    if (generated == null || !File.Exists(generated.OutputPath))
+                        throw new InvalidDataException("The collision converter did not produce an HKX for JSON export.");
+                    hkxBytes = File.ReadAllBytes(generated.OutputPath);
+                    hkxFileName = Path.GetFileName(generated.OutputPath);
+                }
+                finally
+                {
+                    try { if (Directory.Exists(tempDirectory)) Directory.Delete(tempDirectory, true); } catch { }
+                }
+            }
+            else
+            {
+                throw new NotSupportedException($"{ext} files can't be exported as collision JSON.");
+            }
+
+            string json = HkxCollisionJson.ExportToJson(hkxBytes, hkxFileName);
+            string baseName = Path.GetFileNameWithoutExtension(hkxFileName);
+            Directory.CreateDirectory(outputDir);
+            string name = ReserveName(baseName, n => Path.Combine(outputDir, n + ".json"), overwrite, out bool renamed);
+            if (name == null) return null;
+
+            string outputPath = Path.Combine(outputDir, name + ".json");
+            File.WriteAllText(outputPath, json, new UTF8Encoding(false));
+
+            // The Home Havok 5 geometry reader is not a universal Havok reader. In particular,
+            // legacy 3.3 JSON export uses the bounded reflection/shape-local views, and newer or
+            // little-endian packfiles may be preserved structurally without decoded collision geometry.
+            var sourcePackfile = HkxPackfile.Read(hkxBytes);
+            if (!sourcePackfile.LittleEndian &&
+                string.Equals(sourcePackfile.ContentsVersion, HomeHkxContentsVersion, StringComparison.Ordinal))
+            {
+                var bodies = Mdl2Hkx.HkxReader.Read(hkxBytes);
+                int triangles = bodies.Sum(b => b.SurfaceTriangles().Count);
+                return new Result
+                {
+                    OutputPath = outputPath,
+                    Renamed = renamed,
+                    Summary = $"readable collision JSON: {bodies.Count} bodies, {bodies.Sum(b => b.Verts.Length):N0} world vertices, {triangles:N0} triangles; original HKX bytes retained for exact restoration"
+                };
+            }
+
+            var structuralDocument = HkxCollisionJson.ReadDocument(outputPath);
+            if (string.Equals(sourcePackfile.ContentsVersion, "Havok-3.3.0-b2", StringComparison.Ordinal))
+            {
+                int convexCount = structuralDocument.LegacyCollisionBodies?.Count ?? 0;
+                int meshCount = structuralDocument.LegacyCollisionMeshBodies?.Count ?? 0;
+                return new Result
+                {
+                    OutputPath = outputPath,
+                    Renamed = renamed,
+                    Summary = $"Havok 3.3 structural JSON: {structuralDocument.Packfile.VirtualFixups?.Count ?? 0} virtual objects, {convexCount} direct convex bodies and {meshCount} read-only MOPP/simple-mesh bodies; shape-local geometry retained, motion transforms uninterpreted, original HKX bytes retained"
+                };
+            }
+
+            return new Result
+            {
+                OutputPath = outputPath,
+                Renamed = renamed,
+                Summary = $"structural HKX JSON for '{sourcePackfile.ContentsVersion}'; no matching collision-geometry reader is enabled for this profile, and original HKX bytes are retained for restoration"
+            };
         }
 
         // ------------------------------------------------------------------ writing
@@ -779,10 +1791,19 @@ namespace Nautilus2027.Formats
                 var bytes = File.ReadAllBytes(path);
                 HmModel model = null;
                 string error = null;
-                try { model = HmCore.ReadMdl(bytes, false); }
+                bool legacy = LegacyMdl04Reader.LooksLike(bytes);
+                List<string> legacyNotes = null;
+                try
+                {
+                    if (legacy) model = LegacyMdl04Reader.Read(bytes, out legacyNotes);
+                    else model = HmCore.ReadMdl(bytes, false);
+                }
                 catch (Exception ex) { error = ex.Message; }
                 if (model != null)
-                    DescribeMdl(sb, path, model);
+                {
+                    if (legacy) DescribeLegacyMdl04(sb, path, model, legacyNotes);
+                    else DescribeMdl(sb, path, model);
+                }
                 else
                 {
                     var mdl = HomeModelFile.Read(bytes);
@@ -795,14 +1816,37 @@ namespace Nautilus2027.Formats
             }
             else if (ext == ".hkx")
             {
-                var hkx = HkxPackfile.Read(File.ReadAllBytes(path));
-                sb.AppendLine($"     {(hkx.ContentsVersion.Length > 0 ? hkx.ContentsVersion : "Havok (unknown version)")}, packfile v{hkx.FileVersion}, {hkx.ByteOrder}, {hkx.PointerSize}-byte pointers");
-                sb.AppendLine($"     Root object: {(string.IsNullOrEmpty(hkx.RootClassName) ? "?" : hkx.RootClassName)}");
-                sb.AppendLine($"     Looks like: {hkx.DescribeContents()}");
-                sb.AppendLine($"     Sections: {string.Join(", ", hkx.Sections.Select(s => $"{s.Tag} {s.EndOffset:N0} B"))}");
-                if (hkx.ClassNames.Count > 0)
-                    sb.AppendLine($"     Classes ({hkx.ClassNames.Count}): {string.Join(", ", hkx.ClassNames)}");
-                CollisionTools.DescribeHkx(sb, path, File.ReadAllBytes(path));
+                byte[] hkxBytes = File.ReadAllBytes(path);
+                try
+                {
+                    var hkx = HkxPackfile.Read(hkxBytes);
+                    sb.AppendLine($"     {(hkx.ContentsVersion.Length > 0 ? hkx.ContentsVersion : "Havok (unknown version)")}, packfile v{hkx.FileVersion}, {hkx.ByteOrder}, {hkx.PointerSize}-byte pointers");
+                    sb.AppendLine($"     Root object: {(string.IsNullOrEmpty(hkx.RootClassName) ? "?" : hkx.RootClassName)}");
+                    sb.AppendLine($"     Looks like: {hkx.DescribeContents()}");
+                    sb.AppendLine($"     Sections: {string.Join(", ", hkx.Sections.Select(s => $"{s.Tag} {s.EndOffset:N0} B"))}");
+                    if (hkx.ClassNames.Count > 0)
+                        sb.AppendLine($"     Classes ({hkx.ClassNames.Count}): {string.Join(", ", hkx.ClassNames)}");
+                }
+                catch (Exception ex)
+                {
+                    string signature = BitConverter.ToString(hkxBytes.Take(Math.Min(24, hkxBytes.Length)).ToArray());
+                    sb.AppendLine($"     HKX structural header: FAILED ({ex.GetType().Name}: {ex.Message})");
+                    sb.AppendLine($"     Raw prefix: {signature}");
+                    sb.AppendLine("     The inspector will still attempt bounded reflection/geometry diagnostics.");
+                }
+                CollisionTools.DescribeHkx(sb, path, hkxBytes);
+            }
+            else if (ext == ".json")
+            {
+                var json = HkxCollisionJson.ReadDocument(path);
+                int convex = json.Bodies.Count(b => b.Kind == "convex");
+                int mesh = json.Bodies.Count(b => b.Kind == "mesh");
+                sb.AppendLine($"     Nautilus HKX collision JSON v{json.SchemaVersion}");
+                sb.AppendLine($"     Original: {json.Source.FileName} ({json.Source.ByteLength:N0} bytes, SHA-256 verified)");
+                sb.AppendLine($"     Havok: {json.Packfile.ContentsVersion}, packfile v{json.Packfile.FileVersion}, {json.Packfile.ByteOrder}");
+                sb.AppendLine($"     Bodies: {json.Bodies.Count} ({convex} convex, {mesh} mesh)");
+                sb.AppendLine($"     Classes: {json.Packfile.ClassNames.Count}; sections: {json.Packfile.Sections.Count}");
+                sb.AppendLine("     Geometry: readable local/world coordinates, transforms, triangles, planes and bounds");
             }
             else if (ModelExtensions.Contains(ext))
             {
@@ -834,6 +1878,27 @@ namespace Nautilus2027.Formats
                 sb.AppendLine("     Unsupported file type.");
             }
             return sb.ToString();
+        }
+
+        private static void DescribeLegacyMdl04(StringBuilder sb, string path, HmModel model, List<string> notes)
+        {
+            int verts = model.Meshes.Sum(m => m.VertexCount);
+            int tris = model.Meshes.Sum(m => HmCore.DecodeTriangles(m.Indices, m.Prim).Count);
+            sb.AppendLine($"     Legacy HDK model resource MR04, {model.Meshes.Count} submesh(es), {verts:N0} vertices, {tris:N0} triangles");
+            sb.AppendLine($"     Materials: {model.Materials.Count}; mesh instances are static in this scene-file family");
+            var resolver = new FileResolver(path);
+            for (int i = 0; i < model.Materials.Count; i++)
+            {
+                var mt = model.Materials[i];
+                int users = model.Meshes.Count(m => m.Material == i);
+                sb.AppendLine($"     Material {i}: {HmCore.NameOf(mt.Type)} ({users} submesh(es))");
+                foreach (var t in mt.Textures)
+                {
+                    bool found = FindHomeTexture(path, t.Filename, resolver) != null;
+                    sb.AppendLine($"       {HmCore.NameOf(t.Slot)}: {t.Filename}{(found ? "" : "  (not found here)")}");
+                }
+            }
+            foreach (var n in notes ?? new List<string>()) sb.AppendLine("     Note: " + n);
         }
 
         private static void DescribeMdl(StringBuilder sb, string path, HmModel model)

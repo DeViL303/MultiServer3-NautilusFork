@@ -1,0 +1,638 @@
+{
+  "byteOrder": "big-endian",
+  "classes": {
+    "hkBaseObject": {
+      "memberCount": 0,
+      "members": [],
+      "name": "hkBaseObject",
+      "objectSize": 4,
+      "parentClassName": null,
+      "sourceSymbol": "embedded __types__ hkClass; identical descriptor in 14 real Home HKX files: ARTIFACT_DROPPODGENERATOR.HKX, ARTIFACT_DROPPODLASERTURRET.HKX, ARTIFACT_DROPPODPULSETURRET.HKX, BACKGROUND.HKX, CHIP_HOME.HKX, ENEMY_SANDSKATER_DEBRIS.HKX, OBJECTPROFILER.HKX, SHIBITO_COLI.HKX, SILVER_BASE_PURPLE_BUBBLE_LAMP.HKX, SIREN_HOS_1F_SMALL.HKX, SKUNKWORKS_FUTURE_B206_3EBE.HKX, TABLE_LITTLE.HKX, THUMBNAILROOM.HKX, WORLDMAP_BACKGROUND.HKX"
+    },
+    "hkRootLevelContainerNamedVariant": {
+      "memberCount": 3,
+      "members": [
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "name",
+          "offset": 0,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "CSTRING",
+          "typeCode": 29
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "className",
+          "offset": 4,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "CSTRING",
+          "typeCode": 29
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "variant",
+          "offset": 8,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "VARIANT",
+          "typeCode": 28
+        }
+      ],
+      "name": "hkRootLevelContainerNamedVariant",
+      "objectSize": 16,
+      "parentClassName": null,
+      "sourceSymbol": "embedded __types__ hkClass; identical descriptor in 14 real Home HKX files: ARTIFACT_DROPPODGENERATOR.HKX, ARTIFACT_DROPPODLASERTURRET.HKX, ARTIFACT_DROPPODPULSETURRET.HKX, BACKGROUND.HKX, CHIP_HOME.HKX, ENEMY_SANDSKATER_DEBRIS.HKX, OBJECTPROFILER.HKX, SHIBITO_COLI.HKX, SILVER_BASE_PURPLE_BUBBLE_LAMP.HKX, SIREN_HOS_1F_SMALL.HKX, SKUNKWORKS_FUTURE_B206_3EBE.HKX, TABLE_LITTLE.HKX, THUMBNAILROOM.HKX, WORLDMAP_BACKGROUND.HKX"
+    },
+    "hkpBvTreeShape": {
+      "memberCount": 0,
+      "members": [],
+      "name": "hkpBvTreeShape",
+      "objectSize": 16,
+      "parentClassName": "hkpShape",
+      "sourceSymbol": "embedded __types__ hkClass; identical descriptor in 4 real Home HKX files: OBJECTPROFILER.HKX, SIREN_HOS_1F_SMALL.HKX, SKUNKWORKS_FUTURE_B206_3EBE.HKX, THUMBNAILROOM.HKX"
+    },
+    "hkpCollidableBoundingVolumeData": {
+      "memberCount": 8,
+      "members": [
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "min",
+          "offset": 0,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "UINT32",
+          "typeCode": 8
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "expansionMin",
+          "offset": 12,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "UINT8",
+          "typeCode": 4
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "expansionShift",
+          "offset": 15,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "UINT8",
+          "typeCode": 4
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "max",
+          "offset": 16,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "UINT32",
+          "typeCode": 8
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "expansionMax",
+          "offset": 28,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "UINT8",
+          "typeCode": 4
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "padding",
+          "offset": 31,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "UINT8",
+          "typeCode": 4
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "numChildShapeAabbs",
+          "offset": 32,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "UINT16",
+          "typeCode": 6
+        },
+        {
+          "cArraySize": 0,
+          "classType": "hkAabbUint32",
+          "flags": 0,
+          "name": "childShapeAabbs",
+          "offset": 36,
+          "subType": "STRUCT",
+          "subTypeCode": 25,
+          "type": "POINTER",
+          "typeCode": 20
+        }
+      ],
+      "name": "hkpCollidableBoundingVolumeData",
+      "objectSize": 40,
+      "parentClassName": null,
+      "sourceSymbol": "embedded __types__ hkClass; identical descriptor in 14 real Home HKX files: ARTIFACT_DROPPODGENERATOR.HKX, ARTIFACT_DROPPODLASERTURRET.HKX, ARTIFACT_DROPPODPULSETURRET.HKX, BACKGROUND.HKX, CHIP_HOME.HKX, ENEMY_SANDSKATER_DEBRIS.HKX, OBJECTPROFILER.HKX, SHIBITO_COLI.HKX, SILVER_BASE_PURPLE_BUBBLE_LAMP.HKX, SIREN_HOS_1F_SMALL.HKX, SKUNKWORKS_FUTURE_B206_3EBE.HKX, TABLE_LITTLE.HKX, THUMBNAILROOM.HKX, WORLDMAP_BACKGROUND.HKX"
+    },
+    "hkpConvexListFilter": {
+      "memberCount": 0,
+      "members": [],
+      "name": "hkpConvexListFilter",
+      "objectSize": 8,
+      "parentClassName": "hkReferencedObject",
+      "sourceSymbol": "embedded __types__ hkClass; identical descriptor in 14 real Home HKX files: ARTIFACT_DROPPODGENERATOR.HKX, ARTIFACT_DROPPODLASERTURRET.HKX, ARTIFACT_DROPPODPULSETURRET.HKX, BACKGROUND.HKX, CHIP_HOME.HKX, ENEMY_SANDSKATER_DEBRIS.HKX, OBJECTPROFILER.HKX, SHIBITO_COLI.HKX, SILVER_BASE_PURPLE_BUBBLE_LAMP.HKX, SIREN_HOS_1F_SMALL.HKX, SKUNKWORKS_FUTURE_B206_3EBE.HKX, TABLE_LITTLE.HKX, THUMBNAILROOM.HKX, WORLDMAP_BACKGROUND.HKX"
+    },
+    "hkpConvexVerticesShapeFourVectors": {
+      "memberCount": 3,
+      "members": [
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "x",
+          "offset": 0,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "VECTOR4",
+          "typeCode": 12
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "y",
+          "offset": 16,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "VECTOR4",
+          "typeCode": 12
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "z",
+          "offset": 32,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "VECTOR4",
+          "typeCode": 12
+        }
+      ],
+      "name": "hkpConvexVerticesShapeFourVectors",
+      "objectSize": 48,
+      "parentClassName": null,
+      "sourceSymbol": "embedded __types__ hkClass; identical descriptor in 10 real Home HKX files: ARTIFACT_DROPPODGENERATOR.HKX, ARTIFACT_DROPPODLASERTURRET.HKX, ARTIFACT_DROPPODPULSETURRET.HKX, BACKGROUND.HKX, CHIP_HOME.HKX, ENEMY_SANDSKATER_DEBRIS.HKX, SHIBITO_COLI.HKX, SILVER_BASE_PURPLE_BUBBLE_LAMP.HKX, TABLE_LITTLE.HKX, WORLDMAP_BACKGROUND.HKX"
+    },
+    "hkpEntitySmallArraySerializeOverrideType": {
+      "memberCount": 3,
+      "members": [
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "data",
+          "offset": 0,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "POINTER",
+          "typeCode": 20
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "size",
+          "offset": 4,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "UINT16",
+          "typeCode": 6
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "capacityAndFlags",
+          "offset": 6,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "UINT16",
+          "typeCode": 6
+        }
+      ],
+      "name": "hkpEntitySmallArraySerializeOverrideType",
+      "objectSize": 8,
+      "parentClassName": null,
+      "sourceSymbol": "embedded __types__ hkClass; identical descriptor in 14 real Home HKX files: ARTIFACT_DROPPODGENERATOR.HKX, ARTIFACT_DROPPODLASERTURRET.HKX, ARTIFACT_DROPPODPULSETURRET.HKX, BACKGROUND.HKX, CHIP_HOME.HKX, ENEMY_SANDSKATER_DEBRIS.HKX, OBJECTPROFILER.HKX, SHIBITO_COLI.HKX, SILVER_BASE_PURPLE_BUBBLE_LAMP.HKX, SIREN_HOS_1F_SMALL.HKX, SKUNKWORKS_FUTURE_B206_3EBE.HKX, TABLE_LITTLE.HKX, THUMBNAILROOM.HKX, WORLDMAP_BACKGROUND.HKX"
+    },
+    "hkpEntitySpuCollisionCallback": {
+      "memberCount": 4,
+      "members": [
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 1024,
+          "name": "util",
+          "offset": 0,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "POINTER",
+          "typeCode": 20
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 1024,
+          "name": "capacity",
+          "offset": 4,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "UINT16",
+          "typeCode": 6
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "eventFilter",
+          "offset": 6,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "UINT8",
+          "typeCode": 4
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "userFilter",
+          "offset": 7,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "UINT8",
+          "typeCode": 4
+        }
+      ],
+      "name": "hkpEntitySpuCollisionCallback",
+      "objectSize": 8,
+      "parentClassName": null,
+      "sourceSymbol": "embedded __types__ hkClass; identical descriptor in 14 real Home HKX files: ARTIFACT_DROPPODGENERATOR.HKX, ARTIFACT_DROPPODLASERTURRET.HKX, ARTIFACT_DROPPODPULSETURRET.HKX, BACKGROUND.HKX, CHIP_HOME.HKX, ENEMY_SANDSKATER_DEBRIS.HKX, OBJECTPROFILER.HKX, SHIBITO_COLI.HKX, SILVER_BASE_PURPLE_BUBBLE_LAMP.HKX, SIREN_HOS_1F_SMALL.HKX, SKUNKWORKS_FUTURE_B206_3EBE.HKX, TABLE_LITTLE.HKX, THUMBNAILROOM.HKX, WORLDMAP_BACKGROUND.HKX"
+    },
+    "hkpKeyframedRigidMotion": {
+      "memberCount": 0,
+      "members": [],
+      "name": "hkpKeyframedRigidMotion",
+      "objectSize": 288,
+      "parentClassName": "hkpMotion",
+      "sourceSymbol": "embedded __types__ hkClass; identical descriptor in 14 real Home HKX files: ARTIFACT_DROPPODGENERATOR.HKX, ARTIFACT_DROPPODLASERTURRET.HKX, ARTIFACT_DROPPODPULSETURRET.HKX, BACKGROUND.HKX, CHIP_HOME.HKX, ENEMY_SANDSKATER_DEBRIS.HKX, OBJECTPROFILER.HKX, SHIBITO_COLI.HKX, SILVER_BASE_PURPLE_BUBBLE_LAMP.HKX, SIREN_HOS_1F_SMALL.HKX, SKUNKWORKS_FUTURE_B206_3EBE.HKX, TABLE_LITTLE.HKX, THUMBNAILROOM.HKX, WORLDMAP_BACKGROUND.HKX"
+    },
+    "hkpMaxSizeMotion": {
+      "memberCount": 0,
+      "members": [],
+      "name": "hkpMaxSizeMotion",
+      "objectSize": 288,
+      "parentClassName": "hkpKeyframedRigidMotion",
+      "sourceSymbol": "embedded __types__ hkClass; identical descriptor in 14 real Home HKX files: ARTIFACT_DROPPODGENERATOR.HKX, ARTIFACT_DROPPODLASERTURRET.HKX, ARTIFACT_DROPPODPULSETURRET.HKX, BACKGROUND.HKX, CHIP_HOME.HKX, ENEMY_SANDSKATER_DEBRIS.HKX, OBJECTPROFILER.HKX, SHIBITO_COLI.HKX, SILVER_BASE_PURPLE_BUBBLE_LAMP.HKX, SIREN_HOS_1F_SMALL.HKX, SKUNKWORKS_FUTURE_B206_3EBE.HKX, TABLE_LITTLE.HKX, THUMBNAILROOM.HKX, WORLDMAP_BACKGROUND.HKX"
+    },
+    "hkpRigidBody": {
+      "memberCount": 0,
+      "members": [],
+      "name": "hkpRigidBody",
+      "objectSize": 512,
+      "parentClassName": "hkpEntity",
+      "sourceSymbol": "embedded __types__ hkClass; identical descriptor in 14 real Home HKX files: ARTIFACT_DROPPODGENERATOR.HKX, ARTIFACT_DROPPODLASERTURRET.HKX, ARTIFACT_DROPPODPULSETURRET.HKX, BACKGROUND.HKX, CHIP_HOME.HKX, ENEMY_SANDSKATER_DEBRIS.HKX, OBJECTPROFILER.HKX, SHIBITO_COLI.HKX, SILVER_BASE_PURPLE_BUBBLE_LAMP.HKX, SIREN_HOS_1F_SMALL.HKX, SKUNKWORKS_FUTURE_B206_3EBE.HKX, TABLE_LITTLE.HKX, THUMBNAILROOM.HKX, WORLDMAP_BACKGROUND.HKX"
+    },
+    "hkpShapeContainer": {
+      "memberCount": 0,
+      "members": [],
+      "name": "hkpShapeContainer",
+      "objectSize": 4,
+      "parentClassName": null,
+      "sourceSymbol": "embedded __types__ hkClass; identical descriptor in 7 real Home HKX files: BACKGROUND.HKX, OBJECTPROFILER.HKX, SILVER_BASE_PURPLE_BUBBLE_LAMP.HKX, SIREN_HOS_1F_SMALL.HKX, SKUNKWORKS_FUTURE_B206_3EBE.HKX, THUMBNAILROOM.HKX, WORLDMAP_BACKGROUND.HKX"
+    },
+    "hkpSimpleMeshShapeTriangle": {
+      "memberCount": 4,
+      "members": [
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "a",
+          "offset": 0,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "INT32",
+          "typeCode": 7
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "b",
+          "offset": 4,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "INT32",
+          "typeCode": 7
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "c",
+          "offset": 8,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "INT32",
+          "typeCode": 7
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "weldingInfo",
+          "offset": 12,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "UINT16",
+          "typeCode": 6
+        }
+      ],
+      "name": "hkpSimpleMeshShapeTriangle",
+      "objectSize": 16,
+      "parentClassName": null,
+      "sourceSymbol": "embedded __types__ hkClass; identical descriptor in 4 real Home HKX files: OBJECTPROFILER.HKX, SIREN_HOS_1F_SMALL.HKX, SKUNKWORKS_FUTURE_B206_3EBE.HKX, THUMBNAILROOM.HKX"
+    },
+    "hkpSphereRepShape": {
+      "memberCount": 0,
+      "members": [],
+      "name": "hkpSphereRepShape",
+      "objectSize": 16,
+      "parentClassName": "hkpShape",
+      "sourceSymbol": "embedded __types__ hkClass; identical descriptor in 12 real Home HKX files: ARTIFACT_DROPPODGENERATOR.HKX, ARTIFACT_DROPPODLASERTURRET.HKX, ARTIFACT_DROPPODPULSETURRET.HKX, BACKGROUND.HKX, CHIP_HOME.HKX, ENEMY_SANDSKATER_DEBRIS.HKX, SHIBITO_COLI.HKX, SILVER_BASE_PURPLE_BUBBLE_LAMP.HKX, SIREN_HOS_1F_SMALL.HKX, TABLE_LITTLE.HKX, THUMBNAILROOM.HKX, WORLDMAP_BACKGROUND.HKX"
+    },
+    "hkxMaterialTextureStage": {
+      "memberCount": 2,
+      "members": [
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "texture",
+          "offset": 0,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "VARIANT",
+          "typeCode": 28
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "usageHint",
+          "offset": 8,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "INT32",
+          "typeCode": 7
+        }
+      ],
+      "name": "hkxMaterialTextureStage",
+      "objectSize": 12,
+      "parentClassName": null,
+      "sourceSymbol": "embedded __types__ hkClass; identical descriptor in 14 real Home HKX files: ARTIFACT_DROPPODGENERATOR.HKX, ARTIFACT_DROPPODLASERTURRET.HKX, ARTIFACT_DROPPODPULSETURRET.HKX, BACKGROUND.HKX, CHIP_HOME.HKX, ENEMY_SANDSKATER_DEBRIS.HKX, OBJECTPROFILER.HKX, SHIBITO_COLI.HKX, SILVER_BASE_PURPLE_BUBBLE_LAMP.HKX, SIREN_HOS_1F_SMALL.HKX, SKUNKWORKS_FUTURE_B206_3EBE.HKX, TABLE_LITTLE.HKX, THUMBNAILROOM.HKX, WORLDMAP_BACKGROUND.HKX"
+    },
+    "hkxMeshUserChannelInfo": {
+      "memberCount": 2,
+      "members": [
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "name",
+          "offset": 8,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "CSTRING",
+          "typeCode": 29
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "className",
+          "offset": 12,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "CSTRING",
+          "typeCode": 29
+        }
+      ],
+      "name": "hkxMeshUserChannelInfo",
+      "objectSize": 16,
+      "parentClassName": "hkxAttributeHolder",
+      "sourceSymbol": "embedded __types__ hkClass; identical descriptor in 14 real Home HKX files: ARTIFACT_DROPPODGENERATOR.HKX, ARTIFACT_DROPPODLASERTURRET.HKX, ARTIFACT_DROPPODPULSETURRET.HKX, BACKGROUND.HKX, CHIP_HOME.HKX, ENEMY_SANDSKATER_DEBRIS.HKX, OBJECTPROFILER.HKX, SHIBITO_COLI.HKX, SILVER_BASE_PURPLE_BUBBLE_LAMP.HKX, SIREN_HOS_1F_SMALL.HKX, SKUNKWORKS_FUTURE_B206_3EBE.HKX, TABLE_LITTLE.HKX, THUMBNAILROOM.HKX, WORLDMAP_BACKGROUND.HKX"
+    },
+    "hkxNodeAnnotationData": {
+      "memberCount": 2,
+      "members": [
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "time",
+          "offset": 0,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "REAL",
+          "typeCode": 11
+        },
+        {
+          "cArraySize": 0,
+          "classType": null,
+          "flags": 0,
+          "name": "description",
+          "offset": 4,
+          "subType": "VOID",
+          "subTypeCode": 0,
+          "type": "CSTRING",
+          "typeCode": 29
+        }
+      ],
+      "name": "hkxNodeAnnotationData",
+      "objectSize": 8,
+      "parentClassName": null,
+      "sourceSymbol": "embedded __types__ hkClass; identical descriptor in 14 real Home HKX files: ARTIFACT_DROPPODGENERATOR.HKX, ARTIFACT_DROPPODLASERTURRET.HKX, ARTIFACT_DROPPODPULSETURRET.HKX, BACKGROUND.HKX, CHIP_HOME.HKX, ENEMY_SANDSKATER_DEBRIS.HKX, OBJECTPROFILER.HKX, SHIBITO_COLI.HKX, SILVER_BASE_PURPLE_BUBBLE_LAMP.HKX, SIREN_HOS_1F_SMALL.HKX, SKUNKWORKS_FUTURE_B206_3EBE.HKX, TABLE_LITTLE.HKX, THUMBNAILROOM.HKX, WORLDMAP_BACKGROUND.HKX"
+    }
+  },
+  "evidenceFiles": [
+    {
+      "byteOrder": "big-endian",
+      "classCount": 63,
+      "contentsVersion": "Havok-5.0.0-r1",
+      "enumCount": 10,
+      "file": "ARTIFACT_DROPPODGENERATOR.HKX",
+      "fileBytes": 37904,
+      "pointerSize": 4,
+      "sha256": "7D7B4DC3B43F0A6C08F37F8EEB3F03F71C13BE77C445CC2F22C58A0E9DD02622"
+    },
+    {
+      "byteOrder": "big-endian",
+      "classCount": 63,
+      "contentsVersion": "Havok-5.0.0-r1",
+      "enumCount": 10,
+      "file": "ARTIFACT_DROPPODLASERTURRET.HKX",
+      "fileBytes": 37904,
+      "pointerSize": 4,
+      "sha256": "5AA087CA655976957D5BE5CFC6A04AA2E648CFE9A1888161835AFC32E9685485"
+    },
+    {
+      "byteOrder": "big-endian",
+      "classCount": 63,
+      "contentsVersion": "Havok-5.0.0-r1",
+      "enumCount": 10,
+      "file": "ARTIFACT_DROPPODPULSETURRET.HKX",
+      "fileBytes": 37904,
+      "pointerSize": 4,
+      "sha256": "0D21F83A90EA14CD0465CABB3730460B3149D5EFEB3EBC67624BA65501336CFF"
+    },
+    {
+      "byteOrder": "big-endian",
+      "classCount": 70,
+      "contentsVersion": "Havok-5.0.0-r1",
+      "enumCount": 10,
+      "file": "BACKGROUND.HKX",
+      "fileBytes": 40528,
+      "pointerSize": 4,
+      "sha256": "B111AE91385E5994D4ADC8E76199E4894F100B5FDEB2F9035225594DAB96F9D2"
+    },
+    {
+      "byteOrder": "big-endian",
+      "classCount": 63,
+      "contentsVersion": "Havok-5.0.0-r1",
+      "enumCount": 10,
+      "file": "CHIP_HOME.HKX",
+      "fileBytes": 37696,
+      "pointerSize": 4,
+      "sha256": "7802DA3F79BA2F58451147F607DCB2FD5F43D42B99BF05F068C307E50DF706D0"
+    },
+    {
+      "byteOrder": "big-endian",
+      "classCount": 63,
+      "contentsVersion": "Havok-5.0.0-r1",
+      "enumCount": 10,
+      "file": "ENEMY_SANDSKATER_DEBRIS.HKX",
+      "fileBytes": 37824,
+      "pointerSize": 4,
+      "sha256": "CE8756713F49BAEC0EEC133A2E2ACEFE54AB4145E8B7362B76CE5F9CF8BA5969"
+    },
+    {
+      "byteOrder": "big-endian",
+      "classCount": 69,
+      "contentsVersion": "Havok-5.0.0-r1",
+      "enumCount": 11,
+      "file": "OBJECTPROFILER.HKX",
+      "fileBytes": 39424,
+      "pointerSize": 4,
+      "sha256": "8DE906DB5B070D6239C3EF7C00A25217C6F34631E89C723ECB2B1F2EF6F0613C"
+    },
+    {
+      "byteOrder": "big-endian",
+      "classCount": 63,
+      "contentsVersion": "Havok-5.0.0-r1",
+      "enumCount": 10,
+      "file": "SHIBITO_COLI.HKX",
+      "fileBytes": 37808,
+      "pointerSize": 4,
+      "sha256": "41B2D13C093B7078117BCA2795ABE8A9BF7C9465991ADEDA48099E87E857AC85"
+    },
+    {
+      "byteOrder": "big-endian",
+      "classCount": 66,
+      "contentsVersion": "Havok-5.0.0-r1",
+      "enumCount": 10,
+      "file": "SILVER_BASE_PURPLE_BUBBLE_LAMP.HKX",
+      "fileBytes": 38736,
+      "pointerSize": 4,
+      "sha256": "3B029CF535CFA02938E8C956ADABDD5AB8C36E5B483485E9E06EBD2E61EBED59"
+    },
+    {
+      "byteOrder": "big-endian",
+      "classCount": 73,
+      "contentsVersion": "Havok-5.0.0-r1",
+      "enumCount": 11,
+      "file": "SIREN_HOS_1F_SMALL.HKX",
+      "fileBytes": 267584,
+      "pointerSize": 4,
+      "sha256": "ACA3C734D819AE993E9CD3CEE2548F94FEB20EFEB2A77543D15F1F8F47B862C5"
+    },
+    {
+      "byteOrder": "big-endian",
+      "classCount": 69,
+      "contentsVersion": "Havok-5.0.0-r1",
+      "enumCount": 11,
+      "file": "SKUNKWORKS_FUTURE_B206_3EBE.HKX",
+      "fileBytes": 62992,
+      "pointerSize": 4,
+      "sha256": "BFE1E7985D29F1FFDC34D5E045185426DB721E7E588E20CBFD96F46BBE272C9A"
+    },
+    {
+      "byteOrder": "big-endian",
+      "classCount": 63,
+      "contentsVersion": "Havok-5.0.0-r1",
+      "enumCount": 10,
+      "file": "TABLE_LITTLE.HKX",
+      "fileBytes": 37696,
+      "pointerSize": 4,
+      "sha256": "34BA28A1875516B8E78CE9CC66421DE48AE92F0832CB969A4351E09B20D85EAD"
+    },
+    {
+      "byteOrder": "big-endian",
+      "classCount": 72,
+      "contentsVersion": "Havok-5.0.0-r1",
+      "enumCount": 11,
+      "file": "THUMBNAILROOM.HKX",
+      "fileBytes": 44080,
+      "pointerSize": 4,
+      "sha256": "AA032E378D24810BE5F4017FDADD682332BEFFF155B96CCB4CECB2C5276AB28D"
+    },
+    {
+      "byteOrder": "big-endian",
+      "classCount": 69,
+      "contentsVersion": "Havok-5.0.0-r1",
+      "enumCount": 10,
+      "file": "WORLDMAP_BACKGROUND.HKX",
+      "fileBytes": 41552,
+      "pointerSize": 4,
+      "sha256": "1AF7B0BF12FA3EE22B7CAF760562F1FA82347D9D10A022175A7C8B83867A0C55"
+    }
+  ],
+  "format": "Nautilus.Havok5.EmbeddedReflectionSupplement",
+  "memberRecordSize": 24,
+  "pointerSize": 4,
+  "source": "Fourteen real PlayStation Home HKX __types__ sections; classes absent from the EBOOT-derived primary registry are included only when their complete descriptors agree in at least two independent files.",
+  "version": "Havok-5.0.0-r1"
+}

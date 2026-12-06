@@ -1,4 +1,4 @@
-#nullable disable
+﻿#nullable disable
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
@@ -24,7 +24,7 @@ namespace Nautilus2027.Formats
     {
         public static readonly string[] AtmosExtensions = { ".atmos", ".scene", ".json", ".glb", ".gltf", ".fbx", ".obj" };
         public static readonly string[] ProbeExtensions = { ".probe", ".scene", ".json", ".glb", ".gltf", ".fbx", ".obj" };
-        public static readonly string[] ProbeTargets = { "PROBE", "JSON", "GLB", "FBX" };
+        public static readonly string[] ProbeTargets = { "PROBE", "PR2", "BORP", "JSON", "GLB", "FBX", "OBJ" };
         public static readonly string[] EfxExtensions = { ".efx", ".scene", ".json", ".glb", ".gltf" };
         public static readonly string[] AtmosTargets = { "ATMOS", "JSON", "GLB", "FBX" };
         public static readonly string[] EfxTargets = { "EFX", "JSON", "GLB" };
@@ -886,11 +886,12 @@ namespace Nautilus2027.Formats
         private static string LightMesh(int i, string name) => $"L{i}_{Safe(name)}";
 
         /// <summary>The probe's lights as markers: a ball for each light, a cone pointing the sun's way.</summary>
-        public static ExportScene ProbeScene(ProbeFile f, string name)
+        public static ExportScene ProbeScene(ProbeFile f, string name, Func<ProbeLight, bool> includeLight = null)
         {
             var scene = new ExportScene { Name = name };
             foreach (var l in f.Lights)
             {
+                if (includeLight != null && !includeLight(l)) continue;
                 var mb = new MeshBuilder();
                 var pos = l.Position.Take(3).Select(x => double.IsFinite(x) ? (double)x : 0).ToArray();
                 bool sun = l.Type == 0;
@@ -954,6 +955,18 @@ namespace Nautilus2027.Formats
         private static ProbeFile LoadProbe(string input, List<string> notes) =>
             Ext(input) == ".probe" ? HmProbe.Read(File.ReadAllBytes(input)) : HmProbe.FromJson(LoadProbeJson(input, notes), notes);
 
+        /// <summary>Returns the number of editable live lights that would be lost by a BORP downgrade.</summary>
+        public static int ProbeLiveLightDowngradeCount(string path, out string sourceFormat)
+        {
+            var notes = new List<string>();
+            string probe = ProbeOf(path, notes);
+            if (!IsProbeInput(probe))
+                throw new InvalidDataException("not a light probe (.PROBE) or a probe JSON / model made by this tool");
+            var file = LoadProbe(probe, notes);
+            sourceFormat = file.IsLegacy ? "BORP" : $"PR {file.Version}.{file.MinorVersion:00}";
+            return file.IsLegacy ? 0 : file.Lights.Count;
+        }
+
         /// <summary>The .PROBE a scene uses (for the PROBE tool), else the input itself.</summary>
         private static string ProbeOf(string input, List<string> notes)
         {
@@ -978,21 +991,246 @@ namespace Nautilus2027.Formats
             return sb.ToString();
         }
 
+        private const int ProbePreviewSampleLimit = 70000;
+
+        private static bool IsLightNearProbeGrid(ProbeLight light, ProbeFile probe)
+        {
+            for (int axis = 0; axis < 3; axis++)
+            {
+                double spacing = Math.Abs(probe.GridSpacing[axis]);
+                if (!(spacing > 1e-4) || !double.IsFinite(spacing)) spacing = 1;
+                double a = probe.GridOrigin[axis];
+                double b = a + (probe.GridSize[axis] - 1) * probe.GridSpacing[axis];
+                double min = Math.Min(a, b) - spacing * 2.5;
+                double max = Math.Max(a, b) + spacing * 2.5;
+                double position = light.Position[axis];
+                if (!double.IsFinite(position) || position < min || position > max) return false;
+            }
+            return true;
+        }
+
+        private static double[] ProbeGridFrameBounds(ProbeFile probe, double padding)
+        {
+            var b = new double[6];
+            for (int axis = 0; axis < 3; axis++)
+            {
+                double a = probe.GridOrigin[axis];
+                double z = a + (probe.GridSize[axis] - 1) * probe.GridSpacing[axis];
+                b[axis] = Math.Min(a, z) - padding;
+                b[axis + 3] = Math.Max(a, z) + padding;
+            }
+            return b;
+        }
+
+        /// <summary>Build a single textured octahedron mesh for the baked grid; each marker samples one texel.</summary>
+        private static PreviewLayer BuildProbeGridLayer(ProbeFile probe, out int sampleCount,
+            out int invalidClusters, out bool decimated)
+        {
+            var samples = HmProbe.BuildPreviewSamples(probe, ProbePreviewSampleLimit, out invalidClusters, out decimated);
+            sampleCount = samples.Count;
+            if (sampleCount == 0) return null;
+
+            const int textureWidth = 256;
+            int textureHeight = (sampleCount + textureWidth - 1) / textureWidth;
+            var image = new RgbaImage(textureWidth, textureHeight);
+            var peaks = samples.Select(s => Math.Max(0, Math.Max(s.Red, Math.Max(s.Green, s.Blue))))
+                .Where(float.IsFinite).OrderBy(x => x).ToArray();
+            float scale = peaks.Length == 0 ? 1 : peaks[(int)Math.Floor((peaks.Length - 1) * 0.95)];
+            if (!(scale > 1e-12f) || !float.IsFinite(scale)) scale = peaks.Length == 0 ? 1 : peaks[peaks.Length - 1];
+            if (!(scale > 1e-12f) || !float.IsFinite(scale)) scale = 1;
+
+            byte Tone(float value)
+            {
+                if (!float.IsFinite(value) || value <= 0) return 0;
+                double linear = Math.Clamp(value / scale, 0, 1);
+                return (byte)Math.Clamp((int)Math.Round(Math.Pow(linear, 0.45) * 255), 0, 255);
+            }
+
+            double spacing = new[] { Math.Abs(probe.GridSpacing[0]), Math.Abs(probe.GridSpacing[1]), Math.Abs(probe.GridSpacing[2]) }
+                .Where(x => x > 1e-4 && double.IsFinite(x)).DefaultIfEmpty(1).Min();
+            float radius = (float)Math.Clamp(spacing * 0.18, 0.015, 1000);
+
+            // Six octahedron corners and eight outward-facing triangles per stored probe sample.
+            float[,] directions =
+            {
+                { 0, 1, 0 }, { 1, 0, 0 }, { 0, 0, 1 },
+                { -1, 0, 0 }, { 0, 0, -1 }, { 0, -1, 0 }
+            };
+            int[] faces =
+            {
+                0, 2, 1,  0, 3, 2,  0, 4, 3,  0, 1, 4,
+                5, 1, 2,  5, 2, 3,  5, 3, 4,  5, 4, 1
+            };
+
+            var positions = new float[sampleCount * 6 * 3];
+            var normals = new float[positions.Length];
+            var uv = new float[sampleCount * 6 * 2];
+            var triangles = new int[sampleCount * faces.Length];
+            for (int i = 0; i < sampleCount; i++)
+            {
+                var sample = samples[i];
+                int tx = i % textureWidth, ty = i / textureWidth;
+                int pixel = (ty * textureWidth + tx) * 4;
+                image.Data[pixel] = Tone(sample.Red);
+                image.Data[pixel + 1] = Tone(sample.Green);
+                image.Data[pixel + 2] = Tone(sample.Blue);
+                image.Data[pixel + 3] = 255;
+
+                double cx = probe.GridOrigin[0] + sample.X * probe.GridSpacing[0];
+                double cy = probe.GridOrigin[1] + sample.Y * probe.GridSpacing[1];
+                double cz = probe.GridOrigin[2] + sample.Z * probe.GridSpacing[2];
+                float u = (tx + 0.5f) / textureWidth;
+                float v = (ty + 0.5f) / textureHeight;
+                int vertexBase = i * 6;
+                for (int vertex = 0; vertex < 6; vertex++)
+                {
+                    int p = (vertexBase + vertex) * 3;
+                    float nx = directions[vertex, 0], ny = directions[vertex, 1], nz = directions[vertex, 2];
+                    positions[p] = (float)cx + nx * radius;
+                    positions[p + 1] = (float)cy + ny * radius;
+                    positions[p + 2] = (float)cz + nz * radius;
+                    normals[p] = nx; normals[p + 1] = ny; normals[p + 2] = nz;
+                    int t = (vertexBase + vertex) * 2;
+                    uv[t] = u; uv[t + 1] = v;
+                }
+                int indexBase = i * faces.Length;
+                for (int j = 0; j < faces.Length; j++) triangles[indexBase + j] = vertexBase + faces[j];
+            }
+
+            return new PreviewLayer
+            {
+                Name = "Baked probe samples",
+                Meshes = new List<PreviewMesh>
+                {
+                    new PreviewMesh
+                    {
+                        Name = "Probe sample points",
+                        P = positions,
+                        N = normals,
+                        UV = uv,
+                        Tris = triangles,
+                        Image = image,
+                        Colour = 0xFFFFFFFF,
+                        Emissive = true
+                    }
+                }
+            };
+        }
+
+        private const int ProbeModelExportSampleLimit = 70000;
+
+        /// <summary>Add the baked volume to the exported marker model as one textured octahedron per stored sample.</summary>
+        private static int AddProbeGridToScene(ExportScene scene, ProbeFile probe, List<string> notes)
+        {
+            var samples = HmProbe.BuildPreviewSamples(probe, ProbeModelExportSampleLimit, out int invalidClusters, out bool decimated);
+            if (samples.Count == 0) return 0;
+
+            const int textureWidth = 256;
+            int textureHeight = (samples.Count + textureWidth - 1) / textureWidth;
+            var image = new RgbaImage(textureWidth, textureHeight);
+            var peaks = samples.Select(s => Math.Max(0, Math.Max(s.Red, Math.Max(s.Green, s.Blue))))
+                .Where(float.IsFinite).OrderBy(x => x).ToArray();
+            float scale = peaks.Length == 0 ? 1 : peaks[(int)Math.Floor((peaks.Length - 1) * 0.95)];
+            if (!(scale > 1e-12f) || !float.IsFinite(scale)) scale = peaks.Length == 0 ? 1 : peaks[peaks.Length - 1];
+            if (!(scale > 1e-12f) || !float.IsFinite(scale)) scale = 1;
+            byte Tone(float value)
+            {
+                if (!float.IsFinite(value) || value <= 0) return 0;
+                double linear = Math.Clamp(value / scale, 0, 1);
+                return (byte)Math.Clamp((int)Math.Round(Math.Pow(linear, 0.45) * 255), 0, 255);
+            }
+
+            int texture = scene.Textures.Count;
+            scene.Textures.Add(new ExportTexture
+            {
+                Name = "BakedProbeSamples",
+                Ext = "png",
+                Mime = "image/png",
+                Bytes = ImageCodec.EncodePng(image),
+                RgbaCrc = HmCore.Crc32(image.Data)
+            });
+            int material = Material(scene, "baked_probe_samples", texture, "emissive");
+            var mb = new MeshBuilder();
+            float[,] directions =
+            {
+                { 0, 1, 0 }, { 1, 0, 0 }, { 0, 0, 1 },
+                { -1, 0, 0 }, { 0, 0, -1 }, { 0, -1, 0 }
+            };
+            int[] faces = { 0, 2, 1, 0, 3, 2, 0, 4, 3, 0, 1, 4, 5, 1, 2, 5, 2, 3, 5, 3, 4, 5, 4, 1 };
+            double spacing = new[] { Math.Abs(probe.GridSpacing[0]), Math.Abs(probe.GridSpacing[1]), Math.Abs(probe.GridSpacing[2]) }
+                .Where(x => x > 1e-4 && double.IsFinite(x)).DefaultIfEmpty(1).Min();
+            double radius = Math.Clamp(spacing * 0.18, 0.015, 1000);
+            for (int i = 0; i < samples.Count; i++)
+            {
+                var sample = samples[i];
+                int tx = i % textureWidth, ty = i / textureWidth;
+                int pixel = (ty * textureWidth + tx) * 4;
+                image.Data[pixel] = Tone(sample.Red);
+                image.Data[pixel + 1] = Tone(sample.Green);
+                image.Data[pixel + 2] = Tone(sample.Blue);
+                image.Data[pixel + 3] = 255;
+                double[] centre =
+                {
+                    probe.GridOrigin[0] + sample.X * probe.GridSpacing[0],
+                    probe.GridOrigin[1] + sample.Y * probe.GridSpacing[1],
+                    probe.GridOrigin[2] + sample.Z * probe.GridSpacing[2]
+                };
+                double u = (tx + 0.5) / textureWidth;
+                double v = (ty + 0.5) / textureHeight;
+                int vertexBase = mb.Count;
+                for (int vertex = 0; vertex < 6; vertex++)
+                {
+                    var n = new[] { (double)directions[vertex, 0], directions[vertex, 1], directions[vertex, 2] };
+                    mb.Add(Add(centre, Mul(n, radius)), n, u, v);
+                }
+                for (int j = 0; j < faces.Length; j += 3)
+                    mb.Tri(vertexBase + faces[j], vertexBase + faces[j + 1], vertexBase + faces[j + 2]);
+            }
+            // Encode after filling the atlas. The texture and mesh share the same per-sample UV lookup.
+            scene.Textures[texture].Bytes = ImageCodec.EncodePng(image);
+            scene.Textures[texture].RgbaCrc = HmCore.Crc32(image.Data);
+            scene.Meshes.Add(mb.Mesh("BakedProbeSamples", material));
+            if (decimated) notes.Add($"baked probe model export was decimated to {ProbeModelExportSampleLimit:N0} sample markers");
+            if (invalidClusters > 0) notes.Add($"{invalidClusters:N0} baked sample(s) with invalid cluster references were omitted from the model");
+            return samples.Count;
+        }
+
         public static PreviewData PreviewProbe(string path)
         {
             var notes = new List<string>();
             string probe = ProbeOf(path, notes);
             if (!IsProbeInput(probe)) throw new InvalidDataException("not a light probe (.PROBE) or a probe JSON / model made by this tool");
             var pf = LoadProbe(probe, notes);
-            if (pf.Lights.Count == 0) throw new InvalidDataException("this probe has no lights to show");
-            var ps = ProbeScene(pf, Path.GetFileNameWithoutExtension(probe));
+            var ps = ProbeScene(pf, Path.GetFileNameWithoutExtension(probe), l => IsLightNearProbeGrid(l, pf));
             var pd = ModelPreview.FromScene(ps, Path.GetFileName(probe));
+            var sampleLayer = BuildProbeGridLayer(pf, out int sampleCount, out int invalidClusters, out bool decimated);
+            if (sampleLayer != null) pd.Layers.Insert(0, sampleLayer);
+            if (sampleCount == 0 && pd.Layers.Count == 0)
+                throw new InvalidDataException("this probe has no valid baked samples or live lights to preview");
+
+            double padding = new[] { Math.Abs(pf.GridSpacing[0]), Math.Abs(pf.GridSpacing[1]), Math.Abs(pf.GridSpacing[2]) }
+                .Where(x => x > 1e-4 && double.IsFinite(x)).DefaultIfEmpty(1).Min() * 0.35;
+            pd.FrameBounds = ProbeGridFrameBounds(pf, padding);
+            if (sampleCount > 0)
+            {
+                pd.Info.Add($"Baked lighting grid: {sampleCount:N0} sample point(s) shown as a coloured 3D grid");
+                pd.Info.Add("Sample colours are an approximate ambient reconstruction from each cluster's spherical-harmonic DC coefficient, not a fully shaded room render");
+                pd.Info.Add("RGB channels show the positive ambient colour; brighter markers indicate stronger DC values, tone-mapped against the grid's 95th percentile");
+            }
+            if (decimated) pd.Info.Add($"The preview was decimated to {ProbePreviewSampleLimit:N0} markers to keep the 3D view responsive");
+            if (invalidClusters > 0) pd.Info.Add($"{invalidClusters:N0} sample(s) with an out-of-range cluster ID were omitted");
+            if (pf.PcaCount > 1) pd.Info.Add($"The probe declares {pf.PcaCount} PCA set(s); preview colour applies the first available PCA basis only");
+            int outsideLights = pf.Lights.Count(l => !IsLightNearProbeGrid(l, pf));
+            if (outsideLights > 0)
+                pd.Info.Add($"{outsideLights:N0} live light(s) outside the baked grid bounds were omitted from this preview so they do not distort the camera framing; Inspect still lists them");
             pd.Info.AddRange(HmProbe.Describe(pf).Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).Take(12));
             pd.Info.AddRange(notes.Take(4));
             return pd;
         }
 
-        public static ModelConverter.Result ConvertProbe(string input, string target, string outputDir, OverwriteBehavior overwrite)
+        private static string GridSizeText(ProbeFile f) => $"grid {f.GridSize[0]} x {f.GridSize[1]} x {f.GridSize[2]}";
+
+        public static ModelConverter.Result ConvertProbe(string input, string target, string outputDir, OverwriteBehavior overwrite, bool discardLiveLights = false)
         {
             target = target.ToUpperInvariant();
             if (target == "ATMOS") target = "PROBE";
@@ -1002,24 +1240,90 @@ namespace Nautilus2027.Formats
             if (!IsProbeInput(input)) throw new InvalidDataException("not a light probe (.PROBE) or a probe JSON / model made by this tool");
             string ext = Ext(input), name = Path.GetFileNameWithoutExtension(input);
             if (name.EndsWith(".probe", StringComparison.OrdinalIgnoreCase)) name = Path.GetFileNameWithoutExtension(name);
-            if (!fromScene && ((ext == ".probe" && target == "PROBE") || (ext == ".json" && target == "JSON")))
-                throw new NotSupportedException(ext == ".probe" ? "The file is already a PROBE (pick JSON, GLB or FBX)." : "The file is already JSON.");
             var notes = sceneNotes;
             var json = LoadProbeJson(input, notes);
             var f = HmProbe.FromJson(json, notes);
+            if (!fromScene && ext == ".probe" && target == "PROBE" && !f.IsLegacy && f.Version == 1 && f.MinorVersion == 0)
+                throw new NotSupportedException("The file is already PR version 1.0 (pick PR2, BORP, JSON, GLB, FBX or OBJ).");
+            if (!fromScene && ext == ".probe" && target == "BORP" && f.IsLegacy)
+                throw new NotSupportedException("The file is already a legacy BORP probe (pick PROBE, PR2, JSON, GLB or FBX).");
+            if (!fromScene && ext == ".probe" && target == "PR2" && !f.IsLegacy && f.Version == 2 && f.MinorVersion == 1)
+                throw new NotSupportedException("The file is already PR version 2.1 (pick PROBE, BORP, JSON, GLB, FBX or OBJ).");
+            if (!fromScene && ext == ".json" && target == "JSON")
+                throw new NotSupportedException("The file is already JSON.");
             Directory.CreateDirectory(outputDir);
             var r = new ModelConverter.Result();
             switch (target)
             {
                 case "PROBE":
                 {
+                    var outputProbe = f.IsLegacy ? HmProbe.UpgradeLegacyToV1(f) :
+                        (f.Version == 2 ? HmProbe.DowngradeV2ToV1(f) : f);
                     string outName = ModelConverter.ReserveName(name.ToUpperInvariant(), n => Path.Combine(outputDir, n + ".PROBE"), overwrite, out bool renamed);
                     if (outName == null) return null;
                     string p = Path.Combine(outputDir, outName + ".PROBE");
-                    File.WriteAllBytes(p, f.Data);
+                    File.WriteAllBytes(p, outputProbe.Data);
                     r.OutputPath = p; r.Renamed = renamed;
-                    r.Summary = $"{f.Lights.Count} light(s), {f.Data.Length:N0} bytes";
-                    r.Details.Add("the baked lighting grid is unchanged: bake the probe again in the Home tools for baked light to follow moved lights");
+                    r.Summary = f.IsLegacy
+                        ? $"legacy BORP upgraded to PR 0x0100, {outputProbe.ClusterCount:N0} cluster(s), {GridSizeText(outputProbe)}, {outputProbe.Data.Length:N0} bytes"
+                        : f.Version == 2
+                            ? $"PR 2.1 downgraded to dense PR 1.0, {outputProbe.SampleCount:N0} sample(s), {outputProbe.Lights.Count:N0} light(s), {outputProbe.Data.Length:N0} bytes"
+                            : $"PR 1.0 retained, {f.Lights.Count:N0} light(s), {f.GridSize[0]} x {f.GridSize[1]} x {f.GridSize[2]}, {f.Data.Length:N0} bytes";
+                    if (f.Version == 2) r.Details.Add("the subvolumes were mapped into dense PR 1.0 grid order; all sample records and live-light records were retained");
+                    r.Details.AddRange(f.IsLegacy
+                        ? new[] {
+                            "the legacy U32 cluster-ID array and float PCA-weight array were converted to interleaved PR v1 Sample records",
+                            f.LegacyFlagsAt >= 0
+                                ? "the legacy SunOcc byte array was retained as the modern per-sample flag byte"
+                                : "the legacy file has no separate SunOcc byte array; modern per-sample flags were initialized to zero",
+                            "cluster coefficients and volume dimensions/origin/spacing were retained"
+                        }
+                        : new[] { "the baked lighting grid is unchanged: bake the probe again in the Home tools for baked light to follow moved lights" });
+                    break;
+                }
+                case "PR2":
+                {
+                    var outputProbe = HmProbe.UpgradeToV2(f);
+                    string outName = ModelConverter.ReserveName(name.ToUpperInvariant(), n => Path.Combine(outputDir, n + ".PROBE"), overwrite, out bool renamed);
+                    if (outName == null) return null;
+                    string p = Path.Combine(outputDir, outName + ".PROBE");
+                    File.WriteAllBytes(p, outputProbe.Data);
+                    r.OutputPath = p; r.Renamed = renamed;
+                    r.Summary = f.Version == 2
+                        ? $"PR 2.1 retained, {outputProbe.SubVolumeCount:N0} subvolume(s), {outputProbe.SampleCount:N0} sample(s), {outputProbe.Lights.Count:N0} light(s), {outputProbe.Data.Length:N0} bytes"
+                        : $"upgraded to PR 0x0201, {outputProbe.SubVolumeCount:N0} full-grid subvolume(s), {outputProbe.SampleCount:N0} sample(s), {outputProbe.Lights.Count:N0} light(s), {outputProbe.Data.Length:N0} bytes";
+                    if (f.Version == 2)
+                        r.Details.Add("the original PR 2.1 subvolume table and acceleration tree were retained");
+                    else
+                        r.Details.Add("a single full-grid subvolume and one root search-tree node were written; both leaf references point to subvolume 0, matching the runtime's default hierarchical lookup");
+                    if (f.IsLegacy)
+                    {
+                        r.Details.Add("the BORP split cluster-ID / PCA-weight arrays were first converted to modern Sample records");
+                        r.Details.Add(f.LegacyFlagsAt >= 0 ? "the legacy SunOcc table was retained" : "the source BORP has no SunOcc table; modern sample flags were initialized to zero");
+                    }
+                    else
+                        r.Details.Add("existing light records, cluster coefficients and sample records were retained");
+                    break;
+                }
+                case "BORP":
+                {
+                    var outputProbe = HmProbe.DowngradeToLegacy(f, discardLiveLights);
+                    string outName = ModelConverter.ReserveName(name.ToUpperInvariant(), n => Path.Combine(outputDir, n + ".PROBE"), overwrite, out bool renamed);
+                    if (outName == null) return null;
+                    string p = Path.Combine(outputDir, outName + ".PROBE");
+                    File.WriteAllBytes(p, outputProbe.Data);
+                    r.OutputPath = p; r.Renamed = renamed;
+                    string sourceFormat = f.IsLegacy ? "legacy BORP" : $"PR 0x{f.Version:x2}{f.MinorVersion:x2}";
+                    r.Summary = $"{sourceFormat} exported to legacy BORP, {outputProbe.ClusterCount:N0} cluster(s), {GridSizeText(outputProbe)}, {outputProbe.Data.Length:N0} bytes";
+                    r.Details.AddRange(outputProbe.Warnings);
+                    if (f.IsLegacy)
+                        r.Details.Add("the source was already legacy BORP; the original payload was retained");
+                    else
+                        r.Details.Add(f.Version == 2
+                            ? "PR v2 subvolume samples were reconstructed into the dense BORP grid using the subvolume extents and row-major cell order"
+                            : "PR v1 Sample records were split back into BORP's U32 cluster-ID and float PCA-weight arrays");
+                    if (!f.IsLegacy)
+                        r.Details.Add("when any sample has a non-zero SunOcc flag, those bytes are written as the legacy trailing SunOcc array; reserved bytes must be zero");
                     break;
                 }
                 case "JSON":
@@ -1037,8 +1341,9 @@ namespace Nautilus2027.Formats
                 case "FBX":
                 case "OBJ":
                 {
-                    if (f.Lights.Count == 0) throw new InvalidDataException("this probe has no lights to show (JSON still works)");
                     var scene = ProbeScene(f, name);
+                    int bakedSamples = AddProbeGridToScene(scene, f, r.Details);
+                    if (scene.Meshes.Count == 0) throw new InvalidDataException("this probe has no valid baked samples or live lights to export");
                     string text = JsonText(HmProbe.ToJson(f, JS(json["source"]) ?? Path.GetFileName(input)));
                     scene.SceneExtras = new Dictionary<string, object> { [ProbeKey] = text };
                     var wr = ModelConverter.WriteScene(scene, target, outputDir, name, overwrite);
@@ -1046,8 +1351,9 @@ namespace Nautilus2027.Formats
                     string side = Path.Combine(Path.GetDirectoryName(wr.OutputPath) ?? outputDir, Path.GetFileNameWithoutExtension(wr.OutputPath) + ".probe.json");
                     File.WriteAllText(side, text, new UTF8Encoding(false));
                     r = wr;
-                    r.Summary = $"{f.Lights.Count} light marker(s)";
-                    r.Details.Add($"move the light balls (and turn the sun cone) in Blender, keep {Path.GetFileName(side)} beside the model, and convert back with PROBE picked");
+                    r.Summary = $"{f.Lights.Count} live-light marker(s), {bakedSamples:N0} baked sample marker(s)";
+                    r.Details.Add("the baked grid is included as a coloured point volume; edit the live-light markers separately");
+                    r.Details.Add($"move the light balls (and turn the sun cone) in Blender, keep {Path.GetFileName(side)} beside the model, and convert back with PROBE picked; baked sample positions are visual references and are not rewritten from model edits");
                     break;
                 }
                 default:

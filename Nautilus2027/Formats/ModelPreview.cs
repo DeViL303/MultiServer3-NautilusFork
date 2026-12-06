@@ -39,6 +39,8 @@ namespace Nautilus2027.Formats
         public string Title;
         public List<PreviewLayer> Layers = new List<PreviewLayer>();
         public List<string> Info = new List<string>();
+        /// <summary>Optional preferred camera bounds [minX,minY,minZ,maxX,maxY,maxZ], independent of helper markers.</summary>
+        public double[] FrameBounds;
         /// <summary>Spawn point (Home coordinates), if a scene gave one.</summary>
         public double[] Spawn;
         /// <summary>Something that moves (particles, a skeleton playing a clip), drawn on top of the layers; null = still.</summary>
@@ -96,7 +98,17 @@ namespace Nautilus2027.Formats
             string ext = Path.GetExtension(path).ToLowerInvariant();
             if (ext == ".hkx")
             {
-                data.Layers.Add(HkxLayer("Collision", File.ReadAllBytes(path), 0xFFE08A3C, data.Info));
+                data.Layers.Add(HkxLayer("Collision", File.ReadAllBytes(path), 0xFFE08A3C, data.Info, Path.GetFileName(path)));
+                Stats(data);
+                return data;
+            }
+            if (ext == ".json")
+            {
+                var document = HkxCollisionJson.ReadDocument(path);
+                if (string.Equals(document?.Packfile?.ContentsVersion, "Havok-3.3.0-b2", StringComparison.Ordinal))
+                    data.Layers.Add(HkxLegacy33Layer("Collision JSON", document, 0xFFE08A3C, data.Info));
+                else
+                    data.Layers.Add(HkxLayer("Collision JSON", HkxCollisionJson.ReadBodies(path), 0xFFE08A3C, data.Info));
                 Stats(data);
                 return data;
             }
@@ -193,9 +205,228 @@ namespace Nautilus2027.Formats
 
         // ------------------------------------------------------------------ layers
 
-        private static PreviewLayer HkxLayer(string name, byte[] bytes, uint tint, List<string> info)
+        private static PreviewLayer HkxLayer(string name, byte[] bytes, uint tint, List<string> info, string originalFileName = null)
         {
-            var bodies = HkxReader.Read(bytes);
+            if (bytes == null || bytes.Length == 0)
+                throw new InvalidDataException("The HKX preview source is empty.");
+
+            var packfile = HkxPackfile.Read(bytes);
+            if (string.Equals(packfile.ContentsVersion, "Havok-3.3.0-b2", StringComparison.Ordinal))
+            {
+                var document = HkxCollisionJson.ReadDocument(bytes, originalFileName ?? name + ".HKX");
+                return HkxLegacy33Layer(name, document, tint, info);
+            }
+
+            return HkxLayer(name, HkxReader.Read(bytes), tint, info);
+        }
+
+        private static PreviewLayer HkxLegacy33Layer(string name, HkxCollisionDocument document, uint tint, List<string> info)
+        {
+            if (document?.Packfile == null ||
+                !string.Equals(document.Packfile.ContentsVersion, "Havok-3.3.0-b2", StringComparison.Ordinal))
+                throw new InvalidDataException("The legacy preview source is not a Havok 3.3.0-b2 collision document.");
+
+            var bodies = ReadLegacy33PreviewBodies(document, info);
+            if (bodies.Count == 0)
+                throw new InvalidDataException("The Havok 3.3 file contains no supported collision geometry for preview. " +
+                    (document.GeometryDecodeStatus ?? "Legacy geometry was not decoded."));
+
+            var layer = HkxLayer(name, bodies, tint, info);
+            int directConvex = document.LegacyCollisionBodies?.Count ?? 0;
+            int simpleMeshes = document.LegacyCollisionMeshBodies?.Count ?? 0;
+            info?.Add($"Legacy 3.3 preview: {directConvex} direct convex body/bodies and {simpleMeshes} MOPP/simple-mesh body/bodies; rigid-body transforms applied to world-space preview geometry.");
+            info?.Add("MOPP bytecode is used for collision acceleration in the source file; preview draws the decoded hkSimpleMeshShape triangles. Material/filter/dynamic simulation data is not rendered.");
+            return layer;
+        }
+
+        private static List<HkxBody> ReadLegacy33PreviewBodies(HkxCollisionDocument document, List<string> info)
+        {
+            var result = new List<HkxBody>();
+            var entries = new List<(int Offset, HkxJsonLegacyCollisionBody Convex, HkxJsonLegacyCollisionMeshBody Mesh)>();
+            foreach (var body in document.LegacyCollisionBodies ?? new List<HkxJsonLegacyCollisionBody>())
+                if (body != null) entries.Add((body.BodyObjectOffset, body, null));
+            foreach (var body in document.LegacyCollisionMeshBodies ?? new List<HkxJsonLegacyCollisionMeshBody>())
+                if (body != null) entries.Add((body.BodyObjectOffset, null, body));
+
+            foreach (var entry in entries.OrderBy(item => item.Offset))
+            {
+                string bodyName = entry.Convex?.BodyName ?? entry.Mesh?.BodyName ?? $"legacy_body_{entry.Offset:X}";
+                try
+                {
+                    var motionRaw = entry.Convex?.MotionTransformRawFloats ?? entry.Mesh?.MotionTransformRawFloats;
+                    var transform = ParseLegacy33PreviewTransform(motionRaw, bodyName);
+                    if (entry.Convex != null)
+                    {
+                        var geometry = entry.Convex.ShapeLocalGeometry;
+                        if (!string.Equals(entry.Convex.BodyClassName, "hkRigidBody", StringComparison.Ordinal) ||
+                            !string.Equals(entry.Convex.ShapeClassName, "hkConvexVerticesShape", StringComparison.Ordinal) ||
+                            geometry == null || geometry.Vertices == null || geometry.Vertices.Count < 4 ||
+                            geometry.Vertices.Count != geometry.DeclaredVertexCount || geometry.PlaneEquations == null ||
+                            geometry.PlaneEquations.Count < 4 || geometry.PlaneEquations.Count != geometry.PlaneCount)
+                            throw new InvalidDataException("the direct convex body has incomplete or unsupported vertex/plane data");
+
+                        var localVertices = geometry.Vertices.Select(v =>
+                        {
+                            if (v == null || !double.IsFinite(v.X) || !double.IsFinite(v.Y) || !double.IsFinite(v.Z))
+                                throw new InvalidDataException("the convex vertex list contains a non-finite value");
+                            return new Vec3(v.X, v.Y, v.Z);
+                        }).ToArray();
+                        var worldVertices = localVertices.Select(v => TransformLegacy33PreviewPoint(transform.Rotation, transform.Translation, v)).ToArray();
+                        var localPlanes = new List<(Vec3 n, double d)>();
+                        var worldPlanes = new List<(Vec3 n, double d)>();
+                        foreach (var plane in geometry.PlaneEquations)
+                        {
+                            if (plane == null || plane.Count != 4 || plane.Any(v => !double.IsFinite(v)))
+                                throw new InvalidDataException("a convex plane is not a finite four-component equation");
+                            var localNormal = new Vec3(plane[0], plane[1], plane[2]);
+                            if (localNormal.Length < 1e-8) throw new InvalidDataException("a convex plane has a zero normal");
+                            double localDistance = plane[3];
+                            var worldNormal = TransformLegacy33PreviewDirection(transform.Rotation, localNormal);
+                            double worldDistance = localDistance - DotLegacy33Preview(worldNormal, transform.Translation);
+                            localPlanes.Add((localNormal, localDistance));
+                            worldPlanes.Add((worldNormal, worldDistance));
+                        }
+
+                        ValidateLegacy33PreviewPlanes(bodyName, worldVertices, worldPlanes);
+                        result.Add(new HkxBody
+                        {
+                            Kind = "convex",
+                            Name = bodyName,
+                            LocalVerts = localVertices,
+                            Verts = worldVertices,
+                            Translation = transform.Translation,
+                            RotationMatrix = FlattenLegacy33PreviewRotation(transform.Rotation),
+                            LocalPlanes = localPlanes.ToArray(),
+                            Planes = worldPlanes.ToArray(),
+                            ShapeType = "hkConvexVerticesShape"
+                        });
+                    }
+                    else
+                    {
+                        var meshBody = entry.Mesh;
+                        var geometry = meshBody.MeshLocalGeometry;
+                        if (!string.Equals(meshBody.BodyClassName, "hkRigidBody", StringComparison.Ordinal) ||
+                            !string.Equals(meshBody.ShapeCollectionClassName, "hkSimpleMeshShape", StringComparison.Ordinal) ||
+                            !string.Equals(meshBody.MoppCodeClassName, "hkMoppCode", StringComparison.Ordinal) ||
+                            geometry == null || geometry.VerticesVector4 == null || geometry.VerticesVector4.Count != geometry.VertexCount ||
+                            geometry.VertexCount < 3 || geometry.Triangles == null || geometry.Triangles.Count != geometry.TriangleCount ||
+                            geometry.TriangleCount == 0)
+                            throw new InvalidDataException("the MOPP/simple-mesh body has incomplete or unsupported vertex/triangle data");
+
+                        var localVertices = new Vec3[geometry.VerticesVector4.Count];
+                        for (int i = 0; i < localVertices.Length; i++)
+                        {
+                            var value = geometry.VerticesVector4[i];
+                            if (value == null || value.Count != 4 || value.Any(v => !double.IsFinite(v)))
+                                throw new InvalidDataException($"mesh vertex {i} is not a finite VECTOR4");
+                            if (Math.Abs(value[3]) > 1e-5)
+                                throw new InvalidDataException($"mesh vertex {i} has a non-zero homogeneous W lane");
+                            localVertices[i] = new Vec3(value[0], value[1], value[2]);
+                        }
+                        var worldVertices = localVertices.Select(v => TransformLegacy33PreviewPoint(transform.Rotation, transform.Translation, v)).ToArray();
+                        var triangles = new (int, int, int)[geometry.Triangles.Count];
+                        for (int i = 0; i < triangles.Length; i++)
+                        {
+                            var triangle = geometry.Triangles[i];
+                            if (triangle == null || triangle.A < 0 || triangle.B < 0 || triangle.C < 0 ||
+                                triangle.A >= localVertices.Length || triangle.B >= localVertices.Length || triangle.C >= localVertices.Length)
+                                throw new InvalidDataException($"mesh triangle {i} references a vertex outside the decoded vertex array");
+                            triangles[i] = (triangle.A, triangle.B, triangle.C);
+                        }
+                        result.Add(new HkxBody
+                        {
+                            Kind = "mesh",
+                            Name = bodyName,
+                            LocalVerts = localVertices,
+                            Verts = worldVertices,
+                            Translation = transform.Translation,
+                            RotationMatrix = FlattenLegacy33PreviewRotation(transform.Rotation),
+                            Tris = triangles,
+                            MeshVertexCount = (uint)localVertices.Length,
+                            MeshTriangleCount = (uint)triangles.Length,
+                            ShapeType = "hkSimpleMeshShape",
+                            ChildShapeType = "hkMoppBvTreeShape"
+                        });
+                    }
+                }
+                catch (Exception ex) when (ex is InvalidDataException || ex is NotSupportedException || ex is OverflowException)
+                {
+                    info?.Add($"Legacy preview skipped body '{bodyName}' at 0x{entry.Offset:X}: {ex.Message}");
+                }
+            }
+
+            int expected = document.Packfile.VirtualObjects?.Count(o => o != null &&
+                (string.Equals(o.ClassName, "hkRigidBody", StringComparison.Ordinal) ||
+                 string.Equals(o.ClassName, "hkpRigidBody", StringComparison.Ordinal))) ?? entries.Count;
+            if (result.Count != expected)
+                info?.Add($"Legacy preview decoded {result.Count} of {expected} rigid bodies. {Math.Max(0, expected - entries.Count)} body/bodies have no supported direct-convex or MOPP/simple-mesh geometry view; details for skipped decoded bodies are listed above.");
+            return result;
+        }
+
+        private static (double[,] Rotation, Vec3 Translation) ParseLegacy33PreviewTransform(List<double> raw, string bodyName)
+        {
+            if (raw == null || raw.Count != 16 || raw.Any(v => !double.IsFinite(v)))
+                throw new NotSupportedException($"body '{bodyName}' has a missing or incomplete motion transform");
+            const double tolerance = 2e-4;
+            if (Math.Abs(raw[3]) > tolerance || Math.Abs(raw[7]) > tolerance ||
+                Math.Abs(raw[11]) > tolerance || Math.Abs(raw[15] - 1.0) > tolerance)
+                throw new NotSupportedException($"body '{bodyName}' has a non-affine or unrecognized Havok hkTransform");
+
+            var rotation = new double[3, 3];
+            for (int row = 0; row < 3; row++)
+                for (int column = 0; column < 3; column++)
+                    rotation[row, column] = raw[column * 4 + row];
+            for (int a = 0; a < 3; a++)
+            for (int b = 0; b < 3; b++)
+            {
+                double dot = 0;
+                for (int row = 0; row < 3; row++) dot += rotation[row, a] * rotation[row, b];
+                if (Math.Abs(dot - (a == b ? 1.0 : 0.0)) > tolerance)
+                    throw new NotSupportedException($"body '{bodyName}' has scale, shear or a non-orthonormal motion basis");
+            }
+            double determinant =
+                rotation[0, 0] * (rotation[1, 1] * rotation[2, 2] - rotation[1, 2] * rotation[2, 1]) -
+                rotation[0, 1] * (rotation[1, 0] * rotation[2, 2] - rotation[1, 2] * rotation[2, 0]) +
+                rotation[0, 2] * (rotation[1, 0] * rotation[2, 1] - rotation[1, 1] * rotation[2, 0]);
+            if (Math.Abs(determinant - 1.0) > tolerance)
+                throw new NotSupportedException($"body '{bodyName}' has a reflected or invalid motion basis (determinant {determinant:G6})");
+            return (rotation, new Vec3(raw[12], raw[13], raw[14]));
+        }
+
+        private static Vec3 TransformLegacy33PreviewPoint(double[,] rotation, Vec3 translation, Vec3 point) => new Vec3(
+            rotation[0, 0] * point.X + rotation[0, 1] * point.Y + rotation[0, 2] * point.Z + translation.X,
+            rotation[1, 0] * point.X + rotation[1, 1] * point.Y + rotation[1, 2] * point.Z + translation.Y,
+            rotation[2, 0] * point.X + rotation[2, 1] * point.Y + rotation[2, 2] * point.Z + translation.Z);
+
+        private static Vec3 TransformLegacy33PreviewDirection(double[,] rotation, Vec3 direction) => new Vec3(
+            rotation[0, 0] * direction.X + rotation[0, 1] * direction.Y + rotation[0, 2] * direction.Z,
+            rotation[1, 0] * direction.X + rotation[1, 1] * direction.Y + rotation[1, 2] * direction.Z,
+            rotation[2, 0] * direction.X + rotation[2, 1] * direction.Y + rotation[2, 2] * direction.Z);
+
+        private static double DotLegacy33Preview(Vec3 a, Vec3 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+
+        private static double[] FlattenLegacy33PreviewRotation(double[,] rotation) => new[]
+        {
+            rotation[0, 0], rotation[0, 1], rotation[0, 2],
+            rotation[1, 0], rotation[1, 1], rotation[1, 2],
+            rotation[2, 0], rotation[2, 1], rotation[2, 2]
+        };
+
+        private static void ValidateLegacy33PreviewPlanes(string bodyName, Vec3[] vertices, List<(Vec3 n, double d)> planes)
+        {
+            if (vertices == null || vertices.Length < 4 || planes == null || planes.Count < 4)
+                throw new InvalidDataException($"body '{bodyName}' convex hull has fewer than four vertices or planes");
+            foreach (var plane in planes)
+            foreach (var vertex in vertices)
+            {
+                double signed = DotLegacy33Preview(plane.n, vertex) + plane.d;
+                if (signed > 2e-3 * Math.Max(1.0, plane.n.Length))
+                    throw new InvalidDataException($"body '{bodyName}' transformed convex plane does not enclose all vertices");
+            }
+        }
+
+        private static PreviewLayer HkxLayer(string name, List<HkxBody> bodies, uint tint, List<string> info)
+        {
             var scene = CollisionTools.SceneFromHkx(name, bodies, out int tris);
             var layer = new PreviewLayer { Name = name, Tint = tint };
             foreach (var m in scene.Meshes)
@@ -225,7 +456,10 @@ namespace Nautilus2027.Formats
                     layer.Meshes.Add(pm);
                 }
                 if (model.Skeleton != 0) info.Add("skinned model, shown in its bind pose");
-                info.AddRange(notes.Where(n => n.StartsWith("texture not found")).Take(5));
+                info.AddRange(notes.Where(n => n.StartsWith("texture not found", StringComparison.OrdinalIgnoreCase)
+                                             || n.StartsWith("legacy MR04", StringComparison.OrdinalIgnoreCase)
+                                             || n.Contains("not applied", StringComparison.OrdinalIgnoreCase)
+                                             || n.Contains("not reconstructed", StringComparison.OrdinalIgnoreCase)).Take(10));
                 return layer;
             }
 

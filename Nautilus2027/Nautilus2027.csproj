@@ -38,6 +38,17 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="Formats\Havok5ClassRegistry.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <TargetPath>Havok5ClassRegistry.json</TargetPath>
+    </Content>
+    <Content Include="Formats\Havok5EmbeddedClassRegistry_FIX8.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <TargetPath>Havok5EmbeddedClassRegistry_FIX8.json</TargetPath>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\BackendProcess\HomeTools\HomeTools.csproj" />
     <ProjectReference Include="..\BackendProcess\LuaDecompiler\LuaDecompiler.csproj" />
     <ProjectReference Include="..\BackendProcess\Mdl2Hkx\Mdl2Hkx.csproj" />
