@@ -1,4 +1,4 @@
-﻿#nullable disable
+#nullable disable
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -17,10 +17,10 @@ namespace Nautilus2027.Formats
     /// </summary>
     public static class CollisionTools
     {
-        /// <summary>Complexity presets, index 0 = complexity 1. Preset 2 is the one verified in Home.</summary>
+        /// <summary>Complexity presets, index 0 = complexity 1. UI defaults to preset 5 (As is / highest detail); preset 2 remains the in-game-verified lower-detail option.</summary>
         public static readonly string[] ComplexityNames =
         {
-            "1 - Lowest", "2 - Simple (default)", "3 - Balanced", "4 - Detailed", "5 - Exact (slow)",
+            "1 - Lowest", "2 - Simple (in-game verified)", "3 - Balanced", "4 - Detailed", "5 - As is (highest detail; slow)",
         };
 
         public sealed class SceneInfo

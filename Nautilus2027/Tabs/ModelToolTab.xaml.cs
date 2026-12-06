@@ -29,8 +29,8 @@ namespace Nautilus2027
             MaxTextureSizeComboBox.ItemsSource = MaxTextureSizeOptions;
             MaxTextureSizeComboBox.SelectedIndex = 0;
             ModelVersionComboBox.IsEnabled = true;
-            CollisionComplexityComboBox.ItemsSource = new[] { "1", "2", "3", "4", "5" };
-            CollisionComplexityComboBox.SelectedIndex = 1;   // 2 - Simple: the preset verified in Home
+            CollisionComplexityComboBox.ItemsSource = new[] { "1", "2", "3", "4", "As is" };
+            CollisionComplexityComboBox.SelectedIndex = 4;   // 5 - As is: highest-detail generated collision
             HkxVersionComboBox.IsEnabled = true;
         }
 

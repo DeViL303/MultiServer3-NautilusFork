@@ -53,7 +53,7 @@ namespace Mdl2Hkx
 
         public ConversionSettings Clone() => (ConversionSettings)MemberwiseClone();
 
-        /// <summary>Complexity 1 (fewest boxes) .. 5 (exact, largest). 2 is the in-game verified default.</summary>
+        /// <summary>Complexity 1 (fewest boxes) .. 5 (highest-detail generated collision). The UI defaults to 5 (As is); preset 2 remains the in-game-verified lower-detail profile.</summary>
         public static ConversionSettings Preset(int complexity)
         {
             var s = new ConversionSettings();
@@ -63,11 +63,11 @@ namespace Mdl2Hkx
                 case 2: s.BigBlocks = true; s.Voxel = 0.08; s.Fill = 0.70; break;   // Simple   ~77 boxes (tested in Home)
                 case 3: s.BigBlocks = true; s.Voxel = 0.06; s.Fill = 0.80; break;   // Balanced ~110 boxes
                 case 4: s.BigBlocks = false; s.Voxel = 0.05; break;                  // Detailed ~1,000 boxes, exact fit
-                case 5: s.BigBlocks = false; s.Voxel = 0.03; break;                  // Exact    ~3,000 boxes, slow
+                case 5: s.BigBlocks = false; s.Voxel = 0.03; break;                  // As is / highest detail: ~3,000 boxes, slow
             }
             return s;
         }
 
-        public static readonly string[] PresetNames = { "", "Lowest", "Simple (default)", "Balanced", "Detailed", "Exact" };
+        public static readonly string[] PresetNames = { "", "Lowest", "Simple (in-game verified)", "Balanced", "Detailed", "As is (highest detail)" };
     }
 }

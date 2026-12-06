@@ -226,7 +226,7 @@ namespace Nautilus2027.Formats
                 !string.Equals(document.Packfile.ContentsVersion, "Havok-3.3.0-b2", StringComparison.Ordinal))
                 throw new InvalidDataException("The legacy preview source is not a Havok 3.3.0-b2 collision document.");
 
-            var bodies = ReadLegacy33PreviewBodies(document, info);
+            var bodies = ReadLegacy33PreviewBodies(document, info, out int expectedBodies);
             if (bodies.Count == 0)
                 throw new InvalidDataException("The Havok 3.3 file contains no supported collision geometry for preview. " +
                     (document.GeometryDecodeStatus ?? "Legacy geometry was not decoded."));
@@ -234,12 +234,14 @@ namespace Nautilus2027.Formats
             var layer = HkxLayer(name, bodies, tint, info);
             int directConvex = document.LegacyCollisionBodies?.Count ?? 0;
             int simpleMeshes = document.LegacyCollisionMeshBodies?.Count ?? 0;
-            info?.Add($"Legacy 3.3 preview: {directConvex} direct convex body/bodies and {simpleMeshes} MOPP/simple-mesh body/bodies; rigid-body transforms applied to world-space preview geometry.");
+            info?.Add($"Legacy 3.3 preview: {directConvex} direct convex body/bodies and {simpleMeshes} MOPP/simple-mesh body/bodies ({bodies.Count} of {expectedBodies} rigid bodies decoded); rigid-body transforms applied to world-space preview geometry.");
             info?.Add("MOPP bytecode is used for collision acceleration in the source file; preview draws the decoded hkSimpleMeshShape triangles. Material/filter/dynamic simulation data is not rendered.");
             return layer;
         }
 
-        private static List<HkxBody> ReadLegacy33PreviewBodies(HkxCollisionDocument document, List<string> info)
+        // Shared by the preview and the HKX -> GLB / FBX / OBJ exporter so legacy rigid-body
+        // transforms and the bounded MOPP/simple-mesh geometry are interpreted identically.
+        internal static List<HkxBody> ReadLegacy33PreviewBodies(HkxCollisionDocument document, List<string> info, out int expectedBodies)
         {
             var result = new List<HkxBody>();
             var entries = new List<(int Offset, HkxJsonLegacyCollisionBody Convex, HkxJsonLegacyCollisionMeshBody Mesh)>();
@@ -355,11 +357,11 @@ namespace Nautilus2027.Formats
                 }
             }
 
-            int expected = document.Packfile.VirtualObjects?.Count(o => o != null &&
+            expectedBodies = document.Packfile.VirtualObjects?.Count(o => o != null &&
                 (string.Equals(o.ClassName, "hkRigidBody", StringComparison.Ordinal) ||
                  string.Equals(o.ClassName, "hkpRigidBody", StringComparison.Ordinal))) ?? entries.Count;
-            if (result.Count != expected)
-                info?.Add($"Legacy preview decoded {result.Count} of {expected} rigid bodies. {Math.Max(0, expected - entries.Count)} body/bodies have no supported direct-convex or MOPP/simple-mesh geometry view; details for skipped decoded bodies are listed above.");
+            if (result.Count != expectedBodies)
+                info?.Add($"Legacy preview decoded {result.Count} of {expectedBodies} rigid bodies. {Math.Max(0, expectedBodies - entries.Count)} body/bodies have no supported direct-convex or MOPP/simple-mesh geometry view; details for skipped decoded bodies are listed above.");
             return result;
         }
 

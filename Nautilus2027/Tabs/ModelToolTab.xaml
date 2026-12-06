@@ -76,6 +76,8 @@
                     <RadioButton x:Name="CollisionTargetOBJ" GroupName="CollisionTarget" Tag="OBJ" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
                     <TextBlock Text="GLB:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="CollisionTargetGLB" GroupName="CollisionTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
+                    <TextBlock Text="FBX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
+                    <RadioButton x:Name="CollisionTargetFBX" GroupName="CollisionTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
                     <TextBlock Text="JSON:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="CollisionTargetJSON" GroupName="CollisionTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
                 </StackPanel>
@@ -88,10 +90,10 @@
                         <ComboBoxItem Content="3.3" Tag="LEGACY_3_3_0_B2"/>
                     </ComboBox>
                     <TextBlock Text="Complexity:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="8,4,3,4" VerticalAlignment="Center"/>
-                    <ComboBox x:Name="CollisionComplexityComboBox" Width="54" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center"
-                              ToolTip="Collision detail: 1 = fewest/largest boxes; 2 = Simple (default); 3 = Balanced; 4 = Detailed; 5 = Exact (slow, larger files)."/>
+                    <ComboBox x:Name="CollisionComplexityComboBox" Width="62" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center"
+                              ToolTip="5 / As is is the default: highest-detail generated collision (slow and potentially large). It still generates collision geometry and is not a byte-for-byte copy of the source mesh. Values 1-4 reduce detail. This setting affects model-to-collision generation; exporting an existing HKX uses its stored geometry."/>
                     <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="CollisionConvertButton_Click" Margin="3,0"
-                            ToolTip="Convert collision files and models to HKX / OBJ / GLB / JSON. JSON retains readable Havok structure and the exact original bytes; converting a Nautilus JSON back to HKX restores it byte-for-byte."/>
+                            ToolTip="Convert collision files and models to HKX / OBJ / GLB / FBX / JSON. JSON retains readable Havok structure and the exact original bytes; converting a Nautilus JSON back to HKX restores it byte-for-byte."/>
                     <Button Content="Inspect" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="CollisionInspectButton_Click" Margin="3,0"
                             ToolTip="Inspect collision/model files, including JSON packfile headers, sections, class names, fixups and decoded collision bodies"/>
                     <Button Content="Preview" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="CollisionPreviewButton_Click" Margin="3,0"

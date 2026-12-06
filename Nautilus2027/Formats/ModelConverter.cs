@@ -41,7 +41,7 @@ namespace Nautilus2027.Formats
         public static readonly string[] ModelTargets = { "MDL", "GLB", "FBX", "OBJ" };
 
         /// <summary>Formats a collision can be converted to, including the readable/lossless JSON archive.</summary>
-        public static readonly string[] CollisionTargets = { "HKX", "OBJ", "GLB", "JSON" };
+        public static readonly string[] CollisionTargets = { "HKX", "OBJ", "GLB", "FBX", "JSON" };
 
 
         public sealed class Result
@@ -1375,7 +1375,7 @@ namespace Nautilus2027.Formats
         /// with no materials or UVs.
         /// </summary>
         public static Result ConvertToCollision(string input, string target, string outputDir, OverwriteBehavior overwrite,
-            int complexity = 2, HkxExportTargetVersion hkxTargetVersion = HkxExportTargetVersion.HomeHavok500R1)
+            int complexity = 5, HkxExportTargetVersion hkxTargetVersion = HkxExportTargetVersion.HomeHavok500R1)
         {
             string ext = Ext(input);
             target = target.ToUpperInvariant();
@@ -1434,20 +1434,43 @@ namespace Nautilus2027.Formats
                     return result;
                 }
 
-                if (target == "OBJ" || target == "GLB")
+                if (target == "OBJ" || target == "GLB" || target == "FBX")
                 {
-                    var jsonBodies = HkxCollisionJson.ReadBodies(input);
+                    var exportNotes = new List<string>();
+                    var jsonDocument = HkxCollisionJson.ReadDocument(input);
+                    List<Mdl2Hkx.HkxBody> jsonBodies;
+                    int expectedLegacyBodies = 0;
+                    bool legacy33Json = string.Equals(jsonDocument.Packfile?.ContentsVersion, Legacy33HkxContentsVersion, StringComparison.Ordinal);
+                    if (legacy33Json)
+                    {
+                        jsonBodies = ModelPreview.ReadLegacy33PreviewBodies(jsonDocument, exportNotes, out expectedLegacyBodies);
+                        ValidateCompleteLegacy33Geometry(jsonBodies, expectedLegacyBodies, exportNotes, Path.GetFileName(input));
+                    }
+                    else
+                    {
+                        // ReadBodies performs the supported Home 5 semantic rebuild checks before export.
+                        jsonBodies = HkxCollisionJson.ReadBodies(input);
+                    }
                     if (jsonBodies.Count == 0)
-                        throw new InvalidDataException("The JSON contains no collision bodies.");
+                        throw new InvalidDataException("The JSON contains no supported collision geometry.");
                     string jsonName = Path.GetFileNameWithoutExtension(input);
                     var jsonScene = CollisionTools.SceneFromHkx(jsonName, jsonBodies, out int jsonTris);
+                    if (jsonTris == 0)
+                        throw new InvalidDataException("The collision bodies contain no drawable triangles.");
                     var jsonResult = WriteScene(jsonScene, target, outputDir, jsonName, overwrite);
                     if (jsonResult == null) return null;
                     jsonResult.Summary = $"{jsonBodies.Count} bodies ({jsonBodies.Count(b => b.Kind == "convex")} convex, {jsonBodies.Count(b => b.Kind == "mesh")} mesh), {jsonTris:N0} triangles";
+                    if (legacy33Json)
+                    {
+                        jsonResult.Details.Add("Legacy Havok 3.3 geometry exported in world space with rigid-body transforms baked into vertices. This is a static geometry export; MOPP bytecode, physics material/filter settings and dynamic simulation properties are not represented.");
+                        int sourceTriangles = jsonBodies.Sum(b => b.SurfaceTriangles().Count);
+                        if (sourceTriangles > jsonTris) jsonResult.Details.Add($"Omitted {sourceTriangles - jsonTris:N0} degenerate/zero-area triangle(s) from the viewable mesh.");
+                        jsonResult.Details.AddRange(exportNotes);
+                    }
                     return jsonResult;
                 }
 
-                throw new NotSupportedException("For a Nautilus collision JSON input, choose HKX to restore it or OBJ / GLB to export its geometry.");
+                throw new NotSupportedException("For a Nautilus collision JSON input, choose HKX to restore it or OBJ / GLB / FBX to export its geometry.");
             }
 
             // JSON is a first-class output format in the same Convert workflow as HKX / OBJ / GLB.
@@ -1502,16 +1525,44 @@ namespace Nautilus2027.Formats
                         result.Details.AddRange(legacyToHomeDetails);
                     return result;
                 }
-                // collision -> OBJ / GLB to look at it (boxes, Sony's convex hulls and triangle meshes)
-                var bodies = Mdl2Hkx.HkxReader.Read(File.ReadAllBytes(input));
+                if (target != "OBJ" && target != "GLB" && target != "FBX")
+                    throw new NotSupportedException($"{target} isn't a collision export format. Choose HKX, OBJ, GLB, FBX or JSON.");
+
+                // Collision -> OBJ / GLB / FBX. Home 5 uses the modern rigid-body reader;
+                // Havok 3.3 uses its separately reflected, bounded MOPP/simple-mesh reader.
+                byte[] hkxBytes = File.ReadAllBytes(input);
+                var sourcePackfile = HkxPackfile.Read(hkxBytes);
+                var exportNotes = new List<string>();
+                List<Mdl2Hkx.HkxBody> bodies;
+                int expectedLegacyBodies = 0;
+                bool legacy33Hkx = string.Equals(sourcePackfile.ContentsVersion, Legacy33HkxContentsVersion, StringComparison.Ordinal);
+                if (legacy33Hkx)
+                {
+                    var legacyDocument = HkxCollisionJson.ReadDocument(hkxBytes, Path.GetFileName(input));
+                    bodies = ModelPreview.ReadLegacy33PreviewBodies(legacyDocument, exportNotes, out expectedLegacyBodies);
+                    ValidateCompleteLegacy33Geometry(bodies, expectedLegacyBodies, exportNotes, Path.GetFileName(input));
+                }
+                else
+                {
+                    bodies = Mdl2Hkx.HkxReader.Read(hkxBytes);
+                }
                 if (bodies.Count == 0)
-                    throw new InvalidDataException("no rigid bodies with a convex or mesh shape were found in the HKX.");
+                    throw new InvalidDataException("No supported rigid-body collision geometry was found in the HKX.");
                 string hkxName = Path.GetFileNameWithoutExtension(input);
                 var hkxScene = CollisionTools.SceneFromHkx(hkxName, bodies, out int hkxTris);
+                if (hkxTris == 0)
+                    throw new InvalidDataException("The collision bodies contain no drawable triangles.");
                 var hr = WriteScene(hkxScene, target, outputDir, hkxName, overwrite);
                 if (hr == null)
                     return null;
                 hr.Summary = $"{bodies.Count} bodies ({bodies.Count(b => b.Kind == "convex")} convex, {bodies.Count(b => b.Kind == "mesh")} mesh), {hkxTris:N0} triangles";
+                if (legacy33Hkx)
+                {
+                    hr.Details.Add("Legacy Havok 3.3 geometry exported in world space with rigid-body transforms baked into vertices. This is a static geometry export; MOPP bytecode, physics material/filter settings and dynamic simulation properties are not represented.");
+                    int sourceTriangles = bodies.Sum(b => b.SurfaceTriangles().Count);
+                    if (sourceTriangles > hkxTris) hr.Details.Add($"Omitted {sourceTriangles - hkxTris:N0} degenerate/zero-area triangle(s) from the viewable mesh.");
+                    hr.Details.AddRange(exportNotes);
+                }
                 return hr;
             }
             if (target == "HKX")
@@ -1523,7 +1574,7 @@ namespace Nautilus2027.Formats
                     ValidateWrittenHkxVersion(File.ReadAllBytes(generated.OutputPath), HomeHkxContentsVersion);
                 return generated;
             }
-            if (target != "OBJ" && target != "GLB")
+            if (target != "OBJ" && target != "GLB" && target != "FBX")
                 throw new NotSupportedException($"{target} isn't a collision output format.");
 
             var positions = new List<V3>();
@@ -1607,6 +1658,20 @@ namespace Nautilus2027.Formats
             r.Summary = $"collision mesh: {welded.Count:N0} vertices, {outTris.Count / 3:N0} triangles";
             r.Details.AddRange(notes);
             return r;
+        }
+
+        private static void ValidateCompleteLegacy33Geometry(List<Mdl2Hkx.HkxBody> bodies, int expectedBodies, List<string> diagnostics, string fileName)
+        {
+            int decoded = bodies?.Count ?? 0;
+            if (expectedBodies <= 0 || decoded != expectedBodies)
+            {
+                string detail = diagnostics == null || diagnostics.Count == 0
+                    ? "No per-body decode diagnostics were produced."
+                    : string.Join(" | ", diagnostics.Take(8));
+                throw new InvalidDataException(
+                    $"Legacy Havok 3.3 export was stopped for '{fileName}': decoded {decoded} of {expectedBodies} rigid bodies. " +
+                    "The exporter will not silently omit unsupported or malformed collision bodies. " + detail);
+            }
         }
 
         /// <summary>
