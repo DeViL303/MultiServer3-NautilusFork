@@ -1482,12 +1482,12 @@ namespace Nautilus2027.Formats
                 if (target == "HKX")
                 {
                     byte[] sourceBytes = File.ReadAllBytes(input);
-                    var sourcePackfile = HkxPackfile.Read(sourceBytes);
-                    ValidateHkxExportTargetVersion(sourcePackfile.ContentsVersion, hkxTargetVersion);
+                    var targetPackfile = HkxPackfile.Read(sourceBytes);
+                    ValidateHkxExportTargetVersion(targetPackfile.ContentsVersion, hkxTargetVersion);
                     bool homeToLegacy33 = hkxTargetVersion == HkxExportTargetVersion.LegacyHavok330B2 &&
-                        string.Equals(sourcePackfile.ContentsVersion, HomeHkxContentsVersion, StringComparison.Ordinal);
+                        string.Equals(targetPackfile.ContentsVersion, HomeHkxContentsVersion, StringComparison.Ordinal);
                     bool legacy33ToHome = hkxTargetVersion == HkxExportTargetVersion.HomeHavok500R1 &&
-                        string.Equals(sourcePackfile.ContentsVersion, Legacy33HkxContentsVersion, StringComparison.Ordinal);
+                        string.Equals(targetPackfile.ContentsVersion, Legacy33HkxContentsVersion, StringComparison.Ordinal);
                     byte[] outputBytes;
                     List<string> legacyToHomeDetails = null;
                     if (homeToLegacy33)
@@ -1499,7 +1499,7 @@ namespace Nautilus2027.Formats
                     }
                     else
                     {
-                        ValidateWrittenHkxVersion(sourceBytes, sourcePackfile.ContentsVersion);
+                        ValidateWrittenHkxVersion(sourceBytes, targetPackfile.ContentsVersion);
                         outputBytes = sourceBytes;
                     }
 
@@ -1514,10 +1514,10 @@ namespace Nautilus2027.Formats
                         OutputPath = outputPath,
                         Renamed = renamed,
                         Summary = homeToLegacy33
-                            ? $"converted {sourcePackfile.ContentsVersion} to '{Legacy33HkxContentsVersion}': direct convex bodies only, {outputBytes.Length:N0} bytes; mesh topology is not approximated"
+                            ? $"converted {targetPackfile.ContentsVersion} to '{Legacy33HkxContentsVersion}': direct convex bodies only, {outputBytes.Length:N0} bytes; mesh topology is not approximated"
                             : legacy33ToHome
-                                ? $"converted {sourcePackfile.ContentsVersion} to '{HomeHkxContentsVersion}': output {outputBytes.Length:N0} bytes; Home HKX read-back validated"
-                                : $"HKX copied/re-exported losslessly in '{sourcePackfile.ContentsVersion}' profile ({outputBytes.Length:N0} bytes); no cross-version rewrite was performed"
+                                ? $"converted {targetPackfile.ContentsVersion} to '{HomeHkxContentsVersion}': output {outputBytes.Length:N0} bytes; Home HKX read-back validated"
+                                : $"HKX copied/re-exported losslessly in '{targetPackfile.ContentsVersion}' profile ({outputBytes.Length:N0} bytes); no cross-version rewrite was performed"
                     };
                     if (homeToLegacy33)
                         result.Details.AddRange(BuildLegacy33ConversionDetails(sourceBytes, outputBytes));
