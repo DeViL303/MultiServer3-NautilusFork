@@ -1,5 +1,5 @@
 <h1 align="center">
-   Nautilus Toolset v1.10 Beta 1
+   Nautilus Toolset v1.21 Beta 1
 </h1>
 
 <h2 align="center">
@@ -533,8 +533,12 @@ You could also switch out the JAR files for others if you find better solutions.
 #### Options for Model Converter:
 ##### Output Format:
    - MDL, GLB, FBX or OBJ.
-##### Max Texture Size:
-   - Textures bigger than this are shrunk when converting (aspect ratio is kept).
+##### MDL Version:
+   - When MDL is selected as the output format, choose the Home MDL version to write: 1.01, 1.02, 1.03 or 1.04.
+   - This controls the version of newly created MDL files; it does not change the version of files being exported to GLB / FBX / OBJ.
+##### Max Size:
+   - Sets the maximum texture dimension used when converting to or building an MDL. Larger textures are resized while keeping their aspect ratio.
+   - **As is** keeps the original texture dimensions and does not resize them.
 
 #### Buttons:
 - Convert: Convert all listed models.
@@ -547,18 +551,20 @@ You could also switch out the JAR files for others if you find better solutions.
 
 #### Usage Instructions for Collision Converter:
 - Drag in Object zips, folders, HKX collision files or model files (MDL / GLB / FBX / OBJ).
-- HKX -> OBJ / GLB: view or edit an existing collision.
+- HKX -> OBJ / GLB / FBX: export collision geometry from older Havok 3.3 files and newer Home/Havok files for viewing or editing.
 - Model -> HKX: turn any model into a Havok collision file.
+- HKX exports contain the visible collision geometry; physics-specific data such as MOPP structures, filters and simulation properties are not represented in OBJ / GLB / FBX.
 - Results go to Output/MDL_HKX/HKX/ next to the exe by default.
 
 #### Options for Collision Converter:
 ##### Output Format:
-   - HKX, OBJ or GLB.
+   - HKX, OBJ, GLB or FBX.
 ##### Complexity:
-   - Collision detail for HKX output.
+   - Controls the detail used when generating HKX collision from a model. It does not change the detail of an HKX being exported to OBJ / GLB / FBX.
    - 1 = fewest, biggest boxes (smallest file).
-   - 2 = verified working in Home (recommended).
-   - 5 = exact fit (slow, large file).
+   - 2 = verified working in Home (recommended for a simpler collision).
+   - **As is** = preset 5, the highest-detail / closest-fit generated collision. This is now the default; it can be slower and produce larger files.
+   - **As is** means use the highest-detail generation preset, not copy the source render mesh or preserve the original HKX physics data verbatim.
 
 #### Buttons:
 - Convert: Convert all listed files.
@@ -609,6 +615,11 @@ You could also switch out the JAR files for others if you find better solutions.
 #### Options for Animation Converter:
 ##### Output Format:
    - ANI, GLB or FBX.
+##### ANI Encoding:
+   - When ANI is selected as the output format, choose **Full Hermite** or **Packed Hermite (exact)** for the animation channels written to the new ANI.
+   - Full Hermite writes the conventional floating-point Hermite channel representation.
+   - Packed Hermite (exact) writes the packed channel type while retaining full-precision floating-point values. It is intended for compatibility and round-trip testing; it is not yet the size-optimised bit packing used by some original game animations.
+   - The reader also recognises other channel types present in ANI files; this selector only controls the output encoding choices currently supported by the writer.
 
 #### Buttons:
 - Convert: Convert all listed clips.
@@ -630,6 +641,12 @@ You could also switch out the JAR files for others if you find better solutions.
 #### Options for Skeleton Converter:
 ##### Output Format:
    - SKN, GLB or FBX.
+##### Face Rig:
+   - **Keep source** leaves the input skeleton unchanged. This is the default and is the right choice when you do not need to change the face-rig generation.
+   - **Legacy face** converts a recognised standard male or female extended face skeleton to the supplied legacy face-rig profile.
+   - **Extended face** converts a recognised standard legacy male or female face skeleton to the supplied extended face-rig profile.
+   - The extended face profiles contain 15 additional joints and also change one existing joint's parent. Downgrading therefore removes joints and changes the hierarchy; review the confirmation warning before continuing.
+   - Profile conversion is only performed for recognised standard face rigs. Custom or modified skeletons are not guessed or rebuilt from a reference profile. The supplied body skeletons are identical between the tested generations and do not need conversion; the standalone male bind skeleton has no matching newer reference in the supplied set.
 
 #### Buttons:
 - Convert, Inspect, Clear as above.
@@ -668,7 +685,7 @@ ATMOS files are the skies of Home scenes: sky dome, sun, fog and clouds. The clo
   - Sizes are in Home units (metres) and the sky is several km across, so zoom out in Blender and raise the camera's clip end.
   - All settings are saved in a NAME.atmos.json beside the model (and inside the GLB). Keep it with the model to convert back.
 - JSON / GLB / FBX -> ATMOS + CDATA: moved / reshaped clouds and a moved sun are taken from the model.
-- .PROBE files convert their lights the same way (ATMOS picked writes the .PROBE back).
+- .PROBE files can be converted or edited in the same way; when PROBE is picked, the selected probe format/version is written back.
 - .SCENE files convert the sky and probe they use (ATMOS picked copies them out).
 - Scene zips without a sky are not added to this tool.
 - Results go to Output/ATMOS_CDATA/ATMOS/ next to the exe by default.
@@ -763,11 +780,17 @@ PROBE files hold a scene's lights and its baked lighting grid.
 #### Options for PROBE Converter:
 ##### Output Format:
    - PROBE, JSON, GLB or FBX.
+##### PROBE Version:
+   - When PROBE is selected as the output format, choose the binary generation to write: **BORP** (legacy), **PR 1.0** or **PR 2.1**.
+   - BORP and PR 1.0 use a dense baked grid. PR 2.1 can also store sparse grids using subvolumes.
+   - Dense BORP / PR 1.0 data can be upgraded to PR 2.1. A PR 2.1 file can be downgraded to a dense format only when its subvolumes cover the complete grid without gaps or overlaps; sparse data is not flattened or silently discarded.
+   - BORP cannot store editable scene-light records. When converting a newer probe with live lights to BORP, a confirmation warning lists the records that will be removed. The baked lighting grid is retained, but the live-light records are not; keep the original or export a JSON copy first if you need them.
+   - Older BORP files may contain only the baked lighting grid and no editable scene-light records. Missing legacy SunOcc data is treated as zero flags when upgrading.
 
 #### Buttons:
 - Convert: Convert all listed files.
-- Inspect: Show the version, grid and lights of each probe (or the probe a scene uses).
-- Preview: Open the 3D viewer on the probe's lights.
+- Inspect: Show the version, grid, subvolumes and live lights of each probe (or the probe a scene uses).
+- Preview: Open the 3D viewer on both the live lights and the baked probe-sample grid. The sample grid is a point-based colour preview of baked ambient lighting, not a fully shaded room render.
 
 <div align="center">
 
