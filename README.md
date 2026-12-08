@@ -13,12 +13,11 @@ Download Latest Compiled Release [HERE](https://github.com/DeViL303/MultiServer3
    Nautilus Fork by Home Laboratory
    </h1>
 
-This repository is a place holder with information on Nautilus. For the source code of Nautilus and Multiserver the official repo is available [HERE](https://github.com/GitHubProUser67/MultiServer3). 
+This repository is a place holder with information on Nautilus. For the source code of Multiserver the official repo is available [HERE](https://github.com/GitHubProUser67/MultiServer3). 
 
 This application is the product of the PlayStation Home research and testing done by Home Laboratory team members over the last few years. 
 
-Also Credits to the developers of UnluacNET, Unluac jar's, HomeLuac :), vgmstream. More detailed credits to come. 
-
+Also Credits to the developers of Multiserver, UnluacNET, Unluac jar's, HomeLuac :), vgmstream. Metaworm etc.
 <h1 align="center">
    What is Nautilus?
    </h1>
