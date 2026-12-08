@@ -13,7 +13,7 @@ Download Latest Compiled Release [HERE](https://github.com/DeViL303/MultiServer3
    Nautilus Fork by Home Laboratory
    </h1>
 
-This repository is a place holder with information on Nautilus. For the source code of Multiserver the official repo is available [HERE](https://github.com/GitHubProUser67/MultiServer3). 
+For the source code for Nautilus 2024 is available [HERE](https://github.com/GitHubProUser67/NautilusXP2024). 
 
 This application is the product of the PlayStation Home research and testing done by Home Laboratory team members over the last few years. 
 
