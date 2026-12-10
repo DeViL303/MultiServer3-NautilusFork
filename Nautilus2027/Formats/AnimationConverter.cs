@@ -23,7 +23,68 @@ namespace Nautilus2027.Formats
         internal static GltfAnimDoc ParseOpen(string path, byte[] data = null)
         {
             data ??= File.ReadAllBytes(path);
-            return Ext(path) == ".fbx" ? FbxImport.ParseAnimation(data) : GltfAnimImport.Parse(data, new FileResolver(path));
+            var doc = Ext(path) == ".fbx" ? FbxImport.ParseAnimation(data) : GltfAnimImport.Parse(data, new FileResolver(path));
+            if (doc.Skeleton != null && (!doc.KeyFromFile || !doc.JointFlagsFromFile || doc.RestPoseFromCurrentPose)) MatchReferenceSkeleton(doc, path);
+            if (doc.Skeleton != null && doc.RestPoseFromCurrentPose)
+                doc.Notes.Add("the FBX has no bind pose (no skinned mesh in it), so the skeleton's rest pose is the pose it was saved in; export with the mesh, or use GLB, to keep the real bind pose");
+            return doc;
+        }
+
+        /// <summary>
+        /// A GLB / FBX that lost its Home data on the way through another program (Blender keeps none of it unless
+        /// Custom Properties is ticked on export): when its joints and hierarchy are exactly those of an SKN beside the
+        /// file or of a bundled avatar rig, take that skeleton's key, joint order and joint flags, so models made for it
+        /// still match.
+        /// </summary>
+        private static void MatchReferenceSkeleton(GltfAnimDoc doc, string path)
+        {
+            var sk = doc.Skeleton;
+            var candidates = new List<string>();
+            try { candidates.AddRange(Directory.EnumerateFiles(Path.GetDirectoryName(Path.GetFullPath(path)), "*.*").Where(f => Ext(f) == ".skn").Take(50)); } catch (Exception) { }
+            try { candidates.AddRange(HomeObjects.BuiltInSkeletons()); } catch (Exception) { }
+            try { candidates.AddRange(Directory.EnumerateFiles(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dependencies", "skeleton_profiles"), "*.skn")); } catch (Exception) { }
+            var ownParent = sk.Joints.ToDictionary(j => j.Hash, j => j.Parent >= 0 ? sk.Joints[j.Parent].Hash : 0u);
+            foreach (var cand in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                HmSkeletonFile r;
+                try { r = HmSkeleton.Read(File.ReadAllBytes(cand)); } catch (Exception) { continue; }
+                if (r.Joints.Count != sk.Joints.Count) continue;
+                bool same = r.Joints.All(j => ownParent.TryGetValue(j.Hash, out uint p) && p == (j.Parent >= 0 ? r.Joints[j.Parent].Hash : 0u));
+                if (!same) continue;
+
+                // reorder to the reference (joint indices are what models are skinned to)
+                var byHash = sk.Joints.Select((j, i) => (j, i)).ToDictionary(x => x.j.Hash, x => x.i);
+                var newJoints = new List<SkJoint>(); var newNodes = new List<int>();
+                bool reordered = false;
+                for (int i = 0; i < r.Joints.Count; i++)
+                {
+                    int old = byHash[r.Joints[i].Hash];
+                    reordered |= old != i;
+                    var j = sk.Joints[old];
+                    j.Index = i;
+                    j.Parent = r.Joints[i].Parent;
+                    if (!doc.JointFlagsFromFile) { j.Flags = r.Joints[i].Flags; j.TW = r.Joints[i].TW; j.SW = r.Joints[i].SW; }
+                    if (doc.RestPoseFromCurrentPose) { j.T = (double[])r.Joints[i].T.Clone(); j.Q = (double[])r.Joints[i].Q.Clone(); j.S = (double[])r.Joints[i].S.Clone(); }
+                    newJoints.Add(j);
+                    if (old < doc.JointNodes.Count) newNodes.Add(doc.JointNodes[old]);
+                }
+                sk.Joints = newJoints;
+                if (newNodes.Count == newJoints.Count) doc.JointNodes = newNodes;
+                HmSkeleton.RebuildLinks(sk);
+                string label = HomeObjects.IsBuiltIn(cand) ? HomeObjects.BuiltInLabel(cand) : Path.GetFileName(cand);
+                var parts = new List<string>();
+                if (!doc.KeyFromFile)
+                {
+                    doc.Notes.RemoveAll(n => n.StartsWith("new skeleton key"));
+                    sk.Key = r.Key; sk.OwnsMemory = r.OwnsMemory;
+                    parts.Add($"key 0x{r.Key:x8}");
+                }
+                if (!doc.JointFlagsFromFile) parts.Add("joint flags");
+                if (doc.RestPoseFromCurrentPose) { parts.Add("bind pose"); doc.RestPoseFromCurrentPose = false; }
+                if (reordered) parts.Add("joint order");
+                doc.Notes.Add($"the file lacks some of its Home skeleton data, but its joints match {label}: {string.Join(", ", parts)} taken from it");
+                return;
+            }
         }
 
         // ------------------------------------------------------------------ finding related files
@@ -35,7 +96,9 @@ namespace Nautilus2027.Formats
             for (int l = 0; l <= levels && !string.IsNullOrEmpty(dir); l++, dir = Path.GetDirectoryName(dir))
             {
                 IEnumerable<string> files;
-                try { files = Directory.EnumerateFiles(dir, pattern, l == 0 ? SearchOption.TopDirectoryOnly : SearchOption.AllDirectories).Take(400).ToList(); }
+                // a few levels below each parent only: from a file on the Desktop, "two levels up, all subfolders" is the whole Users tree
+                var opts = new EnumerationOptions { RecurseSubdirectories = l > 0, MaxRecursionDepth = l > 0 ? 3 : 0, IgnoreInaccessible = true, MatchCasing = MatchCasing.CaseInsensitive };
+                try { files = Directory.EnumerateFiles(dir, pattern, opts).Take(400).ToList(); }
                 catch (Exception) { continue; }
                 foreach (var f in files) if (seen.Add(f)) yield return f;
             }
@@ -154,6 +217,8 @@ namespace Nautilus2027.Formats
                 });
             }
             scene.SkeletonExtras = new Dictionary<string, object> { ["key"] = sk.Key, ["ownsMemory"] = (int)sk.OwnsMemory };
+            // also on the root joint: Blender keeps bone custom properties but not glTF skin extras
+            if (scene.Joints.Count > 0) { scene.Joints[0].Extras["key"] = sk.Key; scene.Joints[0].Extras["ownsMemory"] = (int)sk.OwnsMemory; }
         }
 
         /// <summary>Skin weights of an MDL's elements onto the scene's meshes (made by SceneFromModel).</summary>
@@ -181,6 +246,24 @@ namespace Nautilus2027.Formats
             for (int i = 0; i < scene.Joints.Count; i++)
                 if (scene.Joints[i].Extras != null && scene.Joints[i].Extras.TryGetValue("hash", out var h) && h is uint hu) byHash[hu] = i;
             var an = new ExportAnimation { Name = name, Extras = new Dictionary<string, object> { ["duration"] = clip.Duration, ["flags"] = clip.Flags } };
+            // the clip's key rate: Blender imports at its scene frame rate (24 by default) and resamples on export
+            var gaps = clip.Items.SelectMany(i => i.Channels).Where(c => !c.IsConstant && c.Keys.Count > 2)
+                           .SelectMany(c => c.Keys.Zip(c.Keys.Skip(1), (a, b) => b.T - a.T)).Where(g => g > 1e-6).OrderBy(g => g).ToList();
+            if (gaps.Count > 0)
+            {
+                double fpsGuess = 1 / gaps[gaps.Count / 2];
+                int fpsRound = (int)Math.Round(fpsGuess);
+                if (fpsRound >= 10 && fpsRound <= 120 && Math.Abs(fpsGuess - fpsRound) < 0.05)
+                    notes?.Add($"{name}: keyed at {fpsRound} fps; set Blender's (or your editor's) frame rate to {fpsRound} before importing, or it will resample the motion on export");
+            }
+            if (clip.Locomotion != null) an.Extras["locomotion"] = clip.Locomotion;
+            // also on the root joint by animation name: Blender drops animation extras but keeps bone custom properties
+            if (scene.Joints.Count > 0 && scene.Joints[0].Extras != null && (clip.Flags != 0 || clip.Locomotion != null))
+            {
+                if (!(scene.Joints[0].Extras.TryGetValue("clips", out var co) && co is Dictionary<string, object> clips))
+                    scene.Joints[0].Extras["clips"] = clips = new Dictionary<string, object>();
+                clips[name] = new Dictionary<string, object>(an.Extras);
+            }
             int added = 0;
             foreach (var item in clip.Items)
             {
@@ -269,13 +352,12 @@ namespace Nautilus2027.Formats
         /// The reader expands indexed constants, half-Hermite and packed-Hermite channels into a common key model first.
         /// Locomotion payloads are refused because this reader currently records only their presence, not their data.
         /// </summary>
-        private static ModelConverter.Result ReencodeAnimation(string input, HmAnimClip clip, string outputDir, OverwriteBehavior overwrite, bool packedOutput)
+        private static ModelConverter.Result ReencodeAnimation(string input, HmAnimClip clip, string outputDir, OverwriteBehavior overwrite, HmAnimation.AniEncoding encoding, int keyReduction)
         {
-            if (clip.HasLocomotion)
-                throw new NotSupportedException("This AC11 clip contains locomotion data. Re-encoding is disabled because the locomotion payload is not yet preserved.");
+            bool packedOutput = encoding == HmAnimation.AniEncoding.PackedExact;
 
             Directory.CreateDirectory(outputDir);
-            string encodingSuffix = packedOutput ? "_PACKED" : "_FULL";
+            string encodingSuffix = EncodingSuffix(encoding);
             string baseName = Path.GetFileNameWithoutExtension(input).ToUpperInvariant() + encodingSuffix;
             string outName = ModelConverter.ReserveName(baseName, n => Path.Combine(outputDir, n + ".ANI"), overwrite, out bool renamed);
             if (outName == null) return null;
@@ -292,11 +374,12 @@ namespace Nautilus2027.Formats
 
             int sourceTypeCounts = clip.TypeCounts?.Length ?? 0;
             int expandedChannels = sourceTypeCounts == 5 ? clip.TypeCounts[1] + clip.TypeCounts[3] + clip.TypeCounts[4] : 0;
-            byte[] bytes = packedOutput
-                ? HmAnimation.WritePacked(CloneAnimation(clip))
-                : HmAnimation.Write(CloneAnimation(clip));
+            var toWrite = CloneAnimation(clip);
+            var (keysBefore, keysAfter) = AniKeyReducer.Reduce(toWrite, keyReduction);
+            byte[] bytes = HmAnimation.Write(toWrite, encoding);
             var decoded = HmAnimation.Read(bytes);
-            VerifyReencodedClip(clip, decoded, packedOutput);
+            if (encoding == HmAnimation.AniEncoding.Half || keyReduction > 0) VerifyApproximateClip(clip, decoded, encoding, keyReduction);
+            else VerifyReencodedClip(clip, decoded, packedOutput);
 
             File.WriteAllBytes(outputPath, bytes);
             int animatedChannels = decoded.Items.Sum(i => i.Channels.Count(c => !c.IsConstant));
@@ -307,11 +390,19 @@ namespace Nautilus2027.Formats
                     "Output encoding: AC11 type-4 packed-Hermite with exact IEEE-754 single-precision components.",
                     "The packed bitstream retains full float precision at 256 bits per key. This is format-compatible but not size-optimised; supplied game-packed clips use much smaller per-channel bit counts. Values, timings and tangents are checked after writing."
                 }
+                : encoding == HmAnimation.AniEncoding.Half
+                ? new List<string>
+                {
+                    $"Output encoding: AC11 half-Hermite (16 bytes per key): {decoded.TypeCounts[3]} channel(s) half precision, {decoded.TypeCounts[2]} kept full because half precision would change them.",
+                    "The written curves are checked against the source after writing."
+                }
                 : new List<string>
                 {
                     "Output encoding: AC11 type-2 full-Hermite with constant channels.",
                     "Indexed constants and compressed key encodings are expanded; animation values, timings and tangents are checked after writing."
                 };
+            if (keyReduction > 0) details.Add($"Key reduction ({AniKeyReducer.LevelNames[keyReduction]}): {keysBefore:N0} -> {keysAfter:N0} keys.");
+            if (clip.Locomotion != null) details.Add("The locomotion (root motion) block was carried over.");
             if (expandedChannels > 0)
                 details.Add($"Expanded {expandedChannels} indexed-constant / half-Hermite / packed-Hermite source channel(s) before writing the selected encoding.");
             details.Add("The source file was not modified. Keep the original as a backup until the converted clip is tested in-game.");
@@ -333,6 +424,7 @@ namespace Nautilus2027.Formats
             ChannelCount = source.ChannelCount,
             TypeCounts = source.TypeCounts == null ? new int[5] : (int[])source.TypeCounts.Clone(),
             HasLocomotion = source.HasLocomotion,
+            Locomotion = source.Locomotion == null ? null : (float[])source.Locomotion.Clone(),
             Items = source.Items.Select(item => new AniItem
             {
                 Hash = item.Hash,
@@ -407,12 +499,56 @@ namespace Nautilus2027.Formats
             bool wrongEncoding = packedOutput
                 ? result.TypeCounts[1] != 0 || result.TypeCounts[2] != 0 || result.TypeCounts[3] != 0 || result.TypeCounts[4] != expectedAnimated
                 : result.TypeCounts[1] != 0 || result.TypeCounts[3] != 0 || result.TypeCounts[4] != 0 || result.TypeCounts[2] != expectedAnimated;
-            if (result.HasLocomotion || wrongEncoding)
+            if (wrongEncoding)
                 throw new InvalidDataException("ANI re-encode verification failed: output channel encoding does not match the selected profile");
+            VerifyLocomotion(source, result);
         }
 
-        public static ModelConverter.Result ConvertAnimation(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize = 0, bool packedAniOutput = false)
+        private static string EncodingSuffix(HmAnimation.AniEncoding e) =>
+            e == HmAnimation.AniEncoding.PackedExact ? "_PACKED" : e == HmAnimation.AniEncoding.Half ? "_HALF" : "_FULL";
+
+        private static void VerifyLocomotion(HmAnimClip source, HmAnimClip result)
         {
+            bool same = source.Locomotion == null ? result.Locomotion == null
+                : result.Locomotion != null && source.Locomotion.Zip(result.Locomotion, (a, b) => a == b || (float.IsNaN(a) && float.IsNaN(b))).All(x => x);
+            if (!same) throw new InvalidDataException("ANI verification failed: the locomotion (root motion) block was not carried over");
+        }
+
+        /// <summary>Half precision or key reduction: the written clip must follow the source curves within the tolerances.</summary>
+        private static void VerifyApproximateClip(HmAnimClip source, HmAnimClip result, HmAnimation.AniEncoding encoding, int keyReduction)
+        {
+            if (source.Flags != result.Flags || Math.Abs(source.Duration - result.Duration) > 1e-6)
+                throw new InvalidDataException("ANI verification failed: clip flags or duration changed");
+            VerifyLocomotion(source, result);
+            var resultItems = result.Items.ToDictionary(i => i.Hash);
+            double worst = 0; string where = null;
+            foreach (var si in source.Items)
+            {
+                if (!resultItems.TryGetValue(si.Hash, out var ri)) throw new InvalidDataException($"ANI verification failed: item 0x{si.Hash:x8} was lost");
+                foreach (var sc in si.Channels)
+                {
+                    var rc = ri.Get(sc.Name) ?? throw new InvalidDataException($"ANI verification failed: a channel of 0x{si.Hash:x8} was lost");
+                    double tol = AniKeyReducer.Tolerance(sc.Name, keyReduction) + (encoding == HmAnimation.AniEncoding.Half ? 2 * HmAnimation.HalfTolerance(sc.Name) : 0) + 2e-5;
+                    var times = sc.IsConstant ? new List<double> { 0, source.Duration } : sc.Keys.Select(k => k.T).ToList();
+                    if (!sc.IsConstant) for (int k = 0; k + 1 < sc.Keys.Count; k++) times.Add((sc.Keys[k].T + sc.Keys[k + 1].T) / 2);
+                    foreach (double t in times)
+                    {
+                        var a = sc.Evaluate(t); var b = rc.Evaluate(t);
+                        for (int q = 0; q < 4; q++)
+                        {
+                            double e = Math.Abs(a[q] - b[q]) / tol;
+                            if (e > worst) { worst = e; where = $"{HmSkeleton.JointLabel(si.Hash)}/{HmAnimation.ChannelLabel(sc.Name)} at {t:0.###} s"; }
+                        }
+                    }
+                }
+            }
+            if (worst > 1) throw new InvalidDataException($"ANI verification failed: {where} is off by {worst:0.0}x the tolerance");
+        }
+
+        public static ModelConverter.Result ConvertAnimation(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize = 0, bool packedAniOutput = false,
+            HmAnimation.AniEncoding? encodingChoice = null, int keyReduction = 0)
+        {
+            var encoding = encodingChoice ?? (packedAniOutput ? HmAnimation.AniEncoding.PackedExact : HmAnimation.AniEncoding.Full);
             string ext = Ext(input);
             target = target.ToUpperInvariant();
             string name = Path.GetFileNameWithoutExtension(input);
@@ -422,7 +558,7 @@ namespace Nautilus2027.Formats
             {
                 var clip = HmAnimation.Read(File.ReadAllBytes(input));
                 if (target == "ANI")
-                    return ReencodeAnimation(input, clip, outputDir, overwrite, packedAniOutput);
+                    return ReencodeAnimation(input, clip, outputDir, overwrite, encoding, keyReduction);
                 string sknPath = FindSkeletonFor(input, clip, out var sk);
                 var scene = sk != null ? SkeletonScene(input, sk, name, true, maxTextureSize, notes) : new ExportScene { Name = name };
                 if (sknPath != null) notes.Insert(0, $"skeleton: {Path.GetFileName(sknPath)} ({sk.Joints.Count} joints){(HomeObjects.IsBuiltIn(sknPath) ? ", " + HomeObjects.BuiltInLabel(sknPath) : "")}");
@@ -443,19 +579,25 @@ namespace Nautilus2027.Formats
                 var outs = new List<string>();
                 foreach (var (an, clip) in doc.Clips)
                 {
-                    string encodingSuffix = packedAniOutput ? "_PACKED" : "_FULL";
+                    string encodingSuffix = EncodingSuffix(encoding);
                     string baseName = (doc.Clips.Count == 1 ? name : name + "_" + HmConvert.SafeFileName(an)) + encodingSuffix;
                     string outName = ModelConverter.ReserveName(baseName.ToUpperInvariant(), n => Path.Combine(outputDir, n + ".ANI"), overwrite, out bool renamed);
                     if (outName == null) { res.Details.Add($"{an}: skipped (exists)"); continue; }
-                    var bytes = packedAniOutput ? HmAnimation.WritePacked(CloneAnimation(clip)) : HmAnimation.Write(CloneAnimation(clip));
+                    var toWrite = CloneAnimation(clip);
+                    var (keysBefore, keysAfter) = AniKeyReducer.Reduce(toWrite, keyReduction);
+                    var bytes = HmAnimation.Write(toWrite, encoding);
                     var back = HmAnimation.Read(bytes);   // read-back check
-                    VerifyReencodedClip(clip, back, packedAniOutput);
+                    if (encoding == HmAnimation.AniEncoding.Half || keyReduction > 0) VerifyApproximateClip(clip, back, encoding, keyReduction);
+                    else VerifyReencodedClip(clip, back, encoding == HmAnimation.AniEncoding.PackedExact);
+                    if (keyReduction > 0) res.Details.Add($"{an}: key reduction ({AniKeyReducer.LevelNames[keyReduction]}) {keysBefore:N0} -> {keysAfter:N0} keys");
+                    if (encoding == HmAnimation.AniEncoding.Half) res.Details.Add($"{an}: {back.TypeCounts[3]} channel(s) half precision, {back.TypeCounts[2]} kept full (values too large or precise for half)");
+                    if ((clip.Flags & 1) != 0 && clip.Locomotion == null) res.Details.Add($"{an}: marked as locomoting but has no locomotion block, so Home won't apply root motion");
                     if (back.Items.Count != clip.Items.Count) throw new InvalidDataException("read-back check failed");
                     string p = Path.Combine(outputDir, outName + ".ANI");
                     File.WriteAllBytes(p, bytes);
                     outs.Add(p);
                     res.Renamed |= renamed;
-                    res.Details.Add($"{an} -> {Path.GetFileName(p)}: {clip.Duration:0.###} s, {clip.Items.Count} joint(s), {clip.Items.Sum(i => i.Channels.Count(c => !c.IsConstant))} animated channel(s), {(packedAniOutput ? "packed-Hermite" : "full-Hermite")}, {bytes.Length:N0} bytes");
+                    res.Details.Add($"{an} -> {Path.GetFileName(p)}: {clip.Duration:0.###} s, {clip.Items.Count} joint(s), {clip.Items.Sum(i => i.Channels.Count(c => !c.IsConstant))} animated channel(s), {encoding} Hermite, {bytes.Length:N0} bytes{(clip.Locomotion != null ? ", root motion kept" : "")}");
                 }
                 if (outs.Count == 0) return null;
                 res.OutputPath = outs.Count == 1 ? outs[0] : outputDir;
@@ -557,6 +699,9 @@ namespace Nautilus2027.Formats
                 Directory.CreateDirectory(outputDir);
                 string outName = ModelConverter.ReserveName(name.ToUpperInvariant(), n => Path.Combine(outputDir, n + ".SKN"), overwrite, out bool renamed);
                 if (outName == null) return null;
+                if (doc.Skeleton.Joints.Count > HmAnimation.MaxAnimatedSkeletonJoints)
+                    throw new InvalidDataException($"the skeleton has {doc.Skeleton.Joints.Count} joints; Home's animator supports at most {HmAnimation.MaxAnimatedSkeletonJoints} " +
+                                                   "(3 channels per joint within its 512-channel limit). Remove helper or unused bones before exporting.");
                 var bytes = HmSkeleton.Write(doc.Skeleton);
                 var back = HmSkeleton.Read(bytes);
                 if (back.Joints.Count != doc.Skeleton.Joints.Count) throw new InvalidDataException("read-back check failed");
@@ -580,6 +725,32 @@ namespace Nautilus2027.Formats
         }
 
         // ------------------------------------------------------------------ inspect
+
+        /// <summary>", keyed at N fps" when the clip's keys sit on a regular frame grid.</summary>
+        private static string KeyRate(HmAnimClip c)
+        {
+            var gaps = c.Items.SelectMany(i => i.Channels).Where(ch => !ch.IsConstant && ch.Keys.Count > 2)
+                           .SelectMany(ch => ch.Keys.Zip(ch.Keys.Skip(1), (a, b) => b.T - a.T)).Where(g => g > 1e-6).OrderBy(g => g).ToList();
+            if (gaps.Count == 0) return "";
+            double f = 1 / gaps[gaps.Count / 2];
+            return Math.Abs(f - Math.Round(f)) < 0.05 && f >= 1 ? $", keyed at {Math.Round(f)} fps" : $", median key spacing {gaps[gaps.Count / 2] * 1000:0.#} ms";
+        }
+
+        private static string RootMotion(HmAnimClip c)
+        {
+            if (c.Locomotion == null || c.Locomotion.Length < 16)
+                return (c.Flags & 1) != 0 ? "marked as locomoting, but has no root-motion block (plays in place)" : "no root motion (plays in place)";
+            double d = Math.Sqrt(c.Locomotion[12] * c.Locomotion[12] + c.Locomotion[13] * c.Locomotion[13] + c.Locomotion[14] * c.Locomotion[14]);
+            double w = Math.Min(1, Math.Abs(c.Locomotion[11]));
+            return $"root motion: moves {d:0.###} m and turns {2 * Math.Acos(w) * 180 / Math.PI:0.#} degrees per loop";
+        }
+
+        private static IEnumerable<string> LimitWarnings(HmAnimClip c)
+        {
+            int channels = c.Items.Sum(i => i.Channels.Count);
+            if (c.Items.Count > HmAnimation.MaxItems) yield return $"animates {c.Items.Count} joints; Home allows {HmAnimation.MaxItems} per clip";
+            if (channels > HmAnimation.MaxChannels) yield return $"{channels} channels; Home allows {HmAnimation.MaxChannels}";
+        }
 
         public static string Describe(string path)
         {
@@ -605,6 +776,8 @@ namespace Nautilus2027.Formats
                 }).Select(Path.GetFileName).ToList();
                 if (clips.Count > 0) sb.AppendLine("     Clips beside it for this skeleton: " + string.Join(", ", clips));
                 if (sk.HasExtras) sb.AppendLine("     Has optional / extension header data that this exporter does not preserve");
+                if (sk.Joints.Count > HmAnimation.MaxAnimatedSkeletonJoints)
+                    sb.AppendLine($"     WARNING: more than {HmAnimation.MaxAnimatedSkeletonJoints} joints; Home's animator can't animate this skeleton");
             }
             else if (ext == ".ani")
             {
@@ -613,10 +786,17 @@ namespace Nautilus2027.Formats
                 string[] tn = { "constant", "constant (indexed)", "hermite", "half hermite", "packed hermite" };
                 sb.AppendLine($"     Home animation clip (AC11), {c.Duration:0.###} s, {c.Items.Count} joint(s), {c.ChannelCount} channel(s): " +
                               string.Join(", ", Enumerable.Range(0, 5).Where(i => c.TypeCounts[i] > 0).Select(i => $"{c.TypeCounts[i]} {tn[i]}")));
-                sb.AppendLine($"     {animated} animated channel(s), {keys:N0} key(s), {c.Timeblocks} timeblock(s){(c.HasLocomotion ? ", has locomotion data" : "")}");
+                sb.AppendLine($"     {animated} animated channel(s), {keys:N0} key(s), {c.Timeblocks} timeblock(s){KeyRate(c)}");
+                sb.AppendLine("     " + RootMotion(c));
+                foreach (var w in LimitWarnings(c)) sb.AppendLine("     WARNING: " + w);
                 string skn = FindSkeletonFor(path, c, out var sk);
                 sb.AppendLine(skn != null ? $"     Skeleton: {Path.GetFileName(skn)}{(HomeObjects.IsBuiltIn(skn) ? " (" + HomeObjects.BuiltInLabel(skn) + ")" : "")} ({c.Items.Count(i => sk.IndexOf(i.Hash) >= 0)} of {c.Items.Count} joints match)"
                                           : "     Skeleton: none found nearby, in the object or among the built-in avatar rigs");
+                if (sk != null)
+                {
+                    var missing = c.Items.Where(i => sk.IndexOf(i.Hash) < 0).Select(i => i.Name).ToList();
+                    if (missing.Count > 0) sb.AppendLine($"     Joints the skeleton doesn't have (ignored in game): {string.Join(", ", missing.Take(10))}{(missing.Count > 10 ? ", ..." : "")}");
+                }
                 sb.AppendLine("     Joints: " + string.Join(", ", c.Items.Take(16).Select(i => i.Name + "(" + string.Join("/", i.Channels.Select(ch => HmAnimation.ChannelLabel(ch.Name)[0] + (ch.IsConstant ? "=" : "~"))) + ")")) +
                               (c.Items.Count > 16 ? $", ... ({c.Items.Count - 16} more)" : "") + "   (t/r/s, = constant, ~ animated)");
             }
@@ -624,8 +804,13 @@ namespace Nautilus2027.Formats
             {
                 var doc = ParseOpen(path, data);
                 sb.AppendLine($"     Skeleton: {doc.Skeleton.Joints.Count} joint(s){(doc.HadSkin ? "" : " (no skin: animated nodes)")}, key 0x{doc.Skeleton.Key:x8}");
+                if (doc.Skeleton.Joints.Count > HmAnimation.MaxAnimatedSkeletonJoints)
+                    sb.AppendLine($"     WARNING: more than {HmAnimation.MaxAnimatedSkeletonJoints} joints; Home's animator can't animate this skeleton");
                 foreach (var (n, c) in doc.Clips)
-                    sb.AppendLine($"     Animation {n}: {c.Duration:0.###} s, {c.Items.Count} joint(s), {c.Items.Sum(i => i.Channels.Count(ch => !ch.IsConstant))} animated channel(s)");
+                {
+                    sb.AppendLine($"     Animation {n}: {c.Duration:0.###} s, {c.Items.Count} joint(s), {c.Items.Sum(i => i.Channels.Count(ch => !ch.IsConstant))} animated channel(s), {c.Items.Sum(i => i.Channels.Sum(ch => ch.Keys.Count)):N0} key(s){KeyRate(c)}; {RootMotion(c)}");
+                    foreach (var w in LimitWarnings(c)) sb.AppendLine("       WARNING: " + w);
+                }
                 if (doc.Clips.Count == 0) sb.AppendLine("     No animations");
                 foreach (var n in doc.Notes) sb.AppendLine("     Note: " + n);
             }

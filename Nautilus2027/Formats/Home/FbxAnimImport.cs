@@ -235,6 +235,11 @@ namespace Nautilus2027.Formats.Home
                 if (t == "LimbNode" || t == "Limb" || t == "Root" || clusterLink.ContainsKey(IdOf(m))) joints.Add(m);
             }
             var doc = new GltfAnimDoc { HadSkin = clusterLink.Count > 0 };
+            // Blender's FBX export adds a "<bone>_end" leaf to every chain (Add Leaf Bones): they are not part of the rig
+            int leafEnds = joints.RemoveWhere(m =>
+                ObjName(m.Props.Count > 1 ? m.Props[1] : "").EndsWith("_end", StringComparison.OrdinalIgnoreCase) &&
+                !clusterLink.ContainsKey(IdOf(m)) && !Kids(IdOf(m), "Model").Any(c => joints.Contains(c.Item1)));
+            if (leafEnds > 0) doc.Notes.Add($"{leafEnds} \"_end\" leaf bone(s) left out (added by Blender's FBX export; untick Add Leaf Bones to avoid them)");
             if (joints.Count == 0)
             {
                 foreach (var (_, props) in stackAnims)
@@ -320,13 +325,25 @@ namespace Nautilus2027.Formats.Home
                 }
                 return m => W(m, 0);
             }
+            bool unitScaleNoted = false;
             List<double[]> JointLocals(Func<FbxNode, double[]> world)
             {
+                var W = order.Select(m => (double[])world(m).Clone()).ToList();
+                // A scale every joint shares uniformly (Blender puts 100x on the armature object and stores the bones in
+                // centimetres) is a unit artefact, not a pose: take it out so joints keep unit scale and metre offsets.
+                double S(double[] m, int c) => Math.Sqrt(m[4 * c] * m[4 * c] + m[4 * c + 1] * m[4 * c + 1] + m[4 * c + 2] * m[4 * c + 2]);
+                double s0 = W.Count > 0 ? S(W[0], 0) : 1;
+                bool shared = s0 > 1e-9 && Math.Abs(s0 - 1) > 1e-3 &&
+                              W.All(m => Enumerable.Range(0, 3).All(c => Math.Abs(S(m, c) / s0 - 1) < 1e-3));
+                if (shared)
+                {
+                    foreach (var m in W) for (int i = 0; i < 12; i++) if (i % 4 < 3) m[i] /= s0;
+                    if (!unitScaleNoted) { unitScaleNoted = true; doc.Notes.Add($"a {s0:0.###}x scale shared by the whole skeleton (unit conversion, as Blender's FBX export writes) was taken out"); }
+                }
                 var outL = new List<double[]>();
                 for (int k = 0; k < order.Count; k++)
                 {
-                    var w = world(order[k]);
-                    var L = parentIdx[k] >= 0 ? Mat4.Mul(HmSkeleton.Inverse(world(order[parentIdx[k]])), w) : w;
+                    var L = parentIdx[k] >= 0 ? Mat4.Mul(HmSkeleton.Inverse(W[parentIdx[k]]), W[k]) : W[k];
                     outL.Add(ToHome(L));
                 }
                 return outL;
@@ -388,8 +405,11 @@ namespace Nautilus2027.Formats.Home
             }
             sk.Key = key.HasValue ? (uint)key.Value : HmSkeleton.NewKey(sk);
             sk.OwnsMemory = owns;
+            doc.KeyFromFile = key.HasValue;
+            doc.JointFlagsFromFile = order.All(m => UserNum(Props70(m), "home_flags").HasValue);
             doc.Skeleton = sk;
             if (!key.HasValue) doc.Notes.Add($"new skeleton key 0x{sk.Key:x8} (an MDL made for this skeleton must use the same key)");
+            doc.RestPoseFromCurrentPose = fromCluster + fromPose == 0;
             if (fromCluster + fromPose < order.Count && doc.HadSkin)
                 doc.Notes.Add($"rest pose: {fromCluster} joint(s) from the skin, {fromPose} from the bind pose, {order.Count - fromCluster - fromPose} from the joints' own transforms");
 
@@ -400,6 +420,9 @@ namespace Nautilus2027.Formats.Home
                 string clipName = ObjName(st.Props.Count > 1 ? st.Props[1] : "");
                 if (clipName.StartsWith("AnimStack::")) clipName = clipName.Substring(11);
                 if (clipName.Length == 0) clipName = "animation_" + doc.Clips.Count;
+                // Blender names takes "<object>|<action>|BaseLayer" (and adds another "<object>|" on each re-export)
+                var clipSegments = clipName.Split('|').Where(x => x.Length > 0 && x != "BaseLayer").ToList();
+                if (clipName.Contains('|') && clipSegments.Count > 0) clipName = clipSegments[clipSegments.Count - 1];
                 var keyTimes = new SortedSet<double>();
                 foreach (var mp in props.Values)
                     foreach (var cvs in mp.Values)
@@ -428,7 +451,32 @@ namespace Nautilus2027.Formats.Home
                 if (times.Count > 20000) { doc.Notes.Add($"{clipName}: more than 20000 samples; skipped"); continue; }
 
                 var frames = times.Select(t => JointLocals(WorldFn(props, t)).Select(HmSkeleton.Decompose).ToList()).ToList();
+                // the clip's Home data from the take, else from the root joint (kept by Blender with Custom Properties)
+                if (!spr.ContainsKey("home_flags") && order.Count > 0 && Props70(order[0]).TryGetValue("home_clips", out var hcl) && hcl.Count > 0 && hcl[0] is string hcs)
+                {
+                    try
+                    {
+                        using var hj = System.Text.Json.JsonDocument.Parse(hcs);
+                        foreach (var seg in clipSegments.Prepend(clipName))
+                            if (hj.RootElement.TryGetProperty(seg, out var ce) && ce.ValueKind == System.Text.Json.JsonValueKind.Object)
+                            {
+                                spr = new Dictionary<string, List<object>>(spr);
+                                if (ce.TryGetProperty("flags", out var fl) && fl.TryGetDouble(out double fv)) spr["home_flags"] = new List<object> { fv };
+                                if (ce.TryGetProperty("duration", out var du) && du.TryGetDouble(out double dv)) spr["home_duration"] = new List<object> { dv };
+                                if (ce.TryGetProperty("locomotion", out var lo) && lo.ValueKind == System.Text.Json.JsonValueKind.Array)
+                                    spr["home_locomotion"] = new List<object> { string.Join(",", lo.EnumerateArray().Select(x => x.GetDouble().ToString("R", CultureInfo.InvariantCulture))) };
+                                break;
+                            }
+                    }
+                    catch (System.Text.Json.JsonException) { }
+                }
                 var clip = new HmAnimClip { Flags = (int)(UserNum(spr, "home_flags") ?? 0) };
+                if (spr.TryGetValue("home_locomotion", out var lol) && lol.Count > 0 && lol[0] is string los)
+                {
+                    var parts = los.Split(',');
+                    if (parts.Length == 16 && parts.All(x => float.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out _)))
+                        clip.Locomotion = parts.Select(x => float.Parse(x, NumberStyles.Float, CultureInfo.InvariantCulture)).ToArray();
+                }
                 double dur = stop - start;
                 double? hd = UserNum(spr, "home_duration");
                 clip.Duration = (float)(hd.HasValue && hd.Value >= dur - 1e-4 ? hd.Value : dur);
@@ -455,7 +503,8 @@ namespace Nautilus2027.Formats.Home
                                 for (int c = 0; c < 4; c++) dot += keys[f].V[c] * keys[f - 1].V[c];
                                 if (dot < 0) for (int c = 0; c < 4; c++) keys[f].V[c] = -keys[f].V[c];
                             }
-                        bool constant = keys.All(kk => Enumerable.Range(0, 4).All(c => Math.Abs(kk.V[c] - keys[0].V[c]) < 1e-6));
+                        double constTol = path == "rotation" ? 1e-5 : 1e-4;   // float noise from other programs' exports (0.1 mm / 0.01%)
+                        bool constant = keys.All(kk => Enumerable.Range(0, 4).All(c => Math.Abs(kk.V[c] - keys[0].V[c]) < constTol));
                         if (constant && (own == null || !own.ContainsKey(fprop))) continue;
                         uint nameHash = path == "rotation" ? HmAnimation.HRotate : path == "translation" ? HmAnimation.HTranslate : HmAnimation.HScale;
                         var chn = new AniChannel { Name = nameHash };

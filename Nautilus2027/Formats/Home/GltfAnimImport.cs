@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 
 // glTF / GLB -> Home skeleton (SKN) and animation clips (ANI).
@@ -20,6 +21,12 @@ namespace Nautilus2027.Formats.Home
         public List<(string Name, HmAnimClip Clip)> Clips = new List<(string, HmAnimClip)>();
         public List<string> Notes = new List<string>();
         public bool HadSkin;
+        /// <summary>The skeleton key came from the file's Home data (otherwise a new one was made).</summary>
+        public bool KeyFromFile;
+        /// <summary>Every joint carried its Home joint flags.</summary>
+        public bool JointFlagsFromFile;
+        /// <summary>The file had no bind pose (an FBX without a skinned mesh): the skeleton's rest pose is whatever pose the joints were saved in.</summary>
+        public bool RestPoseFromCurrentPose;
     }
 
     public static class GltfAnimImport
@@ -36,7 +43,38 @@ namespace Nautilus2027.Formats.Home
         private static List<JsonElement> Arr(JsonElement e, string name) => Has(e, name, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().ToList() : new List<JsonElement>();
         private static double[] Nums(JsonElement e, string name) => Has(e, name, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Select(x => x.GetDouble()).ToArray() : null;
 
-        private static JsonElement HomeExtras(JsonElement e) => Has(e, "extras", out var x) && Has(x, "home", out var h) && h.ValueKind == JsonValueKind.Object ? h : default;
+        private static JsonElement HomeExtras(JsonElement e)
+        {
+            if (!Has(e, "extras", out var x) || !Has(x, "home", out var h)) return default;
+            if (h.ValueKind == JsonValueKind.Object) return h;
+            // Blender sometimes re-exports a custom property as its Python repr: {'hash': 1, 'flags': 1, ...}
+            if (h.ValueKind == JsonValueKind.String) return ParsePythonRepr(h.GetString());
+            return default;
+        }
+
+        /// <summary>A Python dict / list literal (as Blender writes custom properties) read as JSON; default when it isn't one.</summary>
+        internal static JsonElement ParsePythonRepr(string s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return default;
+            var sb = new StringBuilder(s.Length);
+            bool inStr = false;
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (inStr) { if (c == '\'' ) { sb.Append('"'); inStr = false; } else if (c == '"') sb.Append("\\\""); else sb.Append(c); continue; }
+                if (c == '\'') { sb.Append('"'); inStr = true; continue; }
+                if (string.CompareOrdinal(s, i, "True", 0, 4) == 0) { sb.Append("true"); i += 3; continue; }
+                if (string.CompareOrdinal(s, i, "False", 0, 5) == 0) { sb.Append("false"); i += 4; continue; }
+                if (string.CompareOrdinal(s, i, "None", 0, 4) == 0) { sb.Append("null"); i += 3; continue; }
+                sb.Append(c);
+            }
+            try
+            {
+                using var d = JsonDocument.Parse(sb.ToString());
+                return d.RootElement.ValueKind == JsonValueKind.Object ? d.RootElement.Clone() : default;
+            }
+            catch (JsonException) { return default; }
+        }
 
         private static double? Num(JsonElement e, string name) => Has(e, name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : (double?)null;
 
@@ -218,6 +256,11 @@ namespace Nautilus2027.Formats.Home
                 j.Hash = h;
             }
             double? key = skinHome.ValueKind == JsonValueKind.Object ? Num(skinHome, "key") : null;
+            // the skeleton's own data is also kept on the root joint (Blender keeps bone custom properties, not skin extras)
+            var rootHome = order.Count > 0 ? HomeExtras(nodes[order[0]]) : default;
+            if (!key.HasValue && rootHome.ValueKind == JsonValueKind.Object) { key = Num(rootHome, "key"); if (key.HasValue) skinHome = rootHome; }
+            doc.KeyFromFile = key.HasValue;
+            doc.JointFlagsFromFile = order.All(n => { var he = HomeExtras(nodes[n]); return he.ValueKind == JsonValueKind.Object && Num(he, "flags").HasValue; });
             sk.Key = key.HasValue ? (uint)key.Value : HmSkeleton.NewKey(sk);
             sk.OwnsMemory = (short)(skinHome.ValueKind == JsonValueKind.Object ? Num(skinHome, "ownsMemory") ?? 0 : 0);
             doc.Skeleton = sk;
@@ -231,7 +274,17 @@ namespace Nautilus2027.Formats.Home
                 var an = anims[ai];
                 var samplers = Arr(an, "samplers");
                 var ah = HomeExtras(an);
+                if (ah.ValueKind != JsonValueKind.Object && rootHome.ValueKind == JsonValueKind.Object && rootHome.TryGetProperty("clips", out var clipsEl))
+                {
+                    // Blender drops animation extras; the clip's Home data is also kept on the root joint by animation name
+                    if (clipsEl.ValueKind == JsonValueKind.String) clipsEl = ParsePythonRepr(clipsEl.GetString());
+                    string anName = Str(an, "name") ?? "";
+                    if (clipsEl.ValueKind == JsonValueKind.Object && clipsEl.TryGetProperty(anName, out var ce))
+                        ah = ce.ValueKind == JsonValueKind.String ? ParsePythonRepr(ce.GetString()) : ce;
+                }
                 var clip = new HmAnimClip { Flags = (int)(ah.ValueKind == JsonValueKind.Object ? Num(ah, "flags") ?? 0 : 0) };
+                if (ah.ValueKind == JsonValueKind.Object && ah.TryGetProperty("locomotion", out var lj) && lj.ValueKind == JsonValueKind.Array && lj.GetArrayLength() == 16)
+                    clip.Locomotion = lj.EnumerateArray().Select(e => e.TryGetDouble(out double v) ? (float)v : 0f).ToArray();
                 var items = new Dictionary<uint, AniItem>();
                 double end = 0;
                 int stepCount = 0;
@@ -282,9 +335,23 @@ namespace Nautilus2027.Formats.Home
                     }
                     // strictly increasing times
                     keys = keys.Where((k, i) => i == 0 || k.T > keys[i - 1].T).ToList();
+                    if (interp == "STEP" && keys.Count > 1)
+                    {
+                        // Hermite keys can't jump: hold each value with a flat key just before the next key (0.1 ms).
+                        var held = new List<AniKey>();
+                        for (int k = 0; k < keys.Count; k++)
+                        {
+                            held.Add(keys[k]);
+                            if (k + 1 < keys.Count && keys[k + 1].T - keys[k].T > 0.0004)
+                                held.Add(new AniKey { T = keys[k + 1].T - 0.0001, V = (double[])keys[k].V.Clone(), G = new double[4] });
+                        }
+                        keys = held;
+                    }
                     end = Math.Max(end, keys[keys.Count - 1].T);
                     var chn = new AniChannel { Name = nameHash };
-                    if (keys.All(k => Enumerable.Range(0, 4).All(q => Math.Abs(k.V[q] - keys[0].V[q]) < 1e-7)))
+                    // constant within float noise (Blender writes every bone's translation / scale, with 1e-6 jitter)
+                    double constTol = path == "rotation" ? 1e-5 : 1e-4;   // 0.1 mm / 0.01% for translation and scale
+                    if (keys.All(k => Enumerable.Range(0, 4).All(q => Math.Abs(k.V[q] - keys[0].V[q]) < constTol)))
                         chn.Constant = keys[0].V;
                     else
                         chn.Keys = keys;
@@ -295,12 +362,28 @@ namespace Nautilus2027.Formats.Home
                 }
                 if (items.Count == 0) continue;
                 double? dur = ah.ValueKind == JsonValueKind.Object ? Num(ah, "duration") : null;
+                if (!dur.HasValue)
+                {
+                    // Blender writes frame 1 at 1/fps s: a clip animated from frame 1 would hold its first pose for a frame
+                    // in Home (and hitch on every loop). Shift it to start at 0 when every curve starts at that small offset.
+                    var animated = items.Values.SelectMany(i => i.Channels).Where(c => !c.IsConstant && c.Keys.Count > 0).ToList();
+                    if (animated.Count > 0)
+                    {
+                        double t0 = animated[0].Keys[0].T;
+                        if (t0 > 1e-6 && t0 <= 0.05 && animated.All(c => Math.Abs(c.Keys[0].T - t0) < 1e-5))
+                        {
+                            foreach (var c in animated) foreach (var k in c.Keys) k.T = Math.Max(0, k.T - t0);
+                            end -= t0;
+                            doc.Notes.Add($"{Str(an, "name") ?? "animation " + ai}: started at {t0:0.###} s (Blender writes frame 1 there); shifted to start at 0 so Home doesn't hold the first pose");
+                        }
+                    }
+                }
                 clip.Duration = (float)(dur.HasValue && dur.Value >= end - 1e-4 ? dur.Value : end);
                 // Home channel order per item: translate, rotate, scale (as in shipped clips)
                 foreach (var it in items.Values)
                     it.Channels = it.Channels.OrderBy(c => c.Name == HmAnimation.HTranslate ? 0 : c.Name == HmAnimation.HRotate ? 1 : 2).ToList();
                 clip.Items = items.Values.ToList();
-                if (stepCount > 0) doc.Notes.Add($"{Str(an, "name") ?? "animation " + ai}: {stepCount} stepped channel(s) became smooth curves (Home has no stepped keys)");
+                if (stepCount > 0) doc.Notes.Add($"{Str(an, "name") ?? "animation " + ai}: {stepCount} stepped channel(s) kept as held values (a flat key just before each change)");
                 doc.Clips.Add((Str(an, "name") ?? "animation_" + ai, clip));
             }
             return doc;

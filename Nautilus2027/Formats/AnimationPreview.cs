@@ -199,7 +199,13 @@ namespace Nautilus2027.Formats
                 {
                     var v = HmExport.SampleChannel(c, comps, t);
                     if (v.Any(x => !double.IsFinite(x))) continue;
-                    if (c.Path == "rotation") R[c.Joint] = v;
+                    if (c.Path == "rotation")
+                    {
+                        // Home normalises rotations after evaluating the Hermite curve; without it bones stretch between keys
+                        double len = Math.Sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + v[3] * v[3]);
+                        if (len > 1e-12) for (int q = 0; q < 4; q++) v[q] /= len;
+                        R[c.Joint] = v;
+                    }
                     else if (c.Path == "translation") T[c.Joint] = v;
                     else S[c.Joint] = v;
                 }

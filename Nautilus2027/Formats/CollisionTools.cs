@@ -106,13 +106,55 @@ namespace Nautilus2027.Formats
 
         // ------------------------------------------------------------------ input meshes
 
+        /// <summary>Collision input from a model held by the Home model reader (used for older MR04 models).</summary>
+        public static List<CollisionMesh> MeshesFromHm(HmModel model)
+        {
+            uint hColour = HomeHash.Name("colourMap");
+            var result = new List<CollisionMesh>();
+            for (int i = 0; i < model.Meshes.Count; i++)
+            {
+                var me = model.Meshes[i];
+                var mt = me.Material >= 0 && me.Material < model.Materials.Count ? model.Materials[me.Material] : new HmMaterial();
+                static string Short(string f) { var t = (f ?? "").Replace('/', '\\'); int p = t.LastIndexOf('\\'); return p >= 0 ? t.Substring(p + 1) : t; }
+                var cm = new CollisionMesh
+                {
+                    Index = i,
+                    MaterialType = mt.Type,
+                    ColourTexture = Short(mt.Textures.FirstOrDefault(t => t.Slot == hColour)?.Filename) is string c && c.Length > 0 ? c : "-",
+                };
+                cm.Names.Add(HomeHash.NameOf(mt.Instance));
+                cm.Names.AddRange(mt.Textures.Select(t => Short(t.Filename)));
+                try
+                {
+                    var P = HmCore.MeshAttribute(me, HmCore.HPosition);
+                    if (P == null) throw new InvalidDataException("the mesh has no position stream");
+                    cm.Positions = P.Select(p => new Vec3(p[0], p[1], p[2])).ToArray();
+                    foreach (var t in HmCore.DecodeTriangles(me.Indices, me.Prim))
+                        if (t.Length >= 3 && t.Take(3).All(x => x >= 0 && x < P.Count)) cm.Triangles.Add((t[0], t[1], t[2]));
+                }
+                catch (Exception ex) { cm.Problem = ex.Message; }
+                result.Add(cm);
+            }
+            return result;
+        }
+
         /// <summary>Meshes for the converter from an MDL, or from a GLB / FBX / OBJ through the model importers.</summary>
         public static List<CollisionMesh> MeshesFrom(string input, out string sceneSearchPath, List<string> notes)
         {
             sceneSearchPath = input;
             string ext = Path.GetExtension(input).ToLowerInvariant();
             if (ext == ".mdl")
-                return CollisionMesh.FromMdl(MdlModel.Load(input));
+            {
+                var bytes = File.ReadAllBytes(input);
+                if (LegacyMdl04Reader.LooksLike(bytes))
+                {
+                    var legacy = LegacyMdl04Reader.Read(bytes, out var legacyNotes);
+                    notes.Add("older MR04 model read with the legacy model reader");
+                    notes.AddRange(legacyNotes);
+                    return MeshesFromHm(legacy);
+                }
+                return CollisionMesh.FromMdl(MdlModel.Read(bytes));
+            }
 
             var doc = ModelConverter.LoadSource(input);
             notes.AddRange(doc.Notes.Where(n => !n.StartsWith("texture", StringComparison.OrdinalIgnoreCase)));
@@ -157,7 +199,13 @@ namespace Nautilus2027.Formats
         // ------------------------------------------------------------------ model -> HKX
 
         /// <summary>Box collision for a model. Writes OUTPUT\NAME.HKX and NAME_report.txt. Null = skipped (exists).</summary>
-        public static ModelConverter.Result ToHkx(string input, string outputDir, OverwriteBehavior overwrite, int complexity)
+        /// <summary>Most boxes (plus edge walls) a box collision may have before mesh collision is used instead.</summary>
+        public const int MaxBoxBodies = 4096;
+
+        /// <summary>Largest voxel grid a model-to-collision conversion may allocate.</summary>
+        public const long VoxelBudget = 450_000_000;
+
+        public static ModelConverter.Result ToHkx(string input, string outputDir, OverwriteBehavior overwrite, int complexity, int maxTriangles = 0)
         {
             complexity = Math.Clamp(complexity, 1, 5);
             var notes = new List<string>();
@@ -166,14 +214,14 @@ namespace Nautilus2027.Formats
             var scene = FindScene(sceneSearch);
             if (scene?.Spawn != null) s.Spawn = scene.Spawn;
 
-            // memory / time guard (docs/04 section 3)
-            var pts = meshes.SelectMany(m => m.Positions).ToList();
-            if (pts.Count == 0) throw new InvalidDataException("The model has no geometry.");
-            double voxels = 1;
-            for (int a = 0; a < 3; a++) voxels *= Math.Ceiling((pts.Max(p => p[a]) - pts.Min(p => p[a])) / s.Voxel + 6);
-            if (voxels > 450e6)
-                throw new NotSupportedException($"at complexity {complexity} this model needs about {voxels / 1e6:N0} M voxels, which is too much memory - choose a lower complexity");
-            if (voxels > 150e6) notes.Add($"large job: about {voxels / 1e6:N0} M voxels at this complexity (needs several GB of memory)");
+            // memory / time guard (docs/04 section 3). Counts only the geometry the converter uses; large
+            // backdrop planes are clipped to the level and, if still needed, the voxel size is raised to fit.
+            if (!meshes.Any(m => m.Positions.Length > 0)) throw new InvalidDataException("The model has no geometry.");
+            var plan = LargeScene.Prepare(meshes, s, VoxelBudget);
+            meshes = plan.Meshes;
+            s.Voxel = plan.Voxel;
+            notes.AddRange(plan.Notes);
+            if (!plan.UseMeshCollision && plan.Voxels > 150e6) notes.Add($"large job: about {plan.Voxels / 1e6:N0} M voxels at this complexity (needs several GB of memory)");
 
             string name = Path.GetFileNameWithoutExtension(input).ToUpperInvariant();
             Directory.CreateDirectory(outputDir);
@@ -182,9 +230,34 @@ namespace Nautilus2027.Formats
                 return null;
             string outPath = Path.Combine(outputDir, outName + ".HKX");
 
-            ConversionResult R;
-            try { R = Converter.Run(meshes, s); }
-            catch (OutOfMemoryException) { throw new InvalidOperationException($"ran out of memory at complexity {complexity}; choose a lower complexity"); }
+            ConversionResult R = null;
+            if (!plan.UseMeshCollision)
+            {
+                try { R = Converter.Run(meshes, s); }
+                catch (OutOfMemoryException) { throw new InvalidOperationException($"ran out of memory at complexity {complexity}; choose a lower complexity"); }
+                int bodyCount = R.Boxes.Count + R.EdgeWalls.Count;
+                if (bodyCount > MaxBoxBodies)
+                {
+                    notes.Add($"box collision made {R.Boxes.Count:N0} boxes + {R.EdgeWalls.Count:N0} edge walls, more than the {MaxBoxBodies:N0} bodies a Home collision file should hold, so triangle-mesh collision was written instead");
+                    plan.UseMeshCollision = true;
+                }
+            }
+
+            if (plan.UseMeshCollision)
+            {
+                var meshBytes = BuildMeshCollision(meshes, s, out var meshDetails, plan.Crop, complexity, maxTriangles);
+                File.WriteAllBytes(outPath, meshBytes);
+                var mr = new ModelConverter.Result
+                {
+                    OutputPath = outPath,
+                    Renamed = renamed,
+                    Summary = $"triangle-mesh collision: {meshDetails[0]}, {meshBytes.Length:N0} bytes, read-back OK",
+                };
+                mr.Details.AddRange(notes);
+                mr.Details.AddRange(meshDetails.Skip(1));
+                return mr;
+            }
+
             if (R.Boxes.Count + R.EdgeWalls.Count == 0)
                 throw new InvalidDataException("no collision boxes were produced (nothing reachable from the spawn?)");
             var bytes = Converter.BuildChecked(R);
@@ -227,6 +300,194 @@ namespace Nautilus2027.Formats
             }
             r.Details.Add($"full report: {Path.Combine(outputDir, outName + "_report.txt")}");
             return r;
+        }
+
+        // ------------------------------------------------------------------ large scenes: triangle-mesh collision
+
+        /// <summary>Largest triangle count per simple-mesh body; the level is split into spatial chunks below this.</summary>
+        private const int MaxTrianglesPerMeshBody = 4000;
+        /// <summary>Largest extent (metres) of one simple-mesh body. The generated MOPP code resolves 1/254 of its body's
+        /// extent, so smaller bodies keep it fine (about 25 cm at 64 m).</summary>
+        private const double MaxMeshBodyExtent = 64.0;
+
+        /// <summary>
+        /// Home HKX with one hkpSimpleMeshShape + MOPP body per kept model mesh (split when very large), from the
+        /// triangles that pass the material filter. Duplicate vertices are welded (1 mm) and degenerate triangles
+        /// dropped. details[0] is a one-line summary.
+        /// </summary>
+        /// <summary>Largest simplification grid the triangle limit may use (metres).</summary>
+        private const double MaxSimplifyCell = 4.0;
+
+        /// <param name="maxTriangles">0 = simplify by complexity only; otherwise the most triangles to write (the grid is coarsened until it fits).</param>
+        public static byte[] BuildMeshCollision(IList<CollisionMesh> meshes, ConversionSettings s, out List<string> details, Box? boundary = null, int complexity = 5, int maxTriangles = 0)
+        {
+            details = new List<string>();
+            double simplifyCell = MeshSimplifier.CellForComplexity[Math.Clamp(complexity, 1, 5) - 1];
+            var filter = new MeshFilter(s);
+            int sourceTriangles = meshes.Where(m => filter.SkipReason(m) == null).Sum(m => m.Triangles.Count);
+            var trimNotes = new List<string>();
+            meshes = LargeScene.TrimToReach(meshes, s, trimNotes);
+            details.AddRange(trimNotes);
+            var bodies = new List<HkxSimpleMeshBody>();
+            int skippedMeshes = 0, degenerate = 0;
+            var skipReasons = new Dictionary<string, int>();
+
+            // 1. All kept triangles in one welded (1 mm) vertex set, tagged with their source mesh.
+            var allVerts = new List<Vec3>();
+            var weldAll = new Dictionary<(long, long, long), int>();
+            int Weld(Vec3 v)
+            {
+                var key = ((long)Math.Round(v.X * 1000), (long)Math.Round(v.Y * 1000), (long)Math.Round(v.Z * 1000));
+                if (!weldAll.TryGetValue(key, out int i)) { i = allVerts.Count; allVerts.Add(v); weldAll[key] = i; }
+                return i;
+            }
+            var allTris = new List<int[]>();
+            foreach (var me in meshes)
+            {
+                string why = filter.SkipReason(me);
+                if (why != null)
+                {
+                    skippedMeshes++;
+                    string key = why.StartsWith("unreadable") ? "unreadable" : why;
+                    skipReasons[key] = skipReasons.TryGetValue(key, out int n) ? n + 1 : 1;
+                    continue;
+                }
+                var P = me.Positions;
+                foreach (var (a, b, c) in me.Triangles)
+                {
+                    if (a < 0 || b < 0 || c < 0 || a >= P.Length || b >= P.Length || c >= P.Length) continue;
+                    if (s.MinY.HasValue && Math.Max(P[a].Y, Math.Max(P[b].Y, P[c].Y)) < s.MinY.Value) continue;
+                    if (Vec3.Cross(P[b] - P[a], P[c] - P[a]).Length < 1e-8) { degenerate++; continue; }
+                    int ia = Weld(P[a]), ib = Weld(P[b]), ic = Weld(P[c]);
+                    if (ia == ib || ib == ic || ia == ic) { degenerate++; continue; }
+                    allTris.Add(new[] { ia, ib, ic, me.Index });
+                }
+            }
+            int beforeSimplify = allTris.Count;
+
+            // 2. Simplify the whole level at once, so shared edges between meshes stay closed.
+            var (simpleVerts, simpleTris) = MeshSimplifier.Simplify(allVerts, allTris, simplifyCell);
+            int budget = maxTriangles > 0 ? Math.Max(1, maxTriangles - (boundary.HasValue ? 8 : 0)) : 0;
+            if (budget > 0 && simpleTris.Count > budget)
+            {
+                // Smallest grid whose result fits: grow until it fits, then narrow the step down.
+                double lo = simplifyCell, hi = Math.Max(simplifyCell, 0.05);
+                (Vec3[] V, List<int[]> T) fit = default;
+                while (true)
+                {
+                    hi *= 1.4;
+                    var r = MeshSimplifier.Simplify(allVerts, allTris, hi);
+                    if (r.Triangles.Count <= budget) { fit = r; break; }
+                    lo = hi;
+                    if (hi > MaxSimplifyCell) { fit = r; break; }
+                }
+                for (int step = 0; step < 6 && fit.T.Count <= budget && hi - lo > 0.005; step++)
+                {
+                    double mid = (lo + hi) / 2;
+                    var r = MeshSimplifier.Simplify(allVerts, allTris, mid);
+                    if (r.Triangles.Count <= budget) { hi = mid; fit = r; } else lo = mid;
+                }
+                (simpleVerts, simpleTris) = fit;
+                simplifyCell = hi;
+                if (simpleTris.Count > budget)
+                    details.Add($"the {maxTriangles:N0}-triangle limit could not be reached even with a {MaxSimplifyCell:0} m grid; {simpleTris.Count:N0} triangles were written");
+            }
+            if (simplifyCell > 0)
+                details.Add($"simplified with a {simplifyCell * 100:0} cm grid{(budget > 0 ? $" to fit the {maxTriangles:N0}-triangle limit" : "")}: {beforeSimplify:N0} -> {simpleTris.Count:N0} triangles (surfaces stay within about {simplifyCell * 100:0} cm; parts thinner than that merge or disappear)");
+            if (simplifyCell >= 0.5)
+                details.Add($"at a {simplifyCell * 100:0} cm grid, railings, posts, benches and other small objects lose their collision or become rough shapes; floors and large walls stay in place");
+
+            // 3. Bodies are spatial chunks of the whole level (at most MaxTrianglesPerMeshBody triangles each), split at
+            // the median of the longest axis: fewer bodies than one per source mesh, and compact MOPP trees.
+            var chunkList = new List<List<int[]>>();
+            void Split(List<int[]> part)
+            {
+                if (part.Count == 0) return;
+                var c = part.Select(t => (simpleVerts[t[0]] + simpleVerts[t[1]] + simpleVerts[t[2]]) * (1.0 / 3)).ToList();
+                int axis = Enumerable.Range(0, 3).OrderByDescending(k => c.Max(p => p[k]) - c.Min(p => p[k])).First();
+                // Measured on triangle centres: a single very large triangle (a ground plane) can't be made smaller by splitting.
+                double extent = c.Max(p => p[axis]) - c.Min(p => p[axis]);
+                if (part.Count == 1 || (part.Count <= MaxTrianglesPerMeshBody && extent <= MaxMeshBodyExtent)) { chunkList.Add(part); return; }
+                var order = Enumerable.Range(0, part.Count).OrderBy(i => c[i][axis]).ToList();
+                int half = part.Count / 2;
+                Split(order.Take(half).Select(i => part[i]).ToList());
+                Split(order.Skip(half).Select(i => part[i]).ToList());
+            }
+            Split(simpleTris);
+            for (int part = 0; part < chunkList.Count; part++)
+            {
+                var tris = chunkList[part];
+                {
+                    var verts = new List<Vec3>();
+                    var local = new Dictionary<int, int>();
+                    var faces = new List<int[]>();
+                    int Local(int g)
+                    {
+                        if (!local.TryGetValue(g, out int i)) { i = verts.Count; var v = simpleVerts[g]; verts.Add(new Vec3((float)v.X, (float)v.Y, (float)v.Z)); local[g] = i; }
+                        return i;
+                    }
+                    foreach (var t in tris)
+                        faces.Add(new[] { Local(t[0]), Local(t[1]), Local(t[2]) });
+                    if (faces.Count == 0 || verts.Count < 3) continue;
+                    var mopp = HkxMoppCompiler.Compile(verts.Select(v => new HkxJsonVector3(v.X, v.Y, v.Z)).ToList(), faces);
+                    bodies.Add(new HkxSimpleMeshBody
+                    {
+                        Name = $"level{part:D3}",
+                        Vertices = verts.ToArray(),
+                        Triangles = faces.ToArray(),
+                        MaterialIndices = Array.Empty<byte>(),
+                        Radius = 0.05,          // the simple-mesh radius every observed Home collision mesh uses
+                        WeldingType = 0,
+                        MoppCode = mopp.Code,
+                        MoppHeaderValues = mopp.HeaderValues,
+                    });
+                }
+            }
+            if (bodies.Count == 0) throw new InvalidDataException("no collision triangles are left after the material filter");
+
+            // The model's ground planes were clipped to the level area: close that area with four invisible walls
+            // so avatars can't walk off the cut edge (Home scenes do the same with their own boundary meshes).
+            if (boundary.HasValue)
+            {
+                var b = boundary.Value;
+                var wv = new[]
+                {
+                    new Vec3(b.Min.X, b.Min.Y, b.Min.Z), new Vec3(b.Max.X, b.Min.Y, b.Min.Z), new Vec3(b.Max.X, b.Min.Y, b.Max.Z), new Vec3(b.Min.X, b.Min.Y, b.Max.Z),
+                    new Vec3(b.Min.X, b.Max.Y, b.Min.Z), new Vec3(b.Max.X, b.Max.Y, b.Min.Z), new Vec3(b.Max.X, b.Max.Y, b.Max.Z), new Vec3(b.Min.X, b.Max.Y, b.Max.Z),
+                }.Select(v => new Vec3((float)v.X, (float)v.Y, (float)v.Z)).ToArray();
+                var wf = new List<int[]>();
+                for (int i = 0; i < 4; i++)
+                {
+                    int j = (i + 1) % 4;
+                    wf.Add(new[] { i, j, j + 4 });
+                    wf.Add(new[] { i, j + 4, i + 4 });
+                }
+                var wm = HkxMoppCompiler.Compile(wv.Select(v => new HkxJsonVector3(v.X, v.Y, v.Z)).ToList(), wf);
+                bodies.Add(new HkxSimpleMeshBody
+                {
+                    Name = "boundary", Vertices = wv, Triangles = wf.ToArray(), MaterialIndices = Array.Empty<byte>(),
+                    Radius = 0.05, WeldingType = 0, MoppCode = wm.Code, MoppHeaderValues = wm.HeaderValues,
+                });
+                var e = b.Max - b.Min;
+                details.Add($"invisible boundary walls added around the clipped level area ({e.X:0} x {e.Z:0} m, {e.Y:0} m high) so avatars can't walk off the cut ground");
+            }
+
+            var bytes = HkxWriter.BuildSimpleMeshBodies(bodies, HkxTemplate.Bytes, HkxTemplate.MeshClassTemplateBytes);
+            var back = HkxReader.Read(bytes);
+            if (back.Count != bodies.Count || back.Any(b => b.Kind != "mesh"))
+                throw new InvalidDataException($"read-back found {back.Count} bodies, expected {bodies.Count} mesh bodies");
+            for (int i = 0; i < bodies.Count; i++)
+                if (back[i].Tris.Length != bodies[i].Triangles.Length || back[i].LocalVerts.Length != bodies[i].Vertices.Length)
+                    throw new InvalidDataException($"read-back changed the geometry of mesh body '{bodies[i].Name}'");
+
+            int written = bodies.Sum(b => b.Triangles.Length);
+            int modelTriangles = bodies.Where(b => b.Name != "boundary").Sum(b => b.Triangles.Length);
+            details.Insert(0, $"{bodies.Count} mesh bodies, {written:N0} triangles");
+            details.Add($"{modelTriangles:N0} of {sourceTriangles:N0} model triangles written as hkpSimpleMeshShape bodies with generated MOPP code; {degenerate:N0} degenerate triangle(s) dropped, duplicate vertices welded");
+            if (skippedMeshes > 0)
+                details.Add($"left out {skippedMeshes} mesh(es): " + string.Join(", ", skipReasons.Select(kv => $"{kv.Value} {kv.Key}")));
+            details.Add("mesh collision follows the model's visible surface: stairs stay as steps (Home levels often cover them with an invisible ramp) and floors are not flattened; the complexity setting sets how much it is simplified");
+            return bytes;
         }
 
         // ------------------------------------------------------------------ HKX -> viewable mesh

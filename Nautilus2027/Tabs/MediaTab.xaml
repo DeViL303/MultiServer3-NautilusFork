@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="Nautilus2027.MediaTab"
+<UserControl x:Class="Nautilus2027.MediaTab"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:Nautilus2027"
@@ -82,34 +82,30 @@
             <StackPanel Grid.Column="1" HorizontalAlignment="Center">
                 <TextBlock Text="BNK Audio Packer / Unpacker" Style="{StaticResource ToolTitleTextBlockStyle}" />
                 <Border x:Name="BNKUnpackerDragArea" Style="{StaticResource DragAreaStyle2}" Drop="BNKUnpackerDragDropHandler" MouseLeftButtonUp="ClickToBrowseHandlerBNKUnpacker">
-                    <TextBlock x:Name="BNKUnpackerDragAreaText" Text="Drag Folders, BNK Files or Unpacked .bnk.json Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}" />
+                    <TextBlock x:Name="BNKUnpackerDragAreaText" Text="Drag Folders, BNK / SBlk-compatible SMT Files or Unpacked .bnk.json Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}" />
                 </Border>
 
-                <!-- Radio Buttons -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="25,45,0,0" Width="168" RenderTransformOrigin="0.5,0.5">
-                    <StackPanel.RenderTransform>
-                        <TransformGroup>
-                            <ScaleTransform />
-                            <SkewTransform />
-                            <RotateTransform Angle="0.429" />
-                            <TranslateTransform />
-                        </TransformGroup>
-                    </StackPanel.RenderTransform>
-
-
-                    <TextBlock Text="WAV:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" IsEnabled="True" Margin="7,10" VerticalAlignment="Center" />
+                <!-- Export format and combined-output options -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,24,0,0" Width="470">
+                    <TextBlock Text="WAV:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="4,8" VerticalAlignment="Center" />
                     <RadioButton x:Name="BNKRadioButtonWAV" GroupName="BNKOutputFormat" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" />
-
+                    <TextBlock Text="MP3:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="10,8,4,8" VerticalAlignment="Center" />
+                    <RadioButton x:Name="BNKRadioButtonMP3" GroupName="BNKOutputFormat" Style="{StaticResource ModernRadioButtonStyle}" />
+                    <TextBlock Text="Combine all:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="18,8,4,8" VerticalAlignment="Center" />
+                    <CheckBox x:Name="BNKCombineAllCheckBox" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center"
+                              ToolTip="Concatenate the bank's waves, in bank order, into one WAV or MP3 listening file. The original bank remains available for repacking." />
                 </StackPanel>
 
                 <!-- Buttons Row -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Content="Unpack and Map" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="BNKUnpackerExecuteButtonClick"
-                            ToolTip="Each listed .BNK -&gt; a folder in the audio output folder with one WAV per wave (named from the bank), a copy of the bank and NAME.bnk.json. Done natively (PS-ADPCM and PCM16 decoded here)"/>
+                            ToolTip="Export each wave as WAV / MP3, or tick Combine all to create one listening file. MP3 encoding requires ffmpeg.exe in dependencies. The original bank and NAME.bnk.json are also saved."/>
                     <Button Content="Repack" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="BNKRepackButtonClick"
-                            ToolTip="Each listed NAME.bnk.json (from Unpack) -&gt; NAME.BNK in the Media output folder's Audio\Repacked: edited / replaced WAVs are encoded back (any rate or channel count; a new rate changes the pitch to match), everything else is kept byte for byte"/>
+                            ToolTip="Each listed NAME.bnk.json (from Unpack) -&gt; NAME.BNK in Audio\Repacked. Edited WAVs and MP3s are encoded back to the bank's original codec; unchanged WAVs and MP3 exports are preserved byte-for-byte."/>
                     <Button Content="Inspect" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="BNKInspectButtonClick"
                             ToolTip="List the waves of each listed bank: name, codec, rate, length, looping"/>
+                    <Button Content="Preview" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="BNKPreviewButtonClick"
+                            ToolTip="Open a popup listing every wave found in the listed BNK / compatible SMT files, with a Play button for each."/>
                     <Button x:Name="BNKUnpackerClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearBNKUnpackerListHandler" />
                 </StackPanel>
                 <TextBox x:Name="BNKUnpackerTextBox" local:FileDrop.Handler="BNKUnpackerDragDropHandler" Height="420" Margin="0,55,0,0" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="BNKUnpackerTextBox_MouseDoubleClick" />

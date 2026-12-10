@@ -81,6 +81,9 @@ namespace Nautilus2027.Formats.Home
         public int Timeblocks, ChannelCount;
         public int[] TypeCounts = new int[5];
         public bool HasLocomotion;
+        /// <summary>FpAnimClipDef::LocomotionInfo (16 floats: start rotation xyzw, start translation xyzw, end delta rotation xyzw,
+        /// end delta translation xyzw), or null. GpAnimation enables root motion when a clip has this block.</summary>
+        public float[] Locomotion;
 
         public AniItem Item(uint hash) => Items.FirstOrDefault(i => i.Hash == hash);
     }
@@ -130,7 +133,9 @@ namespace Nautilus2027.Formats.Home
             if (nItems < 0 || nTb < 0 || nCh < 0) throw new InvalidDataException("counts are not plausible");
             int cnst = Rel(20), cIdx = Rel(24), tbIdx = Rel(28), names = Rel(40), items = Rel(48), herm = Rel(52), half = Rel(56), bits = Rel(60),
                 specs = Rel(64), specIdx = Rel(68), xf = Rel(72), xfIdx = Rel(76);
-            clip.HasLocomotion = Rel(32) != 0;
+            int loco = Rel(32);
+            clip.HasLocomotion = loco != 0;
+            if (loco != 0) clip.Locomotion = Enumerable.Range(0, 16).Select(k => F(loco + 4 * k)).ToArray();
             var tcount = new int[5];
             var tstart = new int[5];
             for (int i = 0; i < 5; i++) { tcount[i] = U16(80 + 2 * i); tstart[i] = U16(90 + 2 * i); }
@@ -275,11 +280,33 @@ namespace Nautilus2027.Formats.Home
 
         // ------------------------------------------------------------------ writer
 
+        /// <summary>Runtime limits from the HDK eboot: FpAnimClipDef::kMaxItems, kMaxChannels, GpAnimatorUpdate::kAnimClipDefMaxSize
+        /// (the clip header block, up to m_endSpuDmaIn, that the SPU copies in).</summary>
+        public const int MaxItems = 128, MaxChannels = 512, MaxSpuDmaIn = 16384;
+
+        /// <summary>Most joints a skeleton can have and still be animated: the animator asserts
+        /// FwAlign(16 * 3 * joints, 128) / 16 + user channels &lt; kMaxChannels.</summary>
+        public const int MaxAnimatedSkeletonJoints = 168;
+
+        public enum AniEncoding
+        {
+            /// <summary>Type 2: float value + tangent, 32 bytes per key.</summary>
+            Full,
+            /// <summary>Type 3: half-float value + tangent, 16 bytes per key; channels that half precision would change
+            /// by more than the tolerance stay Full.</summary>
+            Half,
+            /// <summary>Type 4 with exact 32-bit components (256 bits per key): no smaller than Full.</summary>
+            PackedExact,
+        }
+
         /// <summary>
         /// Write a clip: constant channels first (type 0), animated channels as full Hermite keys (type 2) with float times,
         /// items sorted by hash - the layout of the kit's in-game-verified writer. Long clips are split into several timeblocks.
         /// </summary>
-        public static byte[] Write(HmAnimClip clip) => WriteInternal(clip, packedHermite: false);
+        public static byte[] Write(HmAnimClip clip) => WriteInternal(clip, AniEncoding.Full);
+
+        /// <summary>Write with the chosen key encoding.</summary>
+        public static byte[] Write(HmAnimClip clip, AniEncoding encoding) => WriteInternal(clip, encoding);
 
         /// <summary>
         /// Write AC11 with type-4 packed-Hermite channels. The first implementation uses exact IEEE-754
@@ -287,10 +314,29 @@ namespace Nautilus2027.Formats.Home
         /// This emits the packed runtime representation without introducing additional loss; it is not yet
         /// a size-optimised compressor.
         /// </summary>
-        public static byte[] WritePacked(HmAnimClip clip) => WriteInternal(clip, packedHermite: true);
+        public static byte[] WritePacked(HmAnimClip clip) => WriteInternal(clip, AniEncoding.PackedExact);
 
-        private static byte[] WriteInternal(HmAnimClip clip, bool packedHermite)
+        /// <summary>Largest change half precision may make to a channel's values before it is kept as full Hermite.</summary>
+        public static double HalfTolerance(uint channelName) => 0.0005;   // quaternion components (about 0.06 degrees), metres, scale
+
+        /// <summary>True when every key of the channel survives half precision within <see cref="HalfTolerance"/>.</summary>
+        public static bool FitsHalf(AniChannel ch)
         {
+            double tol = HalfTolerance(ch.Name);
+            foreach (var k in ch.Keys)
+                for (int q = 0; q < 4; q++)
+                {
+                    double v = (double)(float)(Half)(float)k.V[q], g = (double)(float)(Half)(float)k.G[q];
+                    if (!double.IsFinite(v) || !double.IsFinite(g) || Math.Abs(v - k.V[q]) > tol) return false;
+                    // tangents scale with the key spacing: judge their effect on the value over that spacing
+                    if (Math.Abs(g - k.G[q]) * 0.1 > tol) return false;
+                }
+            return true;
+        }
+
+        private static byte[] WriteInternal(HmAnimClip clip, AniEncoding encoding)
+        {
+            bool packedHermite = encoding == AniEncoding.PackedExact;
             foreach (var it in clip.Items) it.Channels.RemoveAll(c => !c.IsConstant && c.Keys.Count == 0);
             var items = clip.Items.Where(i => i.Channels.Count > 0).OrderBy(i => i.Hash).ToList();
             if (items.Select(i => i.Hash).Distinct().Count() != items.Count) throw new InvalidDataException("two items animate the same joint");
@@ -302,8 +348,17 @@ namespace Nautilus2027.Formats.Home
                     if (ch.IsConstant || ch.Keys.Count <= 1) consts.Add((i, ch));
                     else herms.Add((i, ch));
                 }
+            var halves = new List<(int Item, AniChannel Ch)>();
+            if (encoding == AniEncoding.Half)
+            {
+                halves = herms.Where(h => FitsHalf(h.Ch)).ToList();
+                herms = herms.Where(h => !halves.Contains(h)).ToList();
+            }
+            int nFull = herms.Count;
+            herms.AddRange(halves);   // animated channels in channel order: full (type 2 / 4) first, then half (type 3)
             int nC = consts.Count + herms.Count;
-            if (nC > 32767) throw new InvalidDataException("too many channels");
+            if (items.Count > MaxItems) throw new InvalidDataException($"the clip animates {items.Count} joints; Home allows at most {MaxItems} per clip (FpAnimClipDef::kMaxItems)");
+            if (nC > MaxChannels) throw new InvalidDataException($"the clip has {nC} channels; Home allows at most {MaxChannels} (FpAnimClipDef::kMaxChannels)");
             var chanOf = new Dictionary<AniChannel, int>();
             for (int k = 0; k < consts.Count; k++) chanOf[consts[k].Ch] = k;
             for (int k = 0; k < herms.Count; k++) chanOf[herms[k].Ch] = consts.Count + k;
@@ -318,6 +373,7 @@ namespace Nautilus2027.Formats.Home
             void Pad(int a) { while (buf.Count % a != 0) buf.Add(0); }
             void AddU32(uint v) { buf.Add((byte)(v >> 24)); buf.Add((byte)(v >> 16)); buf.Add((byte)(v >> 8)); buf.Add((byte)v); }
             void AddF32(double v) => AddU32((uint)BitConverter.SingleToInt32Bits((float)v));
+            void AddU16(ushort v) { buf.Add((byte)(v >> 8)); buf.Add((byte)v); }
             void SetU32(int o, uint v) { buf[o] = (byte)(v >> 24); buf[o + 1] = (byte)(v >> 16); buf[o + 2] = (byte)(v >> 8); buf[o + 3] = (byte)v; }
             void SetU16(int o, int v) { buf[o] = (byte)(v >> 8); buf[o + 1] = (byte)v; }
             void SetRel(int o, int target) => SetU32(o, target != 0 ? (uint)(target - o) : 0);
@@ -331,12 +387,19 @@ namespace Nautilus2027.Formats.Home
             SetU16(16, nC);
             int[] tcount = packedHermite
                 ? new[] { consts.Count, 0, 0, 0, herms.Count }
-                : new[] { consts.Count, 0, herms.Count, 0, 0 };
-            int[] tstart = { 0, consts.Count, consts.Count, consts.Count, consts.Count };
+                : new[] { consts.Count, 0, nFull, halves.Count, 0 };
+            int[] tstart = { 0, consts.Count, consts.Count, consts.Count + (packedHermite ? 0 : nFull), consts.Count };
             for (int i = 0; i < 5; i++) { SetU16(0x50 + 2 * i, tcount[i]); SetU16(0x5A + 2 * i, tstart[i]); }
 
             int cnst = buf.Count;
             foreach (var (_, ch) in consts) { var v = ch.IsConstant ? ch.Constant : ch.Keys[0].V; for (int k = 0; k < 4; k++) AddF32(v[k]); }
+            int loco = 0;
+            if (clip.Locomotion != null && clip.Locomotion.Length == 16)
+            {
+                Pad(16);
+                loco = buf.Count;
+                foreach (var f in clip.Locomotion) AddF32(f);
+            }
             int tbi = buf.Count;
             buf.AddRange(new byte[12 * blocks.Count]);
             Pad(16);
@@ -359,18 +422,35 @@ namespace Nautilus2027.Formats.Home
                 }
             }
             Pad(16);
-            int herm = 0, bitsArr = 0, specs = 0, specIdx = 0, xf = 0, xfIdx = 0;
+            int herm = 0, halfArr = 0, bitsArr = 0, specs = 0, specIdx = 0, xf = 0, xfIdx = 0;
             var bitIdx = new int[blocks.Count, herms.Count];
             if (!packedHermite)
             {
-                herm = buf.Count;
+                herm = nFull > 0 ? buf.Count : 0;
+                int hermBase = buf.Count;
                 // Type-2 keys: block by block, channel by channel, each value/tangent as vec4 float.
                 for (int b = 0; b < blocks.Count; b++)
-                    for (int c = 0; c < herms.Count; c++)
+                    for (int c = 0; c < nFull; c++)
                     {
-                        bitIdx[b, c] = checked((buf.Count - herm) * 8);
+                        bitIdx[b, c] = checked((buf.Count - hermBase) * 8);
                         foreach (var k in blocks[b].Keys[c]) { for (int q = 0; q < 4; q++) AddF32(k.V[q]); for (int q = 0; q < 4; q++) AddF32(k.G[q]); }
                     }
+                if (halves.Count > 0)
+                {
+                    Pad(16);
+                    halfArr = buf.Count;
+                    // Type-3 keys: 4 half values then 4 half tangents (16 bytes, so every channel starts 128-bit aligned).
+                    for (int b = 0; b < blocks.Count; b++)
+                        for (int c = nFull; c < herms.Count; c++)
+                        {
+                            bitIdx[b, c] = checked((buf.Count - halfArr) * 8);
+                            foreach (var k in blocks[b].Keys[c])
+                            {
+                                for (int q = 0; q < 4; q++) AddU16(BitConverter.HalfToUInt16Bits((Half)(float)k.V[q]));
+                                for (int q = 0; q < 4; q++) AddU16(BitConverter.HalfToUInt16Bits((Half)(float)k.G[q]));
+                            }
+                        }
+                }
                 bitsArr = buf.Count;
             }
             else
@@ -440,9 +520,11 @@ namespace Nautilus2027.Formats.Home
                 SetRel(tbi + 12 * b + 8, end);
             }
             // header pointers: the same targets as the kit's writer (and the shipped clips it was matched to)
-            foreach (var (o, t) in new[] { (0x14, cnst), (0x18, tbi), (0x1C, tbi), (0x20, 0), (0x24, itab), (0x28, names), (0x2C, ci0), (0x30, itab), (0x34, herm),
-                                          (0x38, 0), (0x3C, packedHermite ? bitsArr : 0), (0x40, specs), (0x44, specIdx), (0x48, xf), (0x4C, xfIdx) })
+            foreach (var (o, t) in new[] { (0x14, cnst), (0x18, tbi), (0x1C, tbi), (0x20, loco), (0x24, itab), (0x28, names), (0x2C, ci0), (0x30, itab), (0x34, herm),
+                                          (0x38, halfArr), (0x3C, packedHermite ? bitsArr : 0), (0x40, specs), (0x44, specIdx), (0x48, xf), (0x4C, xfIdx) })
                 SetRel(o, t);
+            if (itab > MaxSpuDmaIn)
+                throw new InvalidDataException($"the clip's header block is {itab:N0} bytes; Home's animator copies at most {MaxSpuDmaIn:N0} (GpAnimatorUpdate::kAnimClipDefMaxSize)");
             return buf.ToArray();
         }
 
@@ -506,6 +588,99 @@ namespace Nautilus2027.Formats.Home
                 blocks.Add(blk);
             }
             return blocks;
+        }
+    }
+}
+
+namespace Nautilus2027.Formats.Home
+{
+    /// <summary>
+    /// Removes keys a Hermite curve through the remaining keys reproduces within a tolerance. The kept keys keep
+    /// their exact values and tangents; a removed key's span is checked at every original key time and midpoint.
+    /// Baked exports (a key every frame) typically shrink several-fold.
+    /// </summary>
+    public static class AniKeyReducer
+    {
+        /// <summary>0 = off, 1 = fine, 2 = normal, 3 = strong.</summary>
+        public static readonly string[] LevelNames = { "Off", "Fine", "Normal", "Strong" };
+        private static readonly double[] Scale = { 0, 0.25, 1, 4 };
+
+        /// <summary>Tolerance per channel at level "normal": quaternion components, metres, scale factor.</summary>
+        public static double Tolerance(uint channelName, int level)
+        {
+            double baseTol = channelName == HmAnimation.HTranslate ? 0.001 : 0.0005;
+            return baseTol * Scale[Math.Clamp(level, 0, 3)];
+        }
+
+        public static (int Before, int After) Reduce(HmAnimClip clip, int level)
+        {
+            int before = 0, after = 0;
+            if (level <= 0) return (0, 0);
+            foreach (var it in clip.Items)
+                foreach (var ch in it.Channels)
+                {
+                    if (ch.IsConstant || ch.Keys.Count <= 2) { before += ch.Keys.Count; after += ch.Keys.Count; continue; }
+                    before += ch.Keys.Count;
+                    ch.Keys = ReduceChannel(ch.Keys, Tolerance(ch.Name, level));
+                    after += ch.Keys.Count;
+                }
+            return (before, after);
+        }
+
+        public static List<AniKey> ReduceChannel(List<AniKey> keys, double tol)
+        {
+            int n = keys.Count;
+            var keep = new bool[n];
+            keep[0] = keep[n - 1] = true;
+            var stack = new Stack<(int A, int B)>();
+            stack.Push((0, n - 1));
+            while (stack.Count > 0)
+            {
+                var (a, b) = stack.Pop();
+                if (b - a < 2) continue;
+                int worst = -1; double worstErr = tol;
+                for (int k = a + 1; k < b; k++)
+                {
+                    // at the original key and halfway to the next one
+                    double e = Math.Max(Error(keys, a, b, keys[k].T, keys[k].V),
+                                        Error(keys, a, b, (keys[k].T + keys[k + 1].T) / 2, Original(keys, k, (keys[k].T + keys[k + 1].T) / 2)));
+                    if (e > worstErr) { worstErr = e; worst = k; }
+                }
+                if (worst < 0)
+                {
+                    // also the midpoint of the first original span
+                    double tm = (keys[a].T + keys[a + 1].T) / 2;
+                    if (Error(keys, a, b, tm, Original(keys, a, tm)) <= tol) continue;
+                    worst = a + 1;
+                }
+                keep[worst] = true;
+                stack.Push((a, worst));
+                stack.Push((worst, b));
+            }
+            var outL = new List<AniKey>();
+            for (int k = 0; k < n; k++) if (keep[k]) outL.Add(keys[k]);
+            return outL;
+        }
+
+        private static double[] Original(List<AniKey> keys, int k, double t) => Hermite(keys[k], keys[k + 1], t);
+
+        private static double Error(List<AniKey> keys, int a, int b, double t, double[] target)
+        {
+            var v = Hermite(keys[a], keys[b], t);
+            double e = 0;
+            for (int q = 0; q < 4; q++) e = Math.Max(e, Math.Abs(v[q] - target[q]));
+            return e;
+        }
+
+        private static double[] Hermite(AniKey a, AniKey b, double t)
+        {
+            double dt = b.T - a.T;
+            var r = new double[4];
+            if (!(dt > 0)) { Array.Copy(a.V, r, 4); return r; }
+            double u = (t - a.T) / dt, u2 = u * u, u3 = u2 * u;
+            double h00 = 2 * u3 - 3 * u2 + 1, h10 = (u3 - 2 * u2 + u) * dt, h01 = -2 * u3 + 3 * u2, h11 = (u3 - u2) * dt;
+            for (int q = 0; q < 4; q++) r[q] = h00 * a.V[q] + h10 * a.G[q] + h01 * b.V[q] + h11 * b.G[q];
+            return r;
         }
     }
 }

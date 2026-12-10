@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 
 using Nautilus2027.Formats;
+using Nautilus2027.Formats.Home;
 
 namespace Nautilus2027
 {
@@ -25,13 +26,14 @@ namespace Nautilus2027
 
         private string _animationTarget = "ANI";
         private string _skeletonTarget = "SKN";
-        private bool _animationPackedEncoding;
+        private HmAnimation.AniEncoding _animationEncoding = HmAnimation.AniEncoding.Full;
 
         public AnimationToolTab()
         {
             InitializeComponent();
             AnimationEncodingComboBox.IsEnabled = _animationTarget == "ANI";
-            _animationPackedEncoding = (AnimationEncodingComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() == "PACKED";
+            AnimationKeyReductionComboBox.IsEnabled = _animationTarget == "ANI";
+            _animationEncoding = EncodingFromTag((AnimationEncodingComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString());
             SkeletonFaceRigComboBox.IsEnabled = _skeletonTarget == "SKN";
         }
 
@@ -52,21 +54,30 @@ namespace Nautilus2027
             {
                 _animationTarget = format;
                 if (AnimationEncodingComboBox != null) AnimationEncodingComboBox.IsEnabled = format == "ANI";
+                if (AnimationKeyReductionComboBox != null) AnimationKeyReductionComboBox.IsEnabled = format == "ANI";
             }
         }
 
         private void AnimationEncoding_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (sender is ComboBox combo && combo.SelectedItem is ComboBoxItem item)
-                _animationPackedEncoding = item.Tag?.ToString() == "PACKED";
+                _animationEncoding = EncodingFromTag(item.Tag?.ToString());
         }
+
+        private static HmAnimation.AniEncoding EncodingFromTag(string tag) =>
+            tag == "PACKED" ? HmAnimation.AniEncoding.PackedExact : tag == "HALF" ? HmAnimation.AniEncoding.Half : HmAnimation.AniEncoding.Full;
+
+        private int SelectedKeyReduction =>
+            int.TryParse((AnimationKeyReductionComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int level) ? level : 0;
 
         private async void AnimationConvertButton_Click(object sender, RoutedEventArgs e)
         {
             string target = _animationTarget;
             var overwrite = Main._settings.FileOverwriteBehavior;
+            var encoding = _animationEncoding;
+            int keyReduction = SelectedKeyReduction;
             await ModelToolTab.RunConversion(ANIToolTextBox, ANIToolDragAreaText, AnimationExtensions, "Animation Converter", target,
-                file => AnimationConverter.ConvertAnimation(file, target, AnimationOutputDirectory(target), overwrite, packedAniOutput: _animationPackedEncoding));
+                file => AnimationConverter.ConvertAnimation(file, target, AnimationOutputDirectory(target), overwrite, encodingChoice: encoding, keyReduction: keyReduction));
         }
 
         private async void AnimationInspectButton_Click(object sender, RoutedEventArgs e) =>

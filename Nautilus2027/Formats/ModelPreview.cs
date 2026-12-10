@@ -92,7 +92,7 @@ namespace Nautilus2027.Formats
         /// A collision HKX as shapes; or, for a model, the model plus the collision the Collision converter would make from
         /// it at this complexity (and the scene's original collision, hidden, when one is found).
         /// </summary>
-        public static PreviewData ForCollision(string path, int complexity)
+        public static PreviewData ForCollision(string path, int complexity, int maxTriangles = 0)
         {
             var data = new PreviewData { Title = Path.GetFileName(path) };
             string ext = Path.GetExtension(path).ToLowerInvariant();
@@ -128,25 +128,41 @@ namespace Nautilus2027.Formats
                 var sp = scene.Spawn.Value;
                 data.Spawn = new[] { sp.X, sp.Y, sp.Z };
             }
-            var pts = meshes.SelectMany(m => m.Positions).ToList();
-            if (pts.Count > 0)
+            if (meshes.Any(m => m.Positions.Length > 0))
             {
-                double voxels = 1;
-                for (int a = 0; a < 3; a++) voxels *= Math.Ceiling((pts.Max(p => p[a]) - pts.Min(p => p[a])) / s.Voxel + 6);
-                if (voxels > 450e6)
-                    data.Info.Add($"collision not previewed: complexity {complexity} needs about {voxels / 1e6:N0} M voxels - choose a lower complexity");
-                else
+                LargeScene.Plan plan = null;
+                try { plan = LargeScene.Prepare(meshes, s, CollisionTools.VoxelBudget); }
+                catch (Exception ex) { data.Info.Add("collision not previewed: " + ex.Message); }
+                if (plan != null)
                 {
+                    meshes = plan.Meshes;
+                    s.Voxel = plan.Voxel;
+                    notes.InsertRange(0, plan.Notes);
                     try
                     {
+                        if (plan.UseMeshCollision)
+                        {
+                            var meshBytes = CollisionTools.BuildMeshCollision(meshes, s, out var meshDetails, plan.Crop, complexity, maxTriangles);
+                            data.Layers.Add(HkxLayer("Collision (triangle mesh)", meshBytes, 0x99E08A3C, null));
+                            data.Info.Add("collision preview: triangle-mesh collision, " + meshDetails[0]);
+                        }
+                        else
+                        {
                         var R = Converter.Run(meshes, s);
-                        if (R.Boxes.Count + R.EdgeWalls.Count == 0) data.Info.Add("the collision converter made no boxes (nothing reachable from the spawn?)");
+                        if (R.Boxes.Count + R.EdgeWalls.Count > CollisionTools.MaxBoxBodies)
+                        {
+                            var meshBytes = CollisionTools.BuildMeshCollision(meshes, s, out var meshDetails, plan.Crop, complexity, maxTriangles);
+                            data.Layers.Add(HkxLayer("Collision (triangle mesh)", meshBytes, 0x99E08A3C, null));
+                            data.Info.Add($"collision preview: box collision needed {R.Boxes.Count + R.EdgeWalls.Count:N0} bodies, so triangle-mesh collision is shown instead: " + meshDetails[0]);
+                        }
+                        else if (R.Boxes.Count + R.EdgeWalls.Count == 0) data.Info.Add("the collision converter made no boxes (nothing reachable from the spawn?)");
                         else
                         {
                             var bytes = Converter.BuildChecked(R);
                             var layer = HkxLayer($"Collision ({CollisionTools.ComplexityNames[complexity - 1]})", bytes, 0x99E08A3C, null);
                             data.Layers.Add(layer);
                             data.Info.Add($"collision preview: {R.Boxes.Count} boxes + {R.EdgeWalls.Count} edge walls at {CollisionTools.ComplexityNames[complexity - 1]}");
+                        }
                         }
                     }
                     catch (OutOfMemoryException) { data.Info.Add("collision not previewed: out of memory at this complexity"); }

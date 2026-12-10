@@ -1375,7 +1375,7 @@ namespace Nautilus2027.Formats
         /// with no materials or UVs.
         /// </summary>
         public static Result ConvertToCollision(string input, string target, string outputDir, OverwriteBehavior overwrite,
-            int complexity = 5, HkxExportTargetVersion hkxTargetVersion = HkxExportTargetVersion.HomeHavok500R1)
+            int complexity = 5, HkxExportTargetVersion hkxTargetVersion = HkxExportTargetVersion.HomeHavok500R1, int maxTriangles = 0)
         {
             string ext = Ext(input);
             target = target.ToUpperInvariant();
@@ -1475,7 +1475,7 @@ namespace Nautilus2027.Formats
 
             // JSON is a first-class output format in the same Convert workflow as HKX / OBJ / GLB.
             if (target == "JSON")
-                return ConvertCollisionToJson(input, ext, outputDir, overwrite, complexity);
+                return ConvertCollisionToJson(input, ext, outputDir, overwrite, complexity, maxTriangles);
 
             if (ext == ".hkx")
             {
@@ -1567,9 +1567,10 @@ namespace Nautilus2027.Formats
             }
             if (target == "HKX")
             {
-                if (hkxTargetVersion != HkxExportTargetVersion.HomeHavok500R1)
-                    throw new NotSupportedException("A model has no imported HKX version to preserve. Choose the supported Home Havok 5.0.0-r1 export profile.");
-                var generated = CollisionTools.ToHkx(input, outputDir, overwrite, complexity);
+                // A model has no imported Havok profile; "same as source" therefore means the Home 5.0 profile.
+                if (hkxTargetVersion == HkxExportTargetVersion.LegacyHavok330B2)
+                    throw new NotSupportedException("Generating new collision from a model is only supported for Home Havok 5.0.0-r1. Choose 5.0 or Source.");
+                var generated = CollisionTools.ToHkx(input, outputDir, overwrite, complexity, maxTriangles);
                 if (generated != null && File.Exists(generated.OutputPath))
                     ValidateWrittenHkxVersion(File.ReadAllBytes(generated.OutputPath), HomeHkxContentsVersion);
                 return generated;
@@ -1582,7 +1583,15 @@ namespace Nautilus2027.Formats
             var notes = new List<string>();
             if (ext == ".mdl")
             {
-                var model = HmCore.ReadMdl(File.ReadAllBytes(input), false);
+                var mdlBytes = File.ReadAllBytes(input);
+                HmModel model;
+                if (LegacyMdl04Reader.LooksLike(mdlBytes))
+                {
+                    model = LegacyMdl04Reader.Read(mdlBytes, out var legacyNotes);
+                    notes.Add("older MR04 model read with the legacy model reader");
+                    notes.AddRange(legacyNotes);
+                }
+                else model = HmCore.ReadMdl(mdlBytes, false);
                 foreach (var me in model.Meshes)
                 {
                     var P = HmCore.MeshAttribute(me, HmCore.HPosition);
@@ -1678,7 +1687,7 @@ namespace Nautilus2027.Formats
         /// Build a collision HKX from a model when needed, then write a readable JSON description
         /// alongside an exact source-byte payload for lossless restoration.
         /// </summary>
-        private static Result ConvertCollisionToJson(string input, string ext, string outputDir, OverwriteBehavior overwrite, int complexity)
+        private static Result ConvertCollisionToJson(string input, string ext, string outputDir, OverwriteBehavior overwrite, int complexity, int maxTriangles = 0)
         {
             byte[] hkxBytes;
             string hkxFileName;
@@ -1695,7 +1704,7 @@ namespace Nautilus2027.Formats
                 try
                 {
                     Directory.CreateDirectory(tempDirectory);
-                    var generated = CollisionTools.ToHkx(input, tempDirectory, OverwriteBehavior.Overwrite, complexity);
+                    var generated = CollisionTools.ToHkx(input, tempDirectory, OverwriteBehavior.Overwrite, complexity, maxTriangles);
                     if (generated == null || !File.Exists(generated.OutputPath))
                         throw new InvalidDataException("The collision converter did not produce an HKX for JSON export.");
                     hkxBytes = File.ReadAllBytes(generated.OutputPath);

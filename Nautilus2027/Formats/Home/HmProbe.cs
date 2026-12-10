@@ -1043,7 +1043,9 @@ namespace Nautilus2027.Formats.Home
 
         private static int JsonLightIndex(JsonNode node, int fallback, int originalCount)
         {
-            if (!(node is JsonObject obj) || !(obj["index"] is JsonValue value)) return fallback < originalCount ? fallback : -1;
+            // A missing index always means a new light, wherever it sits in the array (exported
+            // JSON writes an index for every original light, and the JSON note documents this).
+            if (!(node is JsonObject obj) || !(obj["index"] is JsonValue value)) return -1;
             if (value.TryGetValue(out int index)) return index;
             if (value.TryGetValue(out long longIndex) && longIndex >= int.MinValue && longIndex <= int.MaxValue) return (int)longIndex;
             if (value.TryGetValue(out double number) && double.IsFinite(number) && number >= int.MinValue && number <= int.MaxValue && number == Math.Truncate(number)) return (int)number;

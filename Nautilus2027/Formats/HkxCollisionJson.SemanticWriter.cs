@@ -2253,7 +2253,7 @@ namespace Nautilus2027.Formats
                 throw new InvalidDataException($"Convex body '{body.Name}' must contain face triangles for plane generation.");
 
             if (regeneratePlanes)
-                body.LocalPlanes = BuildConvexPlanes(body.LocalVertices, body.Triangles);
+                body.LocalPlanes = BuildConvexPlanesForEdit(body);
             else
                 ValidateConvexPlanes(body.LocalVertices, body.LocalPlanes, body.Name);
 
@@ -2401,7 +2401,125 @@ namespace Nautilus2027.Formats
             }
         }
 
-        private static List<HkxJsonPlane> BuildConvexPlanes(List<HkxJsonVector3> vertices, List<int[]> triangles)
+        /// <summary>
+        /// Planes for edited convex vertices. The stored face triangulation is tried first, so an edit
+        /// that keeps the original topology writes the same planes as before. When it no longer fits
+        /// (a vertex was added, removed or moved past a neighbouring face), the convex hull of the
+        /// edited vertices is recomputed and its faces replace body.Triangles.
+        /// </summary>
+        private static List<HkxJsonPlane> BuildConvexPlanesForEdit(HkxJsonBody body)
+        {
+            var vertices = body.LocalVertices;
+            if (vertices == null || vertices.Count < 4)
+                throw new InvalidDataException($"Convex body '{body.Name}' must contain at least four local vertices.");
+            bool trianglesUsable = body.Triangles != null && body.Triangles.Count >= 4 &&
+                body.Triangles.All(t => t != null && t.Length >= 3 && t.Take(3).All(i => i >= 0 && i < vertices.Count));
+            if (trianglesUsable)
+            {
+                try { return BuildConvexPlanes(vertices, body.Triangles, body.Name); }
+                catch (InvalidDataException) { /* stale topology: rebuild the hull below */ }
+            }
+            var hull = ConvexHullTriangles(vertices, body.Name);
+            var planes = BuildConvexPlanes(vertices, hull, body.Name);
+            body.Triangles = hull;
+            return planes;
+        }
+
+        /// <summary>Incremental 3D convex hull. Returns outward-facing triangles indexing the input vertices;
+        /// interior points are left unreferenced (they remain harmless vertex records).</summary>
+        private static List<int[]> ConvexHullTriangles(IList<HkxJsonVector3> v, string bodyName)
+        {
+            int n = v.Count;
+            double X(int i) => v[i].X; double Y(int i) => v[i].Y; double Z(int i) => v[i].Z;
+            double minX = v.Min(p => p.X), maxX = v.Max(p => p.X), minY = v.Min(p => p.Y), maxY = v.Max(p => p.Y), minZ = v.Min(p => p.Z), maxZ = v.Max(p => p.Z);
+            double diag = Math.Sqrt((maxX - minX) * (maxX - minX) + (maxY - minY) * (maxY - minY) + (maxZ - minZ) * (maxZ - minZ));
+            if (!(diag > 1e-9) || double.IsInfinity(diag))
+                throw new InvalidDataException($"Convex body '{bodyName}' has no usable spatial extent.");
+            double eps = diag * 1e-7;
+
+            double Orient(int a, int b, int c, int d)
+            {
+                double ux = X(b) - X(a), uy = Y(b) - Y(a), uz = Z(b) - Z(a);
+                double wx = X(c) - X(a), wy = Y(c) - Y(a), wz = Z(c) - Z(a);
+                double nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+                double len = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+                if (len < 1e-30) return 0;
+                return (nx * (X(d) - X(a)) + ny * (Y(d) - Y(a)) + nz * (Z(d) - Z(a))) / len; // signed distance of d
+            }
+
+            // Initial tetrahedron from extreme, non-degenerate points.
+            int i0 = 0, i1 = -1, i2 = -1, i3 = -1;
+            for (int i = 1; i < n; i++) if (X(i) < X(i0)) i0 = i;
+            double best = -1;
+            for (int i = 0; i < n; i++)
+            {
+                double dx = X(i) - X(i0), dy = Y(i) - Y(i0), dz = Z(i) - Z(i0), d = dx * dx + dy * dy + dz * dz;
+                if (d > best) { best = d; i1 = i; }
+            }
+            best = -1;
+            for (int i = 0; i < n; i++)
+            {
+                double ux = X(i1) - X(i0), uy = Y(i1) - Y(i0), uz = Z(i1) - Z(i0);
+                double wx = X(i) - X(i0), wy = Y(i) - Y(i0), wz = Z(i) - Z(i0);
+                double cx = uy * wz - uz * wy, cy = uz * wx - ux * wz, cz = ux * wy - uy * wx, d = cx * cx + cy * cy + cz * cz;
+                if (d > best) { best = d; i2 = i; }
+            }
+            best = -1;
+            for (int i = 0; i < n; i++)
+            {
+                double d = Math.Abs(Orient(i0, i1, i2, i));
+                if (d > best) { best = d; i3 = i; }
+            }
+            if (i1 < 0 || i2 < 0 || i3 < 0 || best <= eps)
+                throw new InvalidDataException($"Convex body '{bodyName}' is flat or degenerate; a convex hull needs volume.");
+
+            var faces = new List<int[]>();
+            void AddFace(int a, int b, int c, int inside)
+            {
+                if (Orient(a, b, c, inside) > 0) faces.Add(new[] { a, c, b });
+                else faces.Add(new[] { a, b, c });
+            }
+            AddFace(i0, i1, i2, i3); AddFace(i0, i1, i3, i2); AddFace(i0, i2, i3, i1); AddFace(i1, i2, i3, i0);
+            var interior = new[] { (X(i0) + X(i1) + X(i2) + X(i3)) / 4, (Y(i0) + Y(i1) + Y(i2) + Y(i3)) / 4, (Z(i0) + Z(i1) + Z(i2) + Z(i3)) / 4 };
+
+            for (int p = 0; p < n; p++)
+            {
+                if (p == i0 || p == i1 || p == i2 || p == i3) continue;
+                var visible = new List<int>();
+                for (int f = 0; f < faces.Count; f++)
+                    if (Orient(faces[f][0], faces[f][1], faces[f][2], p) > eps) visible.Add(f);
+                if (visible.Count == 0) continue; // inside or on the hull
+                var edges = new Dictionary<(int, int), int>();
+                foreach (int f in visible)
+                    for (int k = 0; k < 3; k++)
+                    {
+                        var e = (faces[f][k], faces[f][(k + 1) % 3]);
+                        edges[e] = edges.TryGetValue(e, out int c) ? c + 1 : 1;
+                    }
+                var visibleSet = new HashSet<int>(visible);
+                var kept = new List<int[]>();
+                for (int f = 0; f < faces.Count; f++) if (!visibleSet.Contains(f)) kept.Add(faces[f]);
+                foreach (var e in edges.Keys)
+                    if (!edges.ContainsKey((e.Item2, e.Item1))) // horizon edge: keeps its winding
+                        kept.Add(new[] { e.Item1, e.Item2, p });
+                faces = kept;
+            }
+
+            // Final orientation check against the interior point (new faces inherit outward winding).
+            foreach (var f in faces)
+            {
+                double ux = X(f[1]) - X(f[0]), uy = Y(f[1]) - Y(f[0]), uz = Z(f[1]) - Z(f[0]);
+                double wx = X(f[2]) - X(f[0]), wy = Y(f[2]) - Y(f[0]), wz = Z(f[2]) - Z(f[0]);
+                double nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+                if (nx * (interior[0] - X(f[0])) + ny * (interior[1] - Y(f[0])) + nz * (interior[2] - Z(f[0])) > 0)
+                    (f[1], f[2]) = (f[2], f[1]);
+            }
+            if (faces.Count < 4)
+                throw new InvalidDataException($"Convex body '{bodyName}' did not produce a closed convex hull.");
+            return faces;
+        }
+
+        private static List<HkxJsonPlane> BuildConvexPlanes(List<HkxJsonVector3> vertices, List<int[]> triangles, string bodyName)
         {
             if (vertices == null || vertices.Count < 4 || triangles == null || triangles.Count == 0)
                 throw new InvalidDataException("A convex hull requires at least four vertices and a face triangulation.");
@@ -2435,7 +2553,7 @@ namespace Nautilus2027.Formats
                 if (!duplicate)
                     result.Add(new HkxJsonPlane { Normal = new HkxJsonVector3(nx, ny, nz), Distance = distance });
             }
-            ValidateConvexPlanes(vertices, result, "edited convex");
+            ValidateConvexPlanes(vertices, result, bodyName);
             return result;
         }
 

@@ -10,7 +10,15 @@ namespace Mdl2Hkx
         public bool SkipEmissive = true;
         public bool SkipGlass = false;
         public bool UseFoliageFilter = true;
-        public string FoliageRegex = "leaf|frond|palmleaf|bush|grass|tuft|vine|ivy|fern|flower|petal|moss|weed|hedge|cable|wire|rope|netting|litter";
+        // Matched against the material name and colour texture only (not normal maps or baked lightmaps, whose names
+        // repeat the Maya object name, e.g. "Grass_Path_A1Shape-HL2-0.dds" on a stone path). Hedges are not listed:
+        // Home's own scenes (THE_HUB) give them solid collision.
+        public string FoliageRegex = "leaf|frond|palmleaf|bush|grass|tuft|vine|ivy|fern|flower|petal|moss|weed|cable|wire|rope|netting|litter";
+        /// <summary>A foliage match is ignored when the same name also says it is a walkable surface (grass_tile, gravel path ...).</summary>
+        public string FoliageGroundRegex = "tile|floor|ground|lawn|turf|path|base|edge|overlay|terrain|gravel|paving";
+        /// <summary>Lighting-effect surfaces (light projections, beams) that are never solid.</summary>
+        public bool SkipLightEffects = true;
+        public string LightEffectRegex = "gobo|godray|god_ray|lightshaft|light_shaft|lightbeam|light_beam";
         public string SkipRegex = "";
         public int[] SkipMeshes = Array.Empty<int>();
         public double? MinY = null;

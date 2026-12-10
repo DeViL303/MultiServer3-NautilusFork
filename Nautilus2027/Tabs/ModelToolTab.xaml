@@ -83,15 +83,19 @@
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,3">
                     <TextBlock Text="Version:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="4,4" VerticalAlignment="Center"/>
-                    <ComboBox x:Name="HkxVersionComboBox" Width="66" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center"
+                    <ComboBox x:Name="HkxVersionComboBox" Width="80" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center"
                               SelectedIndex="0"
-                              ToolTip="Output Havok profile. 3.3 to Home 5.0 writes native MOPP/simple-mesh shapes and preserves vertex/triangle topology; current rigid-body poses are baked into static geometry and MOPP bytecode is regenerated. Some welding/material/filter metadata and dynamic motion are not preserved yet. Home 5.0 to 3.3 currently supports direct convex bodies only; mesh bodies are refused rather than approximated until a native 3.3 mesh writer is available. Unsupported or incomplete geometry aborts rather than being silently dropped.">
+                              ToolTip="Output Havok profile. Source keeps the version of the HKX the JSON came from (Home 5.0 for new collision generated from a model). 3.3 to Home 5.0 writes native MOPP/simple-mesh shapes and preserves vertex/triangle topology; current rigid-body poses are baked into static geometry and MOPP bytecode is regenerated. Some welding/material/filter metadata and dynamic motion are not preserved yet. Home 5.0 to 3.3 currently supports direct convex bodies only; mesh bodies are refused rather than approximated until a native 3.3 mesh writer is available. Unsupported or incomplete geometry aborts rather than being silently dropped.">
+                        <ComboBoxItem Content="Source" Tag="PRESERVE_SOURCE"/>
                         <ComboBoxItem Content="5.0" Tag="HOME_5_0_0_R1"/>
                         <ComboBoxItem Content="3.3" Tag="LEGACY_3_3_0_B2"/>
                     </ComboBox>
                     <TextBlock Text="Complexity:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="8,4,3,4" VerticalAlignment="Center"/>
                     <ComboBox x:Name="CollisionComplexityComboBox" Width="62" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center"
                               ToolTip="5 / As is is the default: highest-detail generated collision (slow and potentially large). It still generates collision geometry and is not a byte-for-byte copy of the source mesh. Values 1-4 reduce detail. This setting affects model-to-collision generation; exporting an existing HKX uses its stored geometry."/>
+                    <TextBlock Text="Max tris:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="8,4,3,4" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="CollisionMaxTrianglesComboBox" Width="62" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center"
+                              ToolTip="Triangle limit for triangle-mesh collision, which is used for large levels (bigger than about 50 x 50 m) and when box collision would need more than 4,096 boxes. Auto simplifies by the complexity setting; a limit keeps coarsening the mesh until it fits. Lower limits keep floors and large walls in place but small objects (railings, posts, benches) lose collision or become rough. Small rooms still get box collision, which this setting does not change."/>
                     <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="CollisionConvertButton_Click" Margin="3,0"
                             ToolTip="Convert collision files and models to HKX / OBJ / GLB / FBX / JSON. JSON retains readable Havok structure and the exact original bytes; converting a Nautilus JSON back to HKX restores it byte-for-byte."/>
                     <Button Content="Inspect" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="CollisionInspectButton_Click" Margin="3,0"

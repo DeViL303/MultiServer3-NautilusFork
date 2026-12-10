@@ -66,6 +66,40 @@ namespace Mdl2Hkx
         }
     }
 
+    /// <summary>The material filter of step 1-2: why a mesh is left out of the collision, or null when it is kept.</summary>
+    public sealed class MeshFilter
+    {
+        private readonly ConversionSettings s;
+        private readonly Regex? fol, skip, light, ground;
+        private static readonly uint hEmissive = HomeHash.Name("emissive");
+        public MeshFilter(ConversionSettings settings)
+        {
+            s = settings;
+            fol = s.UseFoliageFilter && s.FoliageRegex.Length > 0 ? new Regex(s.FoliageRegex, RegexOptions.IgnoreCase) : null;
+            skip = s.SkipRegex.Length > 0 ? new Regex(s.SkipRegex, RegexOptions.IgnoreCase) : null;
+            ground = s.FoliageGroundRegex.Length > 0 ? new Regex(s.FoliageGroundRegex, RegexOptions.IgnoreCase) : null;
+            light = s.SkipLightEffects && s.LightEffectRegex.Length > 0 ? new Regex(s.LightEffectRegex, RegexOptions.IgnoreCase) : null;
+        }
+        public string? SkipReason(CollisionMesh me)
+        {
+            var names = me.Names.Where(n => !string.IsNullOrEmpty(n)).ToList();
+            if (me.Problem != null) return "unreadable: " + me.Problem;
+            if (s.SkipEmissive && me.MaterialType == hEmissive) return "emissive";
+            if (s.SkipGlass && me.MaterialType == MdlMaterial.GlassType) return "glass";
+            if (s.SkipMeshes.Contains(me.Index)) return "skip-mesh";
+            // Name-based rules look at the material name and colour texture only (all names when the colour texture
+            // is unknown): other texture slots include baked lightmaps named after the Maya object.
+            var own = new List<string>();
+            if (me.Names.Count > 0 && !string.IsNullOrEmpty(me.Names[0])) own.Add(me.Names[0]);
+            if (!string.IsNullOrEmpty(me.ColourTexture) && me.ColourTexture != "-") own.Add(me.ColourTexture);
+            else own.AddRange(names);
+            if (light != null && own.Any(n => light.IsMatch(n))) return "light effect";
+            if (fol != null && own.Any(n => fol.IsMatch(n) && (ground == null || !ground.IsMatch(n)))) return "foliage";
+            if (skip != null && names.Any(n => skip.IsMatch(n))) return "skip pattern";
+            return null;
+        }
+    }
+
     public static class Converter
     {
         /// <param name="progress">optional callback (step name) for a UI</param>
@@ -79,20 +113,11 @@ namespace Mdl2Hkx
             double V = s.Voxel;
 
             // ---- 1-2 triangles + material filter
-            var fol = s.UseFoliageFilter && s.FoliageRegex.Length > 0 ? new Regex(s.FoliageRegex, RegexOptions.IgnoreCase) : null;
-            var skip = s.SkipRegex.Length > 0 ? new Regex(s.SkipRegex, RegexOptions.IgnoreCase) : null;
-            uint hEmissive = HomeHash.Name("emissive");
+            var filter = new MeshFilter(s);
             var tris = new List<Tri>();
             foreach (var me in meshes)
             {
-                var names = me.Names.Where(n => !string.IsNullOrEmpty(n)).ToList();
-                string? why = null;
-                if (me.Problem != null) why = "unreadable: " + me.Problem;
-                else if (s.SkipEmissive && me.MaterialType == hEmissive) why = "emissive";
-                else if (s.SkipGlass && me.MaterialType == MdlMaterial.GlassType) why = "glass";
-                else if (s.SkipMeshes.Contains(me.Index)) why = "skip-mesh";
-                else if (fol != null && names.Any(n => fol.IsMatch(n))) why = "foliage";
-                else if (skip != null && names.Any(n => skip.IsMatch(n))) why = "skip pattern";
+                string? why = filter.SkipReason(me);
                 var P = me.Positions; var T = me.Triangles;
                 R.TrianglesTotal += T.Count;
                 R.Meshes.Add(new MeshReport { Index = me.Index, Triangles = T.Count, MaterialType = HomeHash.NameOf(me.MaterialType),

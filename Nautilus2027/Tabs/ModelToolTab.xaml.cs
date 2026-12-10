@@ -31,6 +31,8 @@ namespace Nautilus2027
             ModelVersionComboBox.IsEnabled = true;
             CollisionComplexityComboBox.ItemsSource = new[] { "1", "2", "3", "4", "As is" };
             CollisionComplexityComboBox.SelectedIndex = 4;   // 5 - As is: highest-detail generated collision
+            CollisionMaxTrianglesComboBox.ItemsSource = MaxTriangleChoices.Select(c => c.Label).ToArray();
+            CollisionMaxTrianglesComboBox.SelectedIndex = 0;  // Auto: simplify by complexity only
             HkxVersionComboBox.IsEnabled = true;
         }
 
@@ -62,9 +64,19 @@ namespace Nautilus2027
                 string tag = selected?.Tag as string;
                 if (string.Equals(tag, "LEGACY_3_3_0_B2", StringComparison.Ordinal))
                     return ModelConverter.HkxExportTargetVersion.LegacyHavok330B2;
-                return ModelConverter.HkxExportTargetVersion.HomeHavok500R1;
+                if (string.Equals(tag, "HOME_5_0_0_R1", StringComparison.Ordinal))
+                    return ModelConverter.HkxExportTargetVersion.HomeHavok500R1;
+                return ModelConverter.HkxExportTargetVersion.PreserveSource;
             }
         }
+
+        /// <summary>Triangle limits for triangle-mesh collision (large levels). 0 = by complexity.</summary>
+        private static readonly (string Label, int Triangles)[] MaxTriangleChoices =
+        {
+            ("Auto", 0), ("50k", 50000), ("30k", 30000), ("20k", 20000), ("10k", 10000), ("5k", 5000), ("2k", 2000),
+        };
+
+        private int SelectedMaxTriangles => MaxTriangleChoices[Math.Clamp(CollisionMaxTrianglesComboBox.SelectedIndex, 0, MaxTriangleChoices.Length - 1)].Triangles;
 
         /// <summary>Collision complexity preset 1 (fewest, biggest boxes) .. 5 (exact, largest files).</summary>
         private int SelectedComplexity => Math.Max(0, CollisionComplexityComboBox.SelectedIndex) + 1;
@@ -125,9 +137,10 @@ namespace Nautilus2027
             string target = _collisionTarget;
             var overwrite = Main._settings.FileOverwriteBehavior;
             int complexity = SelectedComplexity;
+            int maxTriangles = SelectedMaxTriangles;
             var hkxTargetVersion = SelectedHkxExportVersion;
             await RunConversion(HKXToolTextBox, HKXToolDragAreaText, ModelConverter.CollisionExtensions, "Collision Converter", target,
-                file => ModelConverter.ConvertToCollision(file, target, CollisionOutputDirectory(target), overwrite, complexity, hkxTargetVersion));
+                file => ModelConverter.ConvertToCollision(file, target, CollisionOutputDirectory(target), overwrite, complexity, hkxTargetVersion, maxTriangles));
         }
 
         private async void CollisionInspectButton_Click(object sender, RoutedEventArgs e) =>
@@ -262,7 +275,8 @@ namespace Nautilus2027
         private void CollisionPreviewButton_Click(object sender, RoutedEventArgs e)
         {
             int complexity = SelectedComplexity;
-            OpenPreview(HKXToolTextBox, HKXToolDragAreaText, ModelConverter.CollisionExtensions, "Collision Preview", f => ModelPreview.ForCollision(f, complexity));
+            int maxTriangles = SelectedMaxTriangles;
+            OpenPreview(HKXToolTextBox, HKXToolDragAreaText, ModelConverter.CollisionExtensions, "Collision Preview", f => ModelPreview.ForCollision(f, complexity, maxTriangles));
         }
 
         /// <summary>

@@ -886,6 +886,9 @@ namespace Nautilus2027.Formats.Home
                 };
                 props.AddRange(HomeUserProps(jt.Extras, ("hash", true, false), ("index", false, true), ("flags", false, true), ("tw", false, false), ("sw", false, false)));
                 if (jt.Parent < 0) props.AddRange(HomeUserProps(scene.SkeletonExtras, ("key", true, false), ("ownsMemory", false, true)));
+                // clips' Home data also on the root joint: Blender keeps bone custom properties but not the take's
+                if (jt.Parent < 0 && jt.Extras != null && jt.Extras.TryGetValue("clips", out var clipsObj) && clipsObj != null)
+                    props.Add(Prop("home_clips", "KString", "", "U", S(JsonSerializer.Serialize(clipsObj, HmRoundTrip.Json))));
                 objects.Add(N("Model", Ps(L_(mid), S(Cls(jt.Name, "Model")), S("LimbNode")), Ns(
                     N("Version", Ps(I(232))),
                     N("Properties70", null, props),
@@ -908,6 +911,8 @@ namespace Nautilus2027.Formats.Home
                 long stack = Id(), layer = Id();
                 var sprops = Ns(Prop("LocalStop", "KTime", "Time", "", L_(ktimes[ktimes.Length - 1])), Prop("ReferenceStop", "KTime", "Time", "", L_(ktimes[ktimes.Length - 1]))).ToList();
                 sprops.AddRange(HomeUserProps(an.Extras, ("duration", false, false), ("flags", false, true)));
+                if (an.Extras != null && an.Extras.TryGetValue("locomotion", out var lo) && lo is float[] lf && lf.Length == 16)
+                    sprops.Add(Prop("home_locomotion", "KString", "", "U", S(string.Join(",", lf.Select(f => f.ToString("R", CultureInfo.InvariantCulture))))));
                 objects.Add(N("AnimationStack", Ps(L_(stack), S(Cls(an.Name, "AnimStack")), S("")), Ns(N("Properties70", null, sprops))));
                 objects.Add(N("AnimationLayer", Ps(L_(layer), S(Cls("BaseLayer", "AnimLayer")), S(""))));
                 conns.Add(N("C", Ps(S("OO"), L_(layer), L_(stack))));

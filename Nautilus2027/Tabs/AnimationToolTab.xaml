@@ -35,14 +35,24 @@
                     <TextBlock Text="Encoding:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="10,5,4,5" Foreground="White" VerticalAlignment="Center"/>
                     <ComboBox x:Name="AnimationEncodingComboBox" Width="160" Height="22" Padding="2" FontSize="11" Margin="1,0" SelectedIndex="0"
                               Style="{StaticResource DarkModeComboBoxStyle}" SelectionChanged="AnimationEncoding_SelectionChanged"
-                              ToolTip="Full Hermite is the broad compatibility encoding. Packed Hermite writes AC11 type 4 with exact 32-bit float components (256 bits per key); this is not yet size-optimised and can be much larger than game-packed clips.">
+                              ToolTip="Full Hermite: float keys (32 bytes each), exact. Half Hermite: half-float keys (16 bytes each), about half the size; any channel that half precision would change (for example large root movements) is kept full automatically. Packed Hermite (exact): the packed key type with full float precision; no smaller than Full, kept for compatibility testing.">
                         <ComboBoxItem Content="Full Hermite" Tag="FULL"/>
+                        <ComboBoxItem Content="Half Hermite (smaller)" Tag="HALF"/>
                         <ComboBoxItem Content="Packed Hermite (exact)" Tag="PACKED"/>
+                    </ComboBox>
+                    <TextBlock Text="Keys:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="10,5,4,5" Foreground="White" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="AnimationKeyReductionComboBox" Width="80" Height="22" Padding="2" FontSize="11" Margin="1,0" SelectedIndex="0"
+                              Style="{StaticResource DarkModeComboBoxStyle}"
+                              ToolTip="Key reduction for ANI output. Exports from Blender and other tools usually have a key every frame; reduction removes the keys the curve through the others already reproduces. Fine keeps rotations within about 0.01 degrees and positions within 0.25 mm; Normal within about 0.06 degrees and 1 mm (recommended); Strong within about 0.2 degrees and 4 mm. Off keeps every key.">
+                        <ComboBoxItem Content="Off" Tag="0"/>
+                        <ComboBoxItem Content="Fine" Tag="1"/>
+                        <ComboBoxItem Content="Normal" Tag="2"/>
+                        <ComboBoxItem Content="Strong" Tag="3"/>
                     </ComboBox>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="AnimationConvertButton_Click"
-                            ToolTip="ANI -&gt; ANI converts to the selected AC11 channel encoding (full-Hermite or packed-Hermite); locomotion payloads are refused because they are not yet preserved. ANI -&gt; GLB / FBX exports the clip; GLB / FBX -&gt; ANI uses the selected encoding. Results go to the tab's output folder (Settings): ANI\&lt;format\&gt;"/>
+                            ToolTip="ANI -&gt; ANI converts to the selected AC11 channel encoding and key reduction; root motion (locomotion) data is kept. ANI -&gt; GLB / FBX exports the clip; GLB / FBX -&gt; ANI uses the selected encoding. Results go to the tab's output folder (Settings): ANI\&lt;format\&gt;"/>
                     <Button Content="Inspect" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="AnimationInspectButton_Click"
                             ToolTip="Show joints, channels, keys and the matching skeleton / model for each listed file"/>
                     <Button Content="Preview" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="AnimationPreviewButton_Click"

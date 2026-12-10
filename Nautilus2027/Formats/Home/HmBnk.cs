@@ -309,6 +309,39 @@ namespace Nautilus2027.Formats.Home
             }
         }
 
+        /// <summary>
+        /// Prepares PCM for a looping wave. Samples after the loop end are dropped (the hardware loops from the
+        /// wave's last frame). For PS-ADPCM, whose loop start can only be a 28-sample frame boundary, silence is
+        /// added to the front so the requested loop start lands exactly on a frame instead of being rounded down.
+        /// PCM16 waves loop the whole wave, so a loop start other than 0 cannot be represented.
+        /// </summary>
+        public static short[] PrepareLoop(BnkCodec codec, short[] pcm, int loopStart, int loopEnd, out int alignedLoopStart, List<string> notes)
+        {
+            alignedLoopStart = Math.Max(0, loopStart);
+            if (loopEnd > 0 && loopEnd < pcm.Length)
+            {
+                notes?.Add($"cut to the loop end ({loopEnd:N0} of {pcm.Length:N0} samples)");
+                pcm = pcm.AsSpan(0, loopEnd).ToArray();
+            }
+            if (alignedLoopStart >= pcm.Length) alignedLoopStart = 0;
+            if (codec == BnkCodec.Pcm16BE)
+            {
+                if (alignedLoopStart > 0) notes?.Add($"PCM16 waves loop the whole wave; loop start {alignedLoopStart:N0} can't be kept (loops from 0)");
+                alignedLoopStart = 0;
+                return pcm;
+            }
+            int pad = (28 - alignedLoopStart % 28) % 28;
+            if (pad > 0)
+            {
+                var padded = new short[pcm.Length + pad];
+                Array.Copy(pcm, 0, padded, pad, pcm.Length);
+                pcm = padded;
+                alignedLoopStart += pad;
+                notes?.Add($"{pad} sample(s) of silence added at the start so the loop start falls on a PS-ADPCM frame");
+            }
+            return pcm;
+        }
+
         public static uint PcmHash(short[] pcm)
         {
             var b = new byte[pcm.Length * 2];
@@ -384,11 +417,30 @@ namespace Nautilus2027.Formats.Home
                 newPlace[w.HeaderAt] = ((uint)ms.Position, (uint)b.Length);
                 ms.Write(b, 0, b.Length);
             }
+            // Anything stored after the wave data (further sections, trailing bytes) is kept and moved with it.
+            // Pad the wave data so the move is a multiple of 16 and those sections keep their alignment.
+            long oldDataEnd = (long)f.DataAt + f.DataSize;
+            int tailLength = oldDataEnd < d.Length ? (int)(d.Length - oldDataEnd) : 0;
+            if (tailLength > 0)
+                while ((ms.Length - f.DataSize) % 16 != 0) ms.WriteByte(0);
             var data = ms.ToArray();
+            long shift = (long)data.Length - f.DataSize;
 
-            var outp = new byte[f.DataAt + data.Length];
+            var outp = new byte[checked(f.DataAt + data.Length + tailLength)];
             Buffer.BlockCopy(d, 0, outp, 0, f.DataAt);
             Buffer.BlockCopy(data, 0, outp, f.DataAt, data.Length);
+            if (tailLength > 0)
+            {
+                Buffer.BlockCopy(d, (int)oldDataEnd, outp, f.DataAt + data.Length, tailLength);
+                uint sectionCount = U32(d, 4);
+                for (int i = 0; i < sectionCount && 8 + 8 * i + 8 <= f.DataAt && 8 + 8 * i + 8 <= 0x40 + 8 * 16; i++)
+                {
+                    int entry = 8 + 8 * i;
+                    if (entry == 16) continue; // the wave-data section itself
+                    uint off = U32(d, entry);
+                    if (off >= oldDataEnd && off <= d.Length) PutU32(outp, entry, (uint)(off + shift));
+                }
+            }
             PutU32(outp, 20, (uint)data.Length);
             int sb = f.SblkAt;
             if (U32(d, sb + 0x28) == (uint)f.DataSize) PutU32(outp, sb + 0x28, (uint)data.Length);
@@ -403,7 +455,7 @@ namespace Nautilus2027.Formats.Home
                         var (n, fi) = PitchFor(r);
                         outp[w.HeaderAt + 2] = n; outp[w.HeaderAt + 3] = fi;
                     }
-                    if (e.Loop is bool lp && w.Codec == BnkCodec.PsAdpcm)
+                    if (e.Loop is bool lp && (w.Codec == BnkCodec.PsAdpcm || w.Codec == BnkCodec.Pcm16BE))
                         PutU16(outp, w.HeaderAt + 0x0e, (ushort)(lp ? w.Flags | 0x40 : w.Flags & ~0x40));
                 }
             }
@@ -419,7 +471,7 @@ namespace Nautilus2027.Formats.Home
             using var bw = new BinaryWriter(ms);
             int dataBytes = pcm.Length * 2;
             int smpl = loop ? 8 + 36 + 24 : 0;
-            bw.Write(Encoding.ASCII.GetBytes("RIFF")); bw.Write(36 + 8 + dataBytes + smpl); bw.Write(Encoding.ASCII.GetBytes("WAVE"));
+            bw.Write(Encoding.ASCII.GetBytes("RIFF")); bw.Write(36 + dataBytes + smpl); bw.Write(Encoding.ASCII.GetBytes("WAVE"));
             bw.Write(Encoding.ASCII.GetBytes("fmt ")); bw.Write(16); bw.Write((short)1); bw.Write((short)1); bw.Write(rate); bw.Write(rate * 2); bw.Write((short)2); bw.Write((short)16);
             bw.Write(Encoding.ASCII.GetBytes("data")); bw.Write(dataBytes);
             var b = new byte[dataBytes];

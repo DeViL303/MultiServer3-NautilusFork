@@ -423,7 +423,9 @@ namespace Nautilus2027
 
         // BNKUnpacker Handlers
         private static bool IsBnkItem(string f) =>
-            f.EndsWith(".bnk", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".bnk.json", StringComparison.OrdinalIgnoreCase);
+            f.EndsWith(".bnk", StringComparison.OrdinalIgnoreCase) ||
+            f.EndsWith(".smt", StringComparison.OrdinalIgnoreCase) ||
+            f.EndsWith(".bnk.json", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>Adds banks / unpacked .bnk.json lists (and those inside dropped folders) to the list, without repeats.</summary>
         private void AddBnkItems(IEnumerable<string> items)
@@ -447,7 +449,7 @@ namespace Nautilus2027
                 Main.LogDebugInfo($"BNK: {add.Count} item(s) added");
             }
             else
-                TemporaryMessageHelper.ShowTemporaryMessage(BNKUnpackerDragAreaText, found.Count > 0 ? "Already listed" : "No BNK or .bnk.json files found", 2000);
+                TemporaryMessageHelper.ShowTemporaryMessage(BNKUnpackerDragAreaText, found.Count > 0 ? "Already listed" : "No BNK, compatible SMT or .bnk.json files found", 2000);
         }
 
         private void BNKUnpackerDragDropHandler(object sender, DragEventArgs e)
@@ -460,7 +462,7 @@ namespace Nautilus2027
         {
             var openFileDialog = new VistaOpenFileDialog
             {
-                Filter = "Sound banks and unpacked lists (*.bnk;*.bnk.json)|*.bnk;*.json|BNK files (*.bnk)|*.bnk",
+                Filter = "Sound banks and unpacked lists (*.bnk;*.smt;*.bnk.json)|*.bnk;*.smt;*.json|BNK / SMT bank files (*.bnk;*.smt)|*.bnk;*.smt",
                 Multiselect = true
             };
             if (openFileDialog.ShowDialog() == true)
@@ -497,6 +499,32 @@ namespace Nautilus2027
                 LogBox.Append(BNKUnpackerTextBox, string.Join(Environment.NewLine, lines) + Environment.NewLine, log: true);
             }
             TemporaryMessageHelper.ShowTemporaryMessage(BNKUnpackerDragAreaText, $"{ok} of {lists.Count} bank(s) repacked", 3000);
+        }
+
+        private void BNKPreviewButtonClick(object sender, RoutedEventArgs e)
+        {
+            var items = BNKUnpackerTextBox.Text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => line.Trim())
+                .Where(path => LogBox.LooksLikePath(path) && IsBnkItem(path) && File.Exists(path))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (items.Count == 0)
+            {
+                TemporaryMessageHelper.ShowTemporaryMessage(BNKUnpackerDragAreaText, "List a BNK / compatible SMT file first", 2000);
+                return;
+            }
+            try
+            {
+                var preview = new BnkPreviewWindow(items);
+                var owner = Window.GetWindow(this);
+                if (owner != null) preview.Owner = owner;
+                preview.ShowDialog();
+            }
+            catch (Exception ex)
+            {
+                Main.LogDebugInfo($"BNK Preview: {ex.Message}");
+                MessageBox.Show($"Could not open the audio preview: {ex.Message}", "BNK Preview", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
 
         private async void BNKInspectButtonClick(object sender, RoutedEventArgs e)
@@ -545,9 +573,11 @@ namespace Nautilus2027
                 TemporaryMessageHelper.ShowTemporaryMessage(BNKUnpackerDragAreaText, $"Created output directory: {outputDirectory}", 2000);
             }
 
+            BnkOutputFormat outputFormat = BNKRadioButtonMP3.IsChecked == true ? BnkOutputFormat.Mp3 : BnkOutputFormat.Wav;
+            bool combineAll = BNKCombineAllCheckBox.IsChecked == true;
             foreach (var inputFile in inputFiles)
             {
-                await UnpackBNKFile(inputFile, outputDirectory);
+                await UnpackBNKFile(inputFile, outputDirectory, outputFormat, combineAll);
             }
 
             Main.LogDebugInfo("BNK Unpacker: Process Completed");
@@ -592,12 +622,13 @@ namespace Nautilus2027
         }
 
         /// <summary>Unpacks one bank natively (Formats/BnkConverter.cs) into the audio output folder.</summary>
-        private async Task UnpackBNKFile(string inputFile, string outputDirectory)
+        private async Task UnpackBNKFile(string inputFile, string outputDirectory, BnkOutputFormat outputFormat, bool combineAll)
         {
-            if (!inputFile.EndsWith(".bnk", StringComparison.OrdinalIgnoreCase)) return;
+            if (!inputFile.EndsWith(".bnk", StringComparison.OrdinalIgnoreCase) &&
+                !inputFile.EndsWith(".smt", StringComparison.OrdinalIgnoreCase)) return;
             var lines = await Task.Run(() =>
             {
-                try { return BnkConverter.Unpack(inputFile, outputDirectory); }
+                try { return BnkConverter.Unpack(inputFile, outputDirectory, outputFormat, combineAll); }
                 catch (Exception ex) { return new List<string> { $"-- ERROR: {Path.GetFileName(inputFile)}: {ex.Message}" }; }
             });
             AppendTextToBNKUnpackerTextBox(string.Join(Environment.NewLine, lines));
