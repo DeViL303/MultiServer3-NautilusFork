@@ -38,12 +38,13 @@
                 <!-- Model options and actions share one compact toolbar row. -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,2">
                     <TextBlock Text="Version:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="2,0,2,0" VerticalAlignment="Center"/>
-                    <ComboBox x:Name="ModelVersionComboBox" Width="60" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center"
-                              SelectedIndex="2" ToolTip="Version written when the output format is MDL. This selects the modern HM MDL format version (1.01 to 1.04).">
+                    <ComboBox x:Name="ModelVersionComboBox" Width="90" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center"
+                              SelectedIndex="2" ToolTip="Type and version written when the output format is MDL: the modern HM format (1.01 to 1.04), or Old (MR04), the older HDK's model type (as THE_HUB.MDL; static models only). With an MDL as input, MDL -> MDL converts between the two types.">
                         <ComboBoxItem Content="1.01" Tag="0101"/>
                         <ComboBoxItem Content="1.02" Tag="0102"/>
                         <ComboBoxItem Content="1.03" Tag="0103"/>
                         <ComboBoxItem Content="1.04" Tag="0104"/>
+                        <ComboBoxItem Content="Old (MR04)" Tag="0004"/>
                     </ComboBox>
                     <TextBlock Text="Max size" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="5,0,2,0" VerticalAlignment="Center"/>
                     <ComboBox x:Name="MaxTextureSizeComboBox" Width="60" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center"

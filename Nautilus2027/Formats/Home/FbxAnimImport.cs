@@ -337,6 +337,16 @@ namespace Nautilus2027.Formats.Home
                               W.All(m => Enumerable.Range(0, 3).All(c => Math.Abs(S(m, c) / s0 - 1) < 1e-3));
                 if (shared)
                 {
+                    // only a unit artefact when it comes from above the skeleton (the armature object) or is a unit factor
+                    // (100, 0.01, 10, 0.1) over a real rig; a single prop joint scaled to 0.71 is animation, not units
+                    var top = order.Count > 0 ? ParentModel(order[0]) : null;
+                    bool fromAbove = top != null && !order.Contains(top) && Math.Abs(S(world(top), 0) / s0 - 1) < 1e-3;
+                    double l10 = Math.Log10(s0);
+                    bool unitLike = order.Count >= 3 && Math.Abs(l10 - Math.Round(l10)) < 1e-3;
+                    shared = fromAbove || unitLike;
+                }
+                if (shared)
+                {
                     foreach (var m in W) for (int i = 0; i < 12; i++) if (i % 4 < 3) m[i] /= s0;
                     if (!unitScaleNoted) { unitScaleNoted = true; doc.Notes.Add($"a {s0:0.###}x scale shared by the whole skeleton (unit conversion, as Blender's FBX export writes) was taken out"); }
                 }
@@ -445,7 +455,7 @@ namespace Nautilus2027.Formats.Home
                         int steps = (int)Math.Ceiling(gap * fps);
                         for (int s = 1; s < steps; s++) filled.Add(times[k - 1] + gap * s / steps);
                     }
-                    filled.Add(times[k]);
+                    if (times[k] - filled[filled.Count - 1] > 1e-5) filled.Add(times[k]);   // curves' key times a rounding apart
                 }
                 times = filled;
                 if (times.Count > 20000) { doc.Notes.Add($"{clipName}: more than 20000 samples; skipped"); continue; }
@@ -463,6 +473,8 @@ namespace Nautilus2027.Formats.Home
                                 spr = new Dictionary<string, List<object>>(spr);
                                 if (ce.TryGetProperty("flags", out var fl) && fl.TryGetDouble(out double fv)) spr["home_flags"] = new List<object> { fv };
                                 if (ce.TryGetProperty("duration", out var du) && du.TryGetDouble(out double dv)) spr["home_duration"] = new List<object> { dv };
+                                if (ce.TryGetProperty("user", out var ue) && ue.ValueKind == System.Text.Json.JsonValueKind.Array)
+                                    spr["home_user"] = new List<object> { ue.GetRawText() };
                                 if (ce.TryGetProperty("locomotion", out var lo) && lo.ValueKind == System.Text.Json.JsonValueKind.Array)
                                     spr["home_locomotion"] = new List<object> { string.Join(",", lo.EnumerateArray().Select(x => x.GetDouble().ToString("R", CultureInfo.InvariantCulture))) };
                                 break;
@@ -524,6 +536,11 @@ namespace Nautilus2027.Formats.Home
                         item.Channels.Add(chn);
                     }
                     if (item.Channels.Count > 0) clip.Items.Add(item);
+                }
+                if (clip.Items.Count > 0 && UserStr(spr, "home_user") is string hus)
+                {
+                    try { using var uj = System.Text.Json.JsonDocument.Parse(hus); HmAnimation.ApplyUserChannels(uj.RootElement.Clone(), clip); }
+                    catch (System.Text.Json.JsonException) { }
                 }
                 if (clip.Items.Count == 0) continue;
                 doc.Clips.Add((clipName, clip));

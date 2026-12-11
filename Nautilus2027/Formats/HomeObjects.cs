@@ -58,6 +58,10 @@ namespace Nautilus2027.Formats
         private static List<Rig> _rigs;
         private static readonly object RigLock = new object();
 
+        // file names in Home dumps are usually upper case (MALE01_SKELETON.SKN); match "*.skn" either way on every file system
+        internal static EnumerationOptions CI => new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive, IgnoreInaccessible = true };
+        internal static EnumerationOptions CIDeep => new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive, IgnoreInaccessible = true, RecurseSubdirectories = true };
+
         private static List<Rig> Rigs()
         {
             lock (RigLock)
@@ -67,7 +71,7 @@ namespace Nautilus2027.Formats
                 try
                 {
                     if (Directory.Exists(RigsFolder))
-                        foreach (var f in Directory.EnumerateFiles(RigsFolder, "*.skn"))
+                        foreach (var f in Directory.EnumerateFiles(RigsFolder, "*.skn", CI))
                         {
                             try
                             {
@@ -369,7 +373,7 @@ namespace Nautilus2027.Formats
             else
             {
                 bool scene = false;
-                try { scene = obj == null && Directory.EnumerateFiles(root, "*.scene", SearchOption.AllDirectories).Any(); }
+                try { scene = obj == null && Directory.EnumerateFiles(root, "*.scene", CIDeep).Any(); }
                 catch (Exception) { }
                 info.Kind = obj != null ? "object" : scene ? "scene" : "folder";
             }
@@ -380,7 +384,7 @@ namespace Nautilus2027.Formats
 
             List<string> FilesOf(string pattern)
             {
-                try { return Directory.EnumerateFiles(root, pattern, SearchOption.AllDirectories).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList(); }
+                try { return Directory.EnumerateFiles(root, pattern, CIDeep).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList(); }
                 catch (Exception) { return new List<string>(); }
             }
             string Rel(string f) => f.Length > root.Length ? f.Substring(root.Length).TrimStart(System.IO.Path.DirectorySeparatorChar) : System.IO.Path.GetFileName(f);

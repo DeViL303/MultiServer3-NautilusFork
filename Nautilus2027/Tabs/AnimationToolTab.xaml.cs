@@ -65,7 +65,7 @@ namespace Nautilus2027
         }
 
         private static HmAnimation.AniEncoding EncodingFromTag(string tag) =>
-            tag == "PACKED" ? HmAnimation.AniEncoding.PackedExact : tag == "HALF" ? HmAnimation.AniEncoding.Half : HmAnimation.AniEncoding.Full;
+            tag == "PACKED" ? HmAnimation.AniEncoding.Packed : tag == "HALF" ? HmAnimation.AniEncoding.Half : HmAnimation.AniEncoding.Full;
 
         private int SelectedKeyReduction =>
             int.TryParse((AnimationKeyReductionComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int level) ? level : 0;

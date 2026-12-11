@@ -82,19 +82,27 @@ namespace Nautilus2027.Formats
         /// Convert a model. <paramref name="maxTextureSize"/> limits the longest texture side (0 = keep the source size).
         /// Returns null when the output exists and the overwrite setting says skip.
         /// </summary>
+        /// <summary>Pass as the model version to write the old MR04 model type (the older HDK's, as THE_HUB.MDL).</summary>
+        public const ushort LegacyMr04Version = 0x0004;
+
         public static Result ConvertModel(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize = 0, ushort modelVersion = 0x0103)
         {
             string ext = Ext(input);
             target = target.ToUpperInvariant();
+            bool legacy = modelVersion == LegacyMr04Version;
+            if (legacy) modelVersion = 0x0103;   // built like HM 1.03 (the closest), written as MR04
             if (modelVersion < 0x0101 || modelVersion > 0x0104)
-                throw new ArgumentOutOfRangeException(nameof(modelVersion), "Home MDL output version must be 1.01, 1.02, 1.03 or 1.04.");
-            // Legacy MR04 is a different model family, so MDL -> MDL is a useful upgrade operation.
+                throw new ArgumentOutOfRangeException(nameof(modelVersion), "Home MDL output version must be 1.01, 1.02, 1.03, 1.04 or old (MR04).");
+            // MR04 and HM are different model families, so MDL -> MDL converts between them.
             if (ext == ".mdl" && target == "MDL")
             {
                 byte[] sourceBytes = File.ReadAllBytes(input);
-                if (LegacyMdl04Reader.LooksLike(sourceBytes))
+                bool sourceLegacy = LegacyMdl04Reader.LooksLike(sourceBytes);
+                if (sourceLegacy && !legacy)
                     return LegacyMdl04ToHm(input, sourceBytes, outputDir, overwrite, modelVersion);
-                throw new NotSupportedException("The file is already HM MDL.");
+                if (!sourceLegacy && legacy)
+                    return HmToLegacyMdl04(input, sourceBytes, outputDir, overwrite);
+                throw new NotSupportedException(sourceLegacy ? "The file is already an old-type (MR04) MDL." : "The file is already HM MDL.");
             }
             if (ext == "." + target.ToLowerInvariant())
                 throw new NotSupportedException($"The file is already {target}.");
@@ -106,7 +114,7 @@ namespace Nautilus2027.Formats
 
             var doc = LoadSource(input);
             return target == "MDL"
-                ? SourceToMdl(input, doc, outputDir, overwrite, maxTextureSize, modelVersion)
+                ? SourceToMdl(input, doc, outputDir, overwrite, maxTextureSize, modelVersion, legacy)
                 : SourceToModel(input, doc, target, outputDir, overwrite, maxTextureSize);
         }
 
@@ -116,8 +124,9 @@ namespace Nautilus2027.Formats
             return (n.Length > 0 ? n : "MODEL").ToUpperInvariant();
         }
 
-        private static HmConvertSettings SettingsFor(SourceDoc doc, string modelName, int maxTextureSize, ushort modelVersion = 0x0103) => new HmConvertSettings
+        private static HmConvertSettings SettingsFor(SourceDoc doc, string modelName, int maxTextureSize, ushort modelVersion = 0x0103, bool legacyMr04 = false) => new HmConvertSettings
         {
+            LegacyMr04 = legacyMr04,
             ModelName = modelName,
             FlipV = doc.DefaultFlipV,
             MaxSize = Math.Max(0, maxTextureSize),
@@ -203,7 +212,7 @@ namespace Nautilus2027.Formats
         }
 
         /// <summary>GLB / FBX / OBJ -> Home MDL + DDS textures in OUTPUT\NAME\NAME.MDL and OUTPUT\NAME\TEXTURES\.</summary>
-        private static Result SourceToMdl(string input, SourceDoc doc, string outputDir, OverwriteBehavior overwrite, int maxTextureSize, ushort modelVersion)
+        private static Result SourceToMdl(string input, SourceDoc doc, string outputDir, OverwriteBehavior overwrite, int maxTextureSize, ushort modelVersion, bool legacyMr04 = false)
         {
             string name = ReserveName(HomeModelName(input), n => Path.Combine(outputDir, n, n + ".MDL"), overwrite, out bool renamed);
             if (name == null)
@@ -214,10 +223,10 @@ namespace Nautilus2027.Formats
                 var allParts = doc.Collect("full").Where(p => p.Tris.Count > 0).ToList();
                 var matched = MatchHomeData(input, doc, allParts, out var modelMeta, out var sidecar);
                 if (matched.Any(m => m.Mesh != null))
-                    return RebuildMdl(input, doc, matched, modelMeta, sidecar, name, renamed, outputDir, maxTextureSize, modelVersion);
+                    return RebuildMdl(input, doc, matched, modelMeta, sidecar, name, renamed, outputDir, maxTextureSize, modelVersion, legacyMr04);
             }
 
-            var settings = SettingsFor(doc, name, maxTextureSize, modelVersion);
+            var settings = SettingsFor(doc, name, maxTextureSize, modelVersion, legacyMr04);
             var plan = PlanFor(doc, settings);
             var built = HmConvert.Build(plan, i => ImageAt(doc, i));
             if (built.Errors.Count > 0)
@@ -255,12 +264,13 @@ namespace Nautilus2027.Formats
         /// Parts without Home data (added in an editor) go through the normal conversion and are appended.
         /// </summary>
         private static Result RebuildMdl(string input, SourceDoc doc, List<ExactPart> parts, HomeMetaModel modelMeta, HomeMetaModel sidecar,
-            string name, bool renamed, string outputDir, int maxTextureSize, ushort modelVersion)
+            string name, bool renamed, string outputDir, int maxTextureSize, ushort modelVersion, bool legacyMr04 = false)
         {
             var log = new List<string>();
             var model = new HmModel
             {
                 Version = modelVersion,
+                LegacyMr04 = legacyMr04,
                 Skeleton = modelMeta?.Skeleton ?? 0,
                 Word8 = modelMeta?.Word8 ?? 0,
             };
@@ -445,6 +455,31 @@ namespace Nautilus2027.Formats
             AddSourceNotes(r, doc, plan);
             r.Details.AddRange(built.Log.Where(l => !l.StartsWith("MDL verified")));
             return r;
+        }
+
+        /// <summary>Write an HM model as the old MR04 model type (static models).</summary>
+        private static Result HmToLegacyMdl04(string input, byte[] bytes, string outputDir, OverwriteBehavior overwrite)
+        {
+            var model = HmCore.ReadMdl(bytes);
+            model.LegacyMr04 = true;
+            string baseName = HomeModelName(input);
+            string name = ReserveName(baseName, n => Path.Combine(outputDir, n, n + ".MDL"), overwrite, out bool renamed);
+            if (name == null) return null;
+            byte[] mdl = HmCore.WriteMdl(model);   // checked by reading it back
+            string dir = Path.Combine(outputDir, name);
+            Directory.CreateDirectory(dir);
+            string mdlPath = Path.Combine(dir, name + ".MDL");
+            File.WriteAllBytes(mdlPath, mdl);
+            var result = new Result
+            {
+                OutputPath = mdlPath,
+                Renamed = renamed,
+                Summary = $"HM 0x{model.Version:X4} written as old type (MR04): {model.Meshes.Count} element(s), {model.Meshes.Sum(m => m.VertexCount):N0} vertices, {model.Materials.Count} material(s)",
+            };
+            result.Details.Add("materials, texture paths and vertex data are carried over unchanged; texture files are not copied (the paths point at the game's assets)");
+            if (model.Materials.Any(m => m.Extra != null && m.Extra.Count > 0))
+                result.Details.Add("HM-only material extras have no place in the old type and were left out");
+            return result;
         }
 
         /// <summary>Upgrade a legacy MR04 model resource to the selected modern HM MDL version.</summary>
@@ -651,7 +686,7 @@ namespace Nautilus2027.Formats
                     {
                         var joints = new HashSet<uint>(sk.Joints.Select(j => j.Hash));
                         IEnumerable<string> anis;
-                        try { anis = Directory.EnumerateFiles(objRoot, "*.ani", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList(); }
+                        try { anis = Directory.EnumerateFiles(objRoot, "*.ani", HomeObjects.CIDeep).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList(); }
                         catch (Exception) { anis = Enumerable.Empty<string>(); }
                         foreach (var f in anis)
                         {

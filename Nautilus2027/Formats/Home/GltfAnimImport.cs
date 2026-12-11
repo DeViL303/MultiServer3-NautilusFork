@@ -383,6 +383,12 @@ namespace Nautilus2027.Formats.Home
                 foreach (var it in items.Values)
                     it.Channels = it.Channels.OrderBy(c => c.Name == HmAnimation.HTranslate ? 0 : c.Name == HmAnimation.HRotate ? 1 : 2).ToList();
                 clip.Items = items.Values.ToList();
+                // keys our own export added on every frame (exact splits of the curve): drop them again, losslessly
+                foreach (var it in clip.Items)
+                    foreach (var c in it.Channels)
+                        if (!c.IsConstant && c.Keys.Count > 2) c.Keys = AniKeyReducer.ReduceChannel(c.Keys, 2e-6);
+                if (ah.ValueKind == JsonValueKind.Object && ah.TryGetProperty("user", out var uj))
+                    HmAnimation.ApplyUserChannels(uj.ValueKind == JsonValueKind.String ? ParsePythonRepr(uj.GetString()) : uj, clip);
                 if (stepCount > 0) doc.Notes.Add($"{Str(an, "name") ?? "animation " + ai}: {stepCount} stepped channel(s) kept as held values (a flat key just before each change)");
                 doc.Clips.Add((Str(an, "name") ?? "animation_" + ai, clip));
             }

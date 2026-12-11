@@ -47,7 +47,7 @@ namespace Nautilus2027.Formats
             for (int level = 0; level < 4 && !string.IsNullOrEmpty(dir); level++, dir = Path.GetDirectoryName(dir))
             {
                 IEnumerable<string> scenes;
-                try { scenes = Directory.EnumerateFiles(dir, "*.scene", SearchOption.TopDirectoryOnly).ToList(); }
+                try { scenes = Directory.EnumerateFiles(dir, "*.scene", HomeObjects.CI).ToList(); }
                 catch (Exception) { continue; }
                 foreach (var sp in scenes)
                 {

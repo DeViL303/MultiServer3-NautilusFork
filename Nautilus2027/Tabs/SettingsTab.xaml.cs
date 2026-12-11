@@ -253,7 +253,6 @@ namespace Nautilus2027
             new OutputFolderRow { Label = "ATMOS / CDATA:", Tab = "ATMOS_CDATA", Tools = "ATMOS, CDATA", Get = s => s.AtmosOutputRoot, Set = (s, v) => s.AtmosOutputRoot = v },
             new OutputFolderRow { Label = "EFX / PROBE:", Tab = "EFX_PROBE", Tools = "EFX (and EFX\\Scenes), PROBE", Get = s => s.EfxOutputRoot, Set = (s, v) => s.EfxOutputRoot = v },
             new OutputFolderRow { Label = "AGF / RIG:", Tab = "AGF_RIG", Tools = "AGF, RIG", Get = s => s.AgfRigOutputRoot, Set = (s, v) => s.AgfRigOutputRoot = v },
-            new OutputFolderRow { Label = "CDN Audit:", Tab = "CDN_Audit", Tools = "Audit", Get = s => s.CdnAuditOutputRoot, Set = (s, v) => s.CdnAuditOutputRoot = v },
             new OutputFolderRow { Label = "Catalogue:", Tab = "Catalogue", Tools = "Downloads", Get = s => s.CatalogueOutputRoot, Set = (s, v) => s.CatalogueOutputRoot = v },
             new OutputFolderRow { Label = "Media:", Tab = "Media", Tools = "Video, Audio", Get = s => s.MediaOutputRoot, Set = (s, v) => s.MediaOutputRoot = v },
         };

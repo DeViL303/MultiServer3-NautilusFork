@@ -158,7 +158,7 @@ namespace Nautilus2027.Formats
             {
                 string root = HomeObjects.ObjectRoot(rigPath) ?? Path.GetDirectoryName(Path.GetFullPath(rigPath));
                 string want = Path.GetFileName(rigPath);
-                foreach (var f in Directory.EnumerateFiles(root, "*.xml", SearchOption.AllDirectories).Take(400))
+                foreach (var f in Directory.EnumerateFiles(root, "*.xml", HomeObjects.CIDeep).Take(400))
                 {
                     if (!Path.GetFileName(f).ToUpperInvariant().Contains("CONTROLRIG")) continue;
                     var x = SafeXml.Load(f, null);

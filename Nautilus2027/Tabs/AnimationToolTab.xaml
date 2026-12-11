@@ -35,10 +35,10 @@
                     <TextBlock Text="Encoding:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="10,5,4,5" Foreground="White" VerticalAlignment="Center"/>
                     <ComboBox x:Name="AnimationEncodingComboBox" Width="160" Height="22" Padding="2" FontSize="11" Margin="1,0" SelectedIndex="0"
                               Style="{StaticResource DarkModeComboBoxStyle}" SelectionChanged="AnimationEncoding_SelectionChanged"
-                              ToolTip="Full Hermite: float keys (32 bytes each), exact. Half Hermite: half-float keys (16 bytes each), about half the size; any channel that half precision would change (for example large root movements) is kept full automatically. Packed Hermite (exact): the packed key type with full float precision; no smaller than Full, kept for compatibility testing.">
+                              ToolTip="Full Hermite: float keys (32 bytes each), exact. Half Hermite: half-float keys (16 bytes each), about half the size; any channel that half precision would change (for example large root movements) is kept full automatically. Packed: quantised like the game's own clips (usually 5 to 10 bytes per key), within about 0.06 degrees and 0.5 mm of the source; the smallest, and the encoding most shipped clips use.">
                         <ComboBoxItem Content="Full Hermite" Tag="FULL"/>
                         <ComboBoxItem Content="Half Hermite (smaller)" Tag="HALF"/>
-                        <ComboBoxItem Content="Packed Hermite (exact)" Tag="PACKED"/>
+                        <ComboBoxItem Content="Packed (smallest)" Tag="PACKED"/>
                     </ComboBox>
                     <TextBlock Text="Keys:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="10,5,4,5" Foreground="White" VerticalAlignment="Center"/>
                     <ComboBox x:Name="AnimationKeyReductionComboBox" Width="80" Height="22" Padding="2" FontSize="11" Margin="1,0" SelectedIndex="0"

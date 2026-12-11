@@ -94,7 +94,82 @@ namespace Nautilus2027.Formats.Home
         public static readonly uint HTranslate = HmCore.HashName("translate");
         public static readonly uint HScale = HmCore.HashName("scale");
 
-        public static string ChannelLabel(uint h) => h == HRotate ? "rotate" : h == HTranslate ? "translate" : h == HScale ? "scale" : "0x" + h.ToString("x8");
+        /// <summary>Maya's "visibility" attribute: exported on every joint of most avatar clips (constant 1).</summary>
+        public static readonly uint HVisibility = HmCore.HashName("visibility");
+
+        public static string ChannelLabel(uint h) => h == HRotate ? "rotate" : h == HTranslate ? "translate" : h == HScale ? "scale" : h == HVisibility ? "visibility" : "0x" + h.ToString("x8");
+
+        /// <summary>A rotation key scaled to unit length, its tangent made the derivative of the normalised curve.</summary>
+        public static AniKey UnitRotationKey(AniKey k)
+        {
+            double n = Math.Sqrt(k.V.Take(4).Sum(x => x * x));
+            if (!(n > 1e-9) || Math.Abs(n - 1) < 1e-7) return k;
+            var v = k.V.Take(4).Select(x => x / n).ToArray();
+            double dot = 0;
+            for (int i = 0; i < 4; i++) dot += v[i] * k.G[i];
+            var g = new double[4];
+            for (int i = 0; i < 4; i++) g[i] = (k.G[i] - v[i] * dot) / n;
+            return new AniKey { T = k.T, V = v, G = g };
+        }
+
+        public static bool IsTrs(uint h) => h == HRotate || h == HTranslate || h == HScale;
+
+        /// <summary>The clip's user channels (anything but rotate / translate / scale, such as Maya's visibility) as plain data,
+        /// so they can ride along in a GLB / FBX file's Home extras and come back on import. Null when there are none.</summary>
+        public static List<object> UserChannelsData(HmAnimClip clip)
+        {
+            var list = new List<object>();
+            foreach (var it in clip.Items)
+                foreach (var ch in it.Channels.Where(c => !IsTrs(c.Name)))
+                {
+                    var d = new Dictionary<string, object> { ["joint"] = it.Hash, ["channel"] = ch.Name };
+                    if (ChannelLabel(ch.Name)[0] != '0') d["label"] = ChannelLabel(ch.Name);
+                    if (ch.IsConstant) d["value"] = ch.Constant.Take(4).ToArray();
+                    else
+                    {
+                        d["times"] = ch.Keys.Select(k => k.T).ToArray();
+                        d["values"] = ch.Keys.SelectMany(k => k.V.Take(4)).ToArray();
+                        d["tangents"] = ch.Keys.SelectMany(k => k.G.Take(4)).ToArray();
+                    }
+                    list.Add(d);
+                }
+            return list.Count > 0 ? list : null;
+        }
+
+        /// <summary>Puts user channels written by <see cref="UserChannelsData"/> back into a clip (after its rotate / translate / scale).
+        /// Joints the clip doesn't have are added. Returns how many channels were restored.</summary>
+        public static int ApplyUserChannels(System.Text.Json.JsonElement data, HmAnimClip clip)
+        {
+            if (data.ValueKind != System.Text.Json.JsonValueKind.Array) return 0;
+            static uint? U(System.Text.Json.JsonElement e, string n) =>
+                e.TryGetProperty(n, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Number && v.TryGetDouble(out double d) && d >= 0 && d <= uint.MaxValue ? (uint)d : (uint?)null;
+            static double[] A(System.Text.Json.JsonElement e, string n) =>
+                e.TryGetProperty(n, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Array
+                    ? v.EnumerateArray().Select(x => x.ValueKind == System.Text.Json.JsonValueKind.Number ? x.GetDouble() : 0).ToArray() : null;
+            int n = 0;
+            foreach (var e in data.EnumerateArray())
+            {
+                if (e.ValueKind != System.Text.Json.JsonValueKind.Object) continue;
+                uint? joint = U(e, "joint"), name = U(e, "channel");
+                if (joint == null || name == null || IsTrs(name.Value)) continue;
+                var ch = new AniChannel { Name = name.Value };
+                var value = A(e, "value");
+                if (value != null && value.Length == 4) ch.Constant = value;
+                else
+                {
+                    double[] t = A(e, "times"), v = A(e, "values"), g = A(e, "tangents");
+                    if (t == null || v == null || t.Length == 0 || v.Length != 4 * t.Length) continue;
+                    for (int k = 0; k < t.Length; k++)
+                        ch.Keys.Add(new AniKey { T = t[k], V = v.Skip(4 * k).Take(4).ToArray(), G = g != null && g.Length == v.Length ? g.Skip(4 * k).Take(4).ToArray() : new double[4] });
+                }
+                var item = clip.Item(joint.Value);
+                if (item == null) clip.Items.Add(item = new AniItem { Hash = joint.Value });
+                item.Channels.RemoveAll(c => c.Name == ch.Name);
+                item.Channels.Add(ch);
+                n++;
+            }
+            return n;
+        }
 
         public static bool LooksLikeAni(byte[] b) => b != null && b.Length > 112 && b[0] == 0x41 && b[1] == 0x43 && b[2] == 0x31 && b[3] == 0x31;
 
@@ -246,7 +321,7 @@ namespace Nautilus2027.Formats.Home
                             key.G = Xform(xi, vg[1], true);
                         }
                         // the closing key of a block repeats the first key of the next one
-                        if (list.Count > 0 && t <= list[list.Count - 1].T + 1e-7) continue;
+                        if (list.Count > 0 && t <= list[list.Count - 1].T + 2e-5) continue;   // (block times are float steps: a few microseconds apart)
                         list.Add(key);
                     }
                 }
@@ -297,7 +372,15 @@ namespace Nautilus2027.Formats.Home
             Half,
             /// <summary>Type 4 with exact 32-bit components (256 bits per key): no smaller than Full.</summary>
             PackedExact,
+            /// <summary>Type 4 quantised like the game's own clips (principal-axis transforms, per-component bit counts,
+            /// rebuilt quaternion components): the smallest. Each channel stays within <see cref="PackTolerance"/> of the
+            /// source; a channel that can't be packed is written half or full.</summary>
+            Packed,
         }
+
+        /// <summary>Largest change packing may make to a channel's curve (quaternion components after normalising, about
+        /// 0.06 degrees; metres; scale).</summary>
+        public const double PackTolerance = 0.0005;
 
         /// <summary>
         /// Write a clip: constant channels first (type 0), animated channels as full Hermite keys (type 2) with float times,
@@ -336,38 +419,71 @@ namespace Nautilus2027.Formats.Home
 
         private static byte[] WriteInternal(HmAnimClip clip, AniEncoding encoding)
         {
-            bool packedHermite = encoding == AniEncoding.PackedExact;
+            bool exactPacked = encoding == AniEncoding.PackedExact, quantPacked = encoding == AniEncoding.Packed;
             foreach (var it in clip.Items) it.Channels.RemoveAll(c => !c.IsConstant && c.Keys.Count == 0);
             var items = clip.Items.Where(i => i.Channels.Count > 0).OrderBy(i => i.Hash).ToList();
             if (items.Select(i => i.Hash).Distinct().Count() != items.Count) throw new InvalidDataException("two items animate the same joint");
             var consts = new List<(int Item, AniChannel Ch)>();
-            var herms = new List<(int Item, AniChannel Ch)>();
+            var anim = new List<(int Item, AniChannel Ch)>();
             for (int i = 0; i < items.Count; i++)
                 foreach (var ch in items[i].Channels)
                 {
                     if (ch.IsConstant || ch.Keys.Count <= 1) consts.Add((i, ch));
-                    else herms.Add((i, ch));
+                    else anim.Add((i, ch));
                 }
-            var halves = new List<(int Item, AniChannel Ch)>();
-            if (encoding == AniEncoding.Half)
-            {
-                halves = herms.Where(h => FitsHalf(h.Ch)).ToList();
-                herms = herms.Where(h => !halves.Contains(h)).ToList();
-            }
-            int nFull = herms.Count;
-            herms.AddRange(halves);   // animated channels in channel order: full (type 2 / 4) first, then half (type 3)
-            int nC = consts.Count + herms.Count;
+            int nC = consts.Count + anim.Count;
             if (items.Count > MaxItems) throw new InvalidDataException($"the clip animates {items.Count} joints; Home allows at most {MaxItems} per clip (FpAnimClipDef::kMaxItems)");
             if (nC > MaxChannels) throw new InvalidDataException($"the clip has {nC} channels; Home allows at most {MaxChannels} (FpAnimClipDef::kMaxChannels)");
+
+            // timeblocks first (packing needs each block's edge keys), then the key type of each animated channel
+            // key times may move onto a regular grid by up to 20 microseconds in the approximate encodings
+            double timeTol = encoding == AniEncoding.Half || encoding == AniEncoding.Packed ? 2e-5 : 2e-6;
+            double grid = TimeGrid(anim.Select(h => h.Ch.Keys.Select(k => k.T).ToList()).ToList(), 0, timeTol);
+            var blocks0 = SplitBlocks(anim.Select(h => h.Ch).ToList(), clip.Duration, grid);
+            var kind = new int[anim.Count];          // 2 full, 3 half, 4 packed
+            var packs = new AniPackedChannel[anim.Count];
+            for (int c = 0; c < anim.Count; c++)
+            {
+                var ch = anim[c].Ch;
+                if (exactPacked) { kind[c] = 4; continue; }
+                if (quantPacked)
+                {
+                    var all = blocks0.SelectMany(b => b.Keys[c]).ToList();
+                    packs[c] = AniPacker.Pack(ch, all, ch.Name == HRotate, PackTolerance);
+                    if (packs[c] != null) { kind[c] = 4; continue; }
+                }
+                kind[c] = (encoding == AniEncoding.Half || quantPacked) && FitsHalf(ch) ? 3 : 2;
+            }
+            // channel order: full (type 2), half (type 3), packed (type 4)
+            var order = Enumerable.Range(0, anim.Count).OrderBy(c => kind[c]).ThenBy(c => c).ToList();
+            var herms = order.Select(c => anim[c]).ToList();
+            var hk = order.Select(c => kind[c]).ToArray();
+            var hp = order.Select(c => packs[c]).ToArray();
+            var blocks = blocks0.Select(b => new Block { T0 = b.T0, T1 = b.T1, Keys = order.Select(c => b.Keys[c]).ToList() }).ToList();
+            int nFull = hk.Count(k => k == 2), nHalf = hk.Count(k => k == 3), nPacked = hk.Count(k => k == 4);
+
+            // repeated constant values (scale 1, visibility 1, zero offsets...) are stored once: the repeats are
+            // constant-indexed channels (type 1) pointing at the first, as in game clips
+            var constVal = new Func<AniChannel, double[]>(ch => ch.IsConstant ? ch.Constant : ch.Keys[0].V);
+            var firstOf = new Dictionary<string, int>();
+            var unique = new List<(int Item, AniChannel Ch)>();
+            var repeats = new List<((int Item, AniChannel Ch) C, int Ref)>();
+            foreach (var cc in consts)
+            {
+                string key = string.Join(",", constVal(cc.Ch).Take(4).Select(x => BitConverter.SingleToInt32Bits((float)x)));
+                if (firstOf.TryGetValue(key, out int r)) repeats.Add((cc, r));
+                else { firstOf[key] = unique.Count; unique.Add(cc); }
+            }
+            if (repeats.Count * 14 <= 16) repeats.Clear();   // not worth an index table
+            if (repeats.Count == 0) unique = consts;
             var chanOf = new Dictionary<AniChannel, int>();
-            for (int k = 0; k < consts.Count; k++) chanOf[consts[k].Ch] = k;
+            for (int k = 0; k < unique.Count; k++) chanOf[unique[k].Ch] = k;
+            for (int k = 0; k < repeats.Count; k++) chanOf[repeats[k].C.Ch] = unique.Count + k;
             for (int k = 0; k < herms.Count; k++) chanOf[herms[k].Ch] = consts.Count + k;
 
             var nameOrder = new List<uint> { HTranslate, HRotate, HScale };
             foreach (var it in items) foreach (var ch in it.Channels) if (!nameOrder.Contains(ch.Name)) nameOrder.Add(ch.Name);
             if (nameOrder.Count > 255) throw new InvalidDataException("too many channel names");
-
-            var blocks = SplitBlocks(herms.Select(h => h.Ch).ToList(), clip.Duration);
 
             var buf = new List<byte>(4096);
             void Pad(int a) { while (buf.Count % a != 0) buf.Add(0); }
@@ -385,14 +501,19 @@ namespace Nautilus2027.Formats.Home
             SetU16(12, items.Count);
             SetU16(14, blocks.Count);
             SetU16(16, nC);
-            int[] tcount = packedHermite
-                ? new[] { consts.Count, 0, 0, 0, herms.Count }
-                : new[] { consts.Count, 0, nFull, halves.Count, 0 };
-            int[] tstart = { 0, consts.Count, consts.Count, consts.Count + (packedHermite ? 0 : nFull), consts.Count };
+            int[] tcount = { unique.Count, repeats.Count, nFull, nHalf, nPacked };
+            int[] tstart = { 0, unique.Count, consts.Count, consts.Count + nFull, consts.Count + nFull + nHalf };
             for (int i = 0; i < 5; i++) { SetU16(0x50 + 2 * i, tcount[i]); SetU16(0x5A + 2 * i, tstart[i]); }
 
             int cnst = buf.Count;
-            foreach (var (_, ch) in consts) { var v = ch.IsConstant ? ch.Constant : ch.Keys[0].V; for (int k = 0; k < 4; k++) AddF32(v[k]); }
+            foreach (var (_, ch) in unique) { var v = constVal(ch); for (int k = 0; k < 4; k++) AddF32(v[k]); }
+            int cIdx = 0;
+            if (repeats.Count > 0)
+            {
+                cIdx = buf.Count;
+                foreach (var r in repeats) AddU16((ushort)r.Ref);
+                Pad(16);
+            }
             int loco = 0;
             if (clip.Locomotion != null && clip.Locomotion.Length == 16)
             {
@@ -402,6 +523,61 @@ namespace Nautilus2027.Formats.Home
             }
             int tbi = buf.Count;
             buf.AddRange(new byte[12 * blocks.Count]);
+
+            // packing specs and transforms: inside the header block the SPU copies in (before the items), as in game clips
+            int specs = 0, specIdx = 0, xf = 0, xfIdx = 0;
+            if (nPacked > 0)
+            {
+                Pad(16);
+                specs = buf.Count;
+                var specOf = new int[herms.Count];
+                var specKeys = new List<string>();
+                for (int c = nFull + nHalf; c < herms.Count; c++)
+                {
+                    var spec = new List<byte>();
+                    if (exactPacked)
+                    {
+                        spec.Add(1); spec.Add(0);   // 256 bits per key, mode 0
+                        const int ieee = (1 << 9) | (8 << 5) | 23;
+                        var w = new AniBitWriter();
+                        for (int q = 0; q < 8; q++) w.WriteBits(ieee, 10);
+                        spec.AddRange(w.ToArray());
+                    }
+                    else
+                    {
+                        var p = hp[c];
+                        int head = (p.Mode << 9) | p.BitsPerKey;
+                        spec.Add((byte)(head >> 8)); spec.Add((byte)head);
+                        var w = new AniBitWriter();
+                        foreach (var d in p.Val.Concat(p.Tan)) w.WriteBits((ulong)((d.S << 9) | (d.E << 5) | d.M), 10);
+                        spec.AddRange(w.ToArray());
+                    }
+                    string key = Convert.ToBase64String(spec.ToArray());
+                    int si = specKeys.IndexOf(key);
+                    if (si < 0) { si = specKeys.Count; specKeys.Add(key); buf.AddRange(spec); }
+                    specOf[c] = si;
+                }
+                Pad(4);
+                specIdx = buf.Count;
+                for (int c = nFull + nHalf; c < herms.Count; c++) AddU16((ushort)specOf[c]);
+                Pad(16);
+                xf = buf.Count;
+                // entry 0: identity (channels with no transform)
+                for (int r = 0; r < 4; r++) for (int k = 0; k < 4; k++) AddU16((ushort)(r == k ? 32767 : 0));
+                for (int k = 0; k < 4; k++) AddF32(0);
+                var xfOf = new int[herms.Count];
+                int nx = 1;
+                for (int c = nFull + nHalf; c < herms.Count; c++)
+                {
+                    var p = hp[c];
+                    if (p == null || p.Matrix == null) continue;
+                    foreach (var m in p.Matrix) AddU16(unchecked((ushort)m));
+                    foreach (var o in p.Offset) AddF32(o);
+                    xfOf[c] = nx++;
+                }
+                xfIdx = buf.Count;
+                for (int c = nFull + nHalf; c < herms.Count; c++) AddU16((ushort)xfOf[c]);
+            }
             Pad(16);
             int itab = buf.Count;
             buf.AddRange(new byte[12 * items.Count]);
@@ -422,83 +598,83 @@ namespace Nautilus2027.Formats.Home
                 }
             }
             Pad(16);
-            int herm = 0, halfArr = 0, bitsArr = 0, specs = 0, specIdx = 0, xf = 0, xfIdx = 0;
+            int herm = 0, halfArr = 0, bitsArr = 0;
             var bitIdx = new int[blocks.Count, herms.Count];
-            if (!packedHermite)
+            if (nFull > 0)
             {
-                herm = nFull > 0 ? buf.Count : 0;
-                int hermBase = buf.Count;
-                // Type-2 keys: block by block, channel by channel, each value/tangent as vec4 float.
+                herm = buf.Count;
+                // type-2 keys: block by block, channel by channel, value then tangent as vec4 float
                 for (int b = 0; b < blocks.Count; b++)
                     for (int c = 0; c < nFull; c++)
                     {
-                        bitIdx[b, c] = checked((buf.Count - hermBase) * 8);
+                        bitIdx[b, c] = checked((buf.Count - herm) * 8);
                         foreach (var k in blocks[b].Keys[c]) { for (int q = 0; q < 4; q++) AddF32(k.V[q]); for (int q = 0; q < 4; q++) AddF32(k.G[q]); }
                     }
-                if (halves.Count > 0)
-                {
-                    Pad(16);
-                    halfArr = buf.Count;
-                    // Type-3 keys: 4 half values then 4 half tangents (16 bytes, so every channel starts 128-bit aligned).
-                    for (int b = 0; b < blocks.Count; b++)
-                        for (int c = nFull; c < herms.Count; c++)
-                        {
-                            bitIdx[b, c] = checked((buf.Count - halfArr) * 8);
-                            foreach (var k in blocks[b].Keys[c])
-                            {
-                                for (int q = 0; q < 4; q++) AddU16(BitConverter.HalfToUInt16Bits((Half)(float)k.V[q]));
-                                for (int q = 0; q < 4; q++) AddU16(BitConverter.HalfToUInt16Bits((Half)(float)k.G[q]));
-                            }
-                        }
-                }
-                bitsArr = buf.Count;
             }
-            else
+            if (nHalf > 0)
             {
-                var packed = new AniBitWriter();
-                // Type-4 keys are a single MSB-first bitstream. The key spec below declares 256 bits:
-                // 4 x IEEE float value followed by 4 x IEEE float tangent.
+                Pad(16);
+                halfArr = buf.Count;
+                // type-3 keys: 4 half values then 4 half tangents (16 bytes, so every channel starts 128-bit aligned)
                 for (int b = 0; b < blocks.Count; b++)
-                    for (int c = 0; c < herms.Count; c++)
+                    for (int c = nFull; c < nFull + nHalf; c++)
                     {
+                        bitIdx[b, c] = checked((buf.Count - halfArr) * 8);
+                        foreach (var k in blocks[b].Keys[c])
+                        {
+                            for (int q = 0; q < 4; q++) AddU16(BitConverter.HalfToUInt16Bits((Half)(float)k.V[q]));
+                            for (int q = 0; q < 4; q++) AddU16(BitConverter.HalfToUInt16Bits((Half)(float)k.G[q]));
+                        }
+                    }
+            }
+            if (nPacked > 0)
+            {
+                Pad(16);
+                bitsArr = buf.Count;
+                var packed = new AniBitWriter();
+                var used = new int[herms.Count];
+                for (int b = 0; b < blocks.Count; b++)
+                    for (int c = nFull + nHalf; c < herms.Count; c++)
+                    {
+                        packed.AlignTo(128);   // FpAnimClipDef: (m_bitIdxFirstKeyframe & 127) == 0
                         bitIdx[b, c] = packed.BitCount;
                         foreach (var k in blocks[b].Keys[c])
                         {
-                            for (int q = 0; q < 4; q++) packed.WriteFloat32(k.V[q]);
-                            for (int q = 0; q < 4; q++) packed.WriteFloat32(k.G[q]);
+                            if (exactPacked)
+                            {
+                                for (int q = 0; q < 4; q++) packed.WriteFloat32(k.V[q]);
+                                for (int q = 0; q < 4; q++) packed.WriteFloat32(k.G[q]);
+                                continue;
+                            }
+                            var p = hp[c];
+                            var f = p.Fields[used[c]++];
+                            var d = p.Val.Concat(p.Tan).ToArray();
+                            for (int q = 0; q < 8; q++)
+                            {
+                                int tot = d[q].S + d[q].E + d[q].M;
+                                if (tot > 0) packed.WriteBits((ulong)f[q], tot);
+                            }
                         }
                     }
-
-                bitsArr = buf.Count;
+                packed.AlignTo(128);
                 buf.AddRange(packed.ToArray());
-                Pad(4);
-
-                specs = buf.Count;
-                buf.Add(1); buf.Add(0); // u16: 256 bits per packed key; mode = 0 (no reconstruction component)
-                // The spec contains two four-component arrays of 10-bit descriptors.
-                const int ieee754Descriptor = (1 << 9) | (8 << 5) | 23;
-                var valueDescriptors = new AniBitWriter();
-                for (int q = 0; q < 4; q++) valueDescriptors.WriteBits(ieee754Descriptor, 10);
-                buf.AddRange(valueDescriptors.ToArray());
-                var tangentDescriptors = new AniBitWriter();
-                for (int q = 0; q < 4; q++) tangentDescriptors.WriteBits(ieee754Descriptor, 10);
-                buf.AddRange(tangentDescriptors.ToArray());
-
-                specIdx = buf.Count;
-                for (int c = 0; c < herms.Count; c++) { buf.Add(0); buf.Add(0); }
-                xf = 0; // transform index 0 means identity and is handled without dereferencing this table
-                xfIdx = buf.Count;
-                for (int c = 0; c < herms.Count; c++) { buf.Add(0); buf.Add(0); }
+                buf.AddRange(new byte[16]);   // the SPU reads keys a quadword at a time
             }
             for (int b = 0; b < blocks.Count; b++)
             {
                 Pad(128);
                 int tb = buf.Count;
+                // key times: byte or short steps on a regular grid (as game clips), else floats
+                var allT = blocks[b].Keys.SelectMany(l => l.Select(k => k.T)).ToList();
+                float toff = (float)blocks[b].T0;
+                double step = TimeGrid(blocks[b].Keys.Select(l => l.Select(k => k.T).ToList()).ToList(), toff, timeTol);
+                int maxIdx = step > 0 && allT.Count > 0 ? allT.Max(t => (int)Math.Round((t - toff) / step)) : 0;
+                int ttype = step > 0 && allT.All(t => t >= toff - 1e-6) ? (maxIdx <= 255 ? 1 : maxIdx <= 65535 ? 2 : 0) : 0;
                 buf.AddRange(new byte[12]);
-                SetU16(tb, 0);
+                SetU16(tb, ttype);
                 SetU16(tb + 2, herms.Count);
-                SetU32(tb + 4, (uint)BitConverter.SingleToInt32Bits(0f));
-                SetU32(tb + 8, (uint)BitConverter.SingleToInt32Bits(0.0010681152f));
+                SetU32(tb + 4, (uint)BitConverter.SingleToInt32Bits(ttype == 0 ? 0f : toff));
+                SetU32(tb + 8, (uint)BitConverter.SingleToInt32Bits(ttype == 0 ? 0.0010681152f : (float)step));
                 int hdr0 = (tb + 15) & ~3;
                 while (buf.Count < hdr0) buf.Add(0);
                 int first = 0;
@@ -512,7 +688,13 @@ namespace Nautilus2027.Formats.Home
                 }
                 int times0 = (buf.Count + 15) & ~15;
                 while (buf.Count < times0) buf.Add(0);
-                for (int c = 0; c < herms.Count; c++) foreach (var k in blocks[b].Keys[c]) AddF32(k.T);
+                foreach (var t in blocks[b].Keys.SelectMany(l => l.Select(k => k.T)))
+                {
+                    int idx = ttype == 0 ? 0 : (int)Math.Round((t - toff) / step);
+                    if (ttype == 0) AddF32(t);
+                    else if (ttype == 1) buf.Add((byte)idx);
+                    else AddU16((ushort)idx);
+                }
                 Pad(16);
                 int end = buf.Count;
                 SetU32(tbi + 12 * b, (uint)BitConverter.SingleToInt32Bits((float)blocks[b].T0));
@@ -520,12 +702,49 @@ namespace Nautilus2027.Formats.Home
                 SetRel(tbi + 12 * b + 8, end);
             }
             // header pointers: the same targets as the kit's writer (and the shipped clips it was matched to)
-            foreach (var (o, t) in new[] { (0x14, cnst), (0x18, tbi), (0x1C, tbi), (0x20, loco), (0x24, itab), (0x28, names), (0x2C, ci0), (0x30, itab), (0x34, herm),
-                                          (0x38, halfArr), (0x3C, packedHermite ? bitsArr : 0), (0x40, specs), (0x44, specIdx), (0x48, xf), (0x4C, xfIdx) })
+            foreach (var (o, t) in new[] { (0x14, cnst), (0x18, cIdx != 0 ? cIdx : tbi), (0x1C, tbi), (0x20, loco), (0x24, itab), (0x28, names), (0x2C, ci0), (0x30, itab), (0x34, herm),
+                                          (0x38, halfArr), (0x3C, bitsArr), (0x40, specs), (0x44, specIdx), (0x48, xf), (0x4C, xfIdx) })
                 SetRel(o, t);
             if (itab > MaxSpuDmaIn)
                 throw new InvalidDataException($"the clip's header block is {itab:N0} bytes; Home's animator copies at most {MaxSpuDmaIn:N0} (GpAnimatorUpdate::kAnimClipDefMaxSize)");
             return buf.ToArray();
+        }
+
+        /// <summary>The largest regular step every time sits on (t = offset + i * step, in float as the runtime computes it),
+        /// or 0 when there is none.</summary>
+        private static double TimeGrid(List<List<double>> channels, float offset, double tol)
+        {
+            var ts = channels.SelectMany(c => c).Distinct().OrderBy(t => t).ToList();
+            if (ts.Count < 2) return 0;
+            double minGap = double.MaxValue;
+            for (int i = 1; i < ts.Count; i++) if (ts[i] - ts[i - 1] > 1e-6) minGap = Math.Min(minGap, ts[i] - ts[i - 1]);
+            var cands = new List<double> { 1 / 24.0, 1 / 25.0, 1 / 30.0, 1 / 48.0, 1 / 50.0, 1 / 60.0, 1 / 120.0, 1 / 240.0 };
+            if (minGap < double.MaxValue) for (int d = 1; d <= 8; d++) cands.Add(minGap / d);
+            foreach (double s0 in cands.Where(c => c > 1e-4).Distinct().OrderByDescending(c => c))
+            {
+                // refine the step on the times themselves (game clips use steps like 0.0083332 rather than 1/120)
+                double num = 0, den = 0;
+                foreach (var t in ts) { double i0 = Math.Round((t - offset) / s0); num += i0 * (t - offset); den += i0 * i0; }
+                double s = den > 0 ? num / den : s0;
+                if (Math.Abs(s / s0 - 1) > 1e-3) s = s0;
+                float sf = (float)s;
+                bool ok = true;
+                // two keys of one channel on one step (a step key a hair after the one before) can't be told apart
+                foreach (var ch in channels)
+                {
+                    for (int k = 1; k < ch.Count && ok; k++)
+                        if (Math.Round((ch[k] - offset) / sf) <= Math.Round((ch[k - 1] - offset) / sf)) ok = false;
+                    if (!ok) break;
+                }
+                foreach (var t in ts)
+                {
+                    if (!ok) break;
+                    double i = Math.Round((t - offset) / sf);
+                    if (i < 0 || i > 65535 || Math.Abs(offset + (float)i * sf - t) > tol) { ok = false; break; }
+                }
+                if (ok) return sf;
+            }
+            return 0;
         }
 
         private sealed class AniBitWriter
@@ -545,6 +764,11 @@ namespace Nautilus2027.Formats.Home
                 }
             }
 
+            public void AlignTo(int bits)
+            {
+                while (BitCount % bits != 0) WriteBits(0, Math.Min(32, bits - BitCount % bits));
+            }
+
             public void WriteFloat32(double value)
             {
                 float f = (float)value;
@@ -562,7 +786,7 @@ namespace Nautilus2027.Formats.Home
         }
 
         /// <summary>One timeblock, or several when the key / time counts would overflow a block's 16-bit indices.</summary>
-        private static List<Block> SplitBlocks(List<AniChannel> herms, double duration)
+        private static List<Block> SplitBlocks(List<AniChannel> herms, double duration, double grid = 0)
         {
             long total = herms.Sum(h => (long)h.Keys.Count);
             int maxPerChannel = herms.Count == 0 ? 0 : herms.Max(h => h.Keys.Count);
@@ -574,6 +798,8 @@ namespace Nautilus2027.Formats.Home
             for (int b = 0; b < nb; b++)
             {
                 double t0 = end * b / nb, t1 = end * (b + 1) / nb;
+                // block edges on the key grid, so each block's times stay byte / short steps
+                if (grid > 0) { t0 = (float)(Math.Round(t0 / grid) * (float)grid); t1 = b == nb - 1 ? t1 : (float)(Math.Round(t1 / grid) * (float)grid); }
                 var blk = new Block { T0 = t0, T1 = t1 };
                 foreach (var h in herms)
                 {

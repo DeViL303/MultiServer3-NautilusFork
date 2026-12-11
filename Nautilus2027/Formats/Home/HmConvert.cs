@@ -13,6 +13,8 @@ namespace Nautilus2027.Formats.Home
     {
         public string ModelName = "MODEL";
         public ushort Version = 0x0103;
+        /// <summary>Write the old MR04 model type instead of HM.</summary>
+        public bool LegacyMr04;
         /// <summary>Home path the MDL uses for its textures; {name} becomes the model name.</summary>
         public string TexPrefix = "\\{name}\\TEXTURES\\";
         /// <summary>auto | full | noscale</summary>
@@ -325,7 +327,7 @@ namespace Nautilus2027.Formats.Home
             var s = pl.Settings;
             var res = new BuildResult();
             var log = res.Log;
-            var model = new HmModel { Version = s.Version };
+            var model = new HmModel { Version = s.Version, LegacyMr04 = s.LegacyMr04 };
             var matIndex = new Dictionary<int, int>();
             foreach (var m in pl.Materials)
             {

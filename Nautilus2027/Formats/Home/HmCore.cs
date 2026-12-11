@@ -98,6 +98,8 @@ namespace Nautilus2027.Formats.Home
         public ushort Version = 0x0103;
         public uint Skeleton, Word8;
         public float[] ModelBound;        // null = none
+        /// <summary>Write as the old MR04 model type (older HDK, THE_HUB.MDL) instead of HM.</summary>
+        public bool LegacyMr04;
         public List<HmMaterial> Materials = new List<HmMaterial>();
         public List<HmMesh> Meshes = new List<HmMesh>();
     }
@@ -430,6 +432,7 @@ namespace Nautilus2027.Formats.Home
         /// <summary>Serialize a model (meshes must not need skinning data beyond blend weights/indices in the vertices).</summary>
         public static byte[] WriteMdl(HmModel m)
         {
+            if (m.LegacyMr04) return LegacyMdl04Writer.Write(m);
             for (int i = 0; i < m.Meshes.Count; i++)
             {
                 var me = m.Meshes[i];
@@ -1067,6 +1070,7 @@ namespace Nautilus2027.Formats.Home
         /// <summary>Sanity checks on written MDL bytes; returns the problems found (empty = OK).</summary>
         public static List<string> Verify(byte[] bytes)
         {
+            if (LegacyMdl04Reader.LooksLike(bytes)) return LegacyMdl04Writer.Verify(bytes);
             var errs = new List<string>();
             HmModel m;
             try { m = ReadMdl(bytes, false); }

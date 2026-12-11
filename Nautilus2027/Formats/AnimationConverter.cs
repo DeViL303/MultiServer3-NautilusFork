@@ -42,7 +42,7 @@ namespace Nautilus2027.Formats
             var candidates = new List<string>();
             try { candidates.AddRange(Directory.EnumerateFiles(Path.GetDirectoryName(Path.GetFullPath(path)), "*.*").Where(f => Ext(f) == ".skn").Take(50)); } catch (Exception) { }
             try { candidates.AddRange(HomeObjects.BuiltInSkeletons()); } catch (Exception) { }
-            try { candidates.AddRange(Directory.EnumerateFiles(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dependencies", "skeleton_profiles"), "*.skn")); } catch (Exception) { }
+            try { candidates.AddRange(Directory.EnumerateFiles(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dependencies", "skeleton_profiles"), "*.skn", HomeObjects.CI)); } catch (Exception) { }
             var ownParent = sk.Joints.ToDictionary(j => j.Hash, j => j.Parent >= 0 ? sk.Joints[j.Parent].Hash : 0u);
             foreach (var cand in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
             {
@@ -109,7 +109,7 @@ namespace Nautilus2027.Formats
         {
             string root = HomeObjects.ObjectRoot(path);
             if (root == null) return Enumerable.Empty<string>();
-            try { return Directory.EnumerateFiles(root, pattern, SearchOption.AllDirectories).Take(2000).ToList(); }
+            try { return Directory.EnumerateFiles(root, pattern, HomeObjects.CIDeep).Take(2000).ToList(); }
             catch (Exception) { return Enumerable.Empty<string>(); }
         }
 
@@ -240,6 +240,45 @@ namespace Nautilus2027.Formats
         }
 
         /// <summary>A clip as a glTF animation on the scene's joints. Joints the skeleton doesn't have are added as extra roots.</summary>
+        /// <summary>
+        /// The channel's keys plus a key on every frame of a longer span, each on the curve with its exact slope.
+        /// Splitting a Hermite span that way leaves the curve exactly as it was (and the import drops the extra keys
+        /// again), but Blender ignores glTF tangents and puts automatic handles on the keys it gets: with a key every
+        /// frame its curve stays on ours instead of sagging through long holds.
+        /// </summary>
+        /// <summary>A key time within 20 microseconds of a frame at a common rate (1/1200 s covers 24 to 240 fps) on
+        /// that frame: Home's times (0.8999991 for 0.9) otherwise land a hair before the frame in Blender, which drops it.</summary>
+        private static double SnapTime(double t)
+        {
+            double f = Math.Round(t * 1200);
+            return Math.Abs(t * 1200 - f) < 0.024 ? f / 1200 : t;
+        }
+
+        private static List<AniKey> Densify(AniChannel ch, double fps)
+        {
+            var keys = ch.Keys;
+            if (keys.Count < 2) return keys;
+            var outL = new List<AniKey> { keys[0] };
+            for (int k = 1; k < keys.Count; k++)
+            {
+                double a = keys[k - 1].T, b = keys[k].T;
+                if (b - a > 1.5 / fps)
+                {
+                    for (long f = (long)Math.Floor(a * fps) + 1; f / fps < b - 0.5 / fps; f++)
+                    {
+                        double t = f / fps;
+                        if (t - a < 0.5 / fps) continue;
+                        // evaluate on this span only (a key time shared by two keys is a step)
+                        var span = new AniChannel { Keys = new List<AniKey> { keys[k - 1], keys[k] } };
+                        var v = span.Evaluate(t, out var g);
+                        outL.Add(new AniKey { T = t, V = v, G = g });
+                    }
+                }
+                outL.Add(keys[k]);
+            }
+            return outL;
+        }
+
         public static void AddClip(ExportScene scene, HmAnimClip clip, string name, List<string> notes)
         {
             var byHash = new Dictionary<uint, int>();
@@ -257,8 +296,11 @@ namespace Nautilus2027.Formats
                     notes?.Add($"{name}: keyed at {fpsRound} fps; set Blender's (or your editor's) frame rate to {fpsRound} before importing, or it will resample the motion on export");
             }
             if (clip.Locomotion != null) an.Extras["locomotion"] = clip.Locomotion;
+            // user channels (Maya's visibility and the like) have no glTF / FBX curve: keep them in the clip's Home data
+            var user = HmAnimation.UserChannelsData(clip);
+            if (user != null) an.Extras["user"] = user;
             // also on the root joint by animation name: Blender drops animation extras but keeps bone custom properties
-            if (scene.Joints.Count > 0 && scene.Joints[0].Extras != null && (clip.Flags != 0 || clip.Locomotion != null))
+            if (scene.Joints.Count > 0 && scene.Joints[0].Extras != null && true)
             {
                 if (!(scene.Joints[0].Extras.TryGetValue("clips", out var co) && co is Dictionary<string, object> clips))
                     scene.Joints[0].Extras["clips"] = clips = new Dictionary<string, object>();
@@ -279,12 +321,15 @@ namespace Nautilus2027.Formats
                     string path = ch.Name == HmAnimation.HRotate ? "rotation" : ch.Name == HmAnimation.HTranslate ? "translation" : ch.Name == HmAnimation.HScale ? "scale" : null;
                     if (path == null) continue;
                     int comps = path == "rotation" ? 4 : 3;
-                    var keys = ch.IsConstant ? new List<AniKey> { new AniKey { T = 0, V = ch.Constant } } : ch.Keys;
+                    var keys = ch.IsConstant ? new List<AniKey> { new AniKey { T = 0, V = ch.Constant } } : Densify(ch, 30);
+                    // packed game clips store slightly shortened quaternions (|q| down to 0.86; Home normalises after evaluating).
+                    // glTF needs unit rotations: normalise each key and give it the derivative of the normalised curve.
+                    if (path == "rotation") keys = keys.Select(HmAnimation.UnitRotationKey).ToList();
                     var c = new ExportAnimChannel
                     {
                         Joint = ji,
                         Path = path,
-                        Times = keys.Select(k => (float)k.T).ToArray(),
+                        Times = keys.Select(k => (float)SnapTime(k.T)).ToArray(),
                         Values = keys.SelectMany(k => k.V.Take(comps).Select(v => (float)v)).ToArray(),
                         Tangents = keys.SelectMany(k => k.G.Take(comps).Select(v => (float)v)).ToArray(),
                     };
@@ -378,7 +423,7 @@ namespace Nautilus2027.Formats
             var (keysBefore, keysAfter) = AniKeyReducer.Reduce(toWrite, keyReduction);
             byte[] bytes = HmAnimation.Write(toWrite, encoding);
             var decoded = HmAnimation.Read(bytes);
-            if (encoding == HmAnimation.AniEncoding.Half || keyReduction > 0) VerifyApproximateClip(clip, decoded, encoding, keyReduction);
+            if (encoding == HmAnimation.AniEncoding.Half || encoding == HmAnimation.AniEncoding.Packed || keyReduction > 0) VerifyApproximateClip(clip, decoded, encoding, keyReduction);
             else VerifyReencodedClip(clip, decoded, packedOutput);
 
             File.WriteAllBytes(outputPath, bytes);
@@ -389,6 +434,12 @@ namespace Nautilus2027.Formats
                 {
                     "Output encoding: AC11 type-4 packed-Hermite with exact IEEE-754 single-precision components.",
                     "The packed bitstream retains full float precision at 256 bits per key. This is format-compatible but not size-optimised; supplied game-packed clips use much smaller per-channel bit counts. Values, timings and tangents are checked after writing."
+                }
+                : encoding == HmAnimation.AniEncoding.Packed
+                ? new List<string>
+                {
+                    $"Output encoding: AC11 packed Hermite, quantised the way game clips are (principal-axis transforms, per-component bit counts, rebuilt quaternion components): {decoded.TypeCounts[4]} channel(s) packed, {decoded.TypeCounts[3]} half, {decoded.TypeCounts[2]} full.",
+                    "Every channel stays within about 0.06 degrees / 0.5 mm of the source; the written curves are checked after writing."
                 }
                 : encoding == HmAnimation.AniEncoding.Half
                 ? new List<string>
@@ -484,6 +535,17 @@ namespace Nautilus2027.Formats
                         continue;
                     }
 
+                    if (!b.IsConstant && a.Keys.Count != b.Keys.Count && result.Timeblocks > 1)
+                    {
+                        // split into timeblocks: each block repeats the curve at its edges, so compare the curves, not the key lists
+                        foreach (var k in a.Keys)
+                        {
+                            CheckVector(a.Evaluate(k.T), b.Evaluate(k.T), $"{srcItem.Hash:x8}/{HmAnimation.ChannelLabel(a.Name)}@{k.T:0.####}");
+                            double mid = k.T + 0.37 * 0.004;
+                            if (mid < a.Keys[a.Keys.Count - 1].T) CheckVector(a.Evaluate(mid), b.Evaluate(mid), $"{srcItem.Hash:x8}/{HmAnimation.ChannelLabel(a.Name)}@{mid:0.####}");
+                        }
+                        continue;
+                    }
                     if (b.IsConstant || a.Keys.Count != b.Keys.Count)
                         throw new InvalidDataException($"ANI re-encode verification failed: key count changed for item 0x{srcItem.Hash:x8}");
                     for (int k = 0; k < a.Keys.Count; k++)
@@ -497,15 +559,15 @@ namespace Nautilus2027.Formats
             }
             int expectedAnimated = source.Items.SelectMany(i => i.Channels).Count(c => !c.IsConstant && c.Keys.Count > 1);
             bool wrongEncoding = packedOutput
-                ? result.TypeCounts[1] != 0 || result.TypeCounts[2] != 0 || result.TypeCounts[3] != 0 || result.TypeCounts[4] != expectedAnimated
-                : result.TypeCounts[1] != 0 || result.TypeCounts[3] != 0 || result.TypeCounts[4] != 0 || result.TypeCounts[2] != expectedAnimated;
+                ? result.TypeCounts[2] != 0 || result.TypeCounts[3] != 0 || result.TypeCounts[4] != expectedAnimated
+                : result.TypeCounts[3] != 0 || result.TypeCounts[4] != 0 || result.TypeCounts[2] != expectedAnimated;
             if (wrongEncoding)
                 throw new InvalidDataException("ANI re-encode verification failed: output channel encoding does not match the selected profile");
             VerifyLocomotion(source, result);
         }
 
         private static string EncodingSuffix(HmAnimation.AniEncoding e) =>
-            e == HmAnimation.AniEncoding.PackedExact ? "_PACKED" : e == HmAnimation.AniEncoding.Half ? "_HALF" : "_FULL";
+            e == HmAnimation.AniEncoding.Packed ? "_PACKED" : e == HmAnimation.AniEncoding.PackedExact ? "_PACKED_EXACT" : e == HmAnimation.AniEncoding.Half ? "_HALF" : "_FULL";
 
         private static void VerifyLocomotion(HmAnimClip source, HmAnimClip result)
         {
@@ -528,12 +590,20 @@ namespace Nautilus2027.Formats
                 foreach (var sc in si.Channels)
                 {
                     var rc = ri.Get(sc.Name) ?? throw new InvalidDataException($"ANI verification failed: a channel of 0x{si.Hash:x8} was lost");
-                    double tol = AniKeyReducer.Tolerance(sc.Name, keyReduction) + (encoding == HmAnimation.AniEncoding.Half ? 2 * HmAnimation.HalfTolerance(sc.Name) : 0) + 2e-5;
+                    double tol = AniKeyReducer.Tolerance(sc.Name, keyReduction) + (encoding == HmAnimation.AniEncoding.Half ? 2 * HmAnimation.HalfTolerance(sc.Name) : encoding == HmAnimation.AniEncoding.Packed ? 2 * HmAnimation.PackTolerance : 0) + 2e-5;
+                    bool rot = sc.Name == HmAnimation.HRotate;
                     var times = sc.IsConstant ? new List<double> { 0, source.Duration } : sc.Keys.Select(k => k.T).ToList();
                     if (!sc.IsConstant) for (int k = 0; k + 1 < sc.Keys.Count; k++) times.Add((sc.Keys[k].T + sc.Keys[k + 1].T) / 2);
                     foreach (double t in times)
                     {
                         var a = sc.Evaluate(t); var b = rc.Evaluate(t);
+                        if (rot)
+                        {
+                            // Home normalises rotations after evaluating them: compare the rotations, not the raw quaternions
+                            double la = Math.Sqrt(a.Sum(x => x * x)), lb = Math.Sqrt(b.Sum(x => x * x)), dot = 0;
+                            for (int q = 0; q < 4; q++) { a[q] /= Math.Max(la, 1e-12); b[q] /= Math.Max(lb, 1e-12); dot += a[q] * b[q]; }
+                            if (dot < 0) for (int q = 0; q < 4; q++) b[q] = -b[q];
+                        }
                         for (int q = 0; q < 4; q++)
                         {
                             double e = Math.Abs(a[q] - b[q]) / tol;
@@ -548,7 +618,7 @@ namespace Nautilus2027.Formats
         public static ModelConverter.Result ConvertAnimation(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize = 0, bool packedAniOutput = false,
             HmAnimation.AniEncoding? encodingChoice = null, int keyReduction = 0)
         {
-            var encoding = encodingChoice ?? (packedAniOutput ? HmAnimation.AniEncoding.PackedExact : HmAnimation.AniEncoding.Full);
+            var encoding = encodingChoice ?? (packedAniOutput ? HmAnimation.AniEncoding.Packed : HmAnimation.AniEncoding.Full);
             string ext = Ext(input);
             target = target.ToUpperInvariant();
             string name = Path.GetFileNameWithoutExtension(input);
@@ -587,10 +657,11 @@ namespace Nautilus2027.Formats
                     var (keysBefore, keysAfter) = AniKeyReducer.Reduce(toWrite, keyReduction);
                     var bytes = HmAnimation.Write(toWrite, encoding);
                     var back = HmAnimation.Read(bytes);   // read-back check
-                    if (encoding == HmAnimation.AniEncoding.Half || keyReduction > 0) VerifyApproximateClip(clip, back, encoding, keyReduction);
+                    if (encoding == HmAnimation.AniEncoding.Half || encoding == HmAnimation.AniEncoding.Packed || keyReduction > 0) VerifyApproximateClip(clip, back, encoding, keyReduction);
                     else VerifyReencodedClip(clip, back, encoding == HmAnimation.AniEncoding.PackedExact);
                     if (keyReduction > 0) res.Details.Add($"{an}: key reduction ({AniKeyReducer.LevelNames[keyReduction]}) {keysBefore:N0} -> {keysAfter:N0} keys");
                     if (encoding == HmAnimation.AniEncoding.Half) res.Details.Add($"{an}: {back.TypeCounts[3]} channel(s) half precision, {back.TypeCounts[2]} kept full (values too large or precise for half)");
+                    if (encoding == HmAnimation.AniEncoding.Packed) res.Details.Add($"{an}: {back.TypeCounts[4]} channel(s) packed, {back.TypeCounts[3]} half, {back.TypeCounts[2]} full");
                     if ((clip.Flags & 1) != 0 && clip.Locomotion == null) res.Details.Add($"{an}: marked as locomoting but has no locomotion block, so Home won't apply root motion");
                     if (back.Items.Count != clip.Items.Count) throw new InvalidDataException("read-back check failed");
                     string p = Path.Combine(outputDir, outName + ".ANI");

@@ -906,13 +906,49 @@ namespace Nautilus2027.Formats.Home
                 float end = an.Channels.Where(c => c.Times != null && c.Times.Length > 0).Select(c => c.Times[c.Times.Length - 1]).DefaultIfEmpty(0).Max();
                 if (an.Extras != null && an.Extras.TryGetValue("duration", out var dv) && dv is float df && df > end) end = df;
                 int frames = Math.Max(1, (int)Math.Ceiling(end * 30 - 1e-6));
-                var times = Enumerable.Range(0, frames + 1).Select(f => Math.Min(end, f / 30.0)).ToArray();
+                // a 30 fps grid plus every source key time, so short events between frames (a scale blink of a few ms) survive
+                var grid = Enumerable.Range(0, frames + 1).Select(f => Math.Min(end, f / 30.0))
+                    .Concat(an.Channels.Where(c => c.Times != null).SelectMany(c => c.Times.Select(t => (double)t)).Where(t => t >= 0 && t <= end))
+                    .OrderBy(t => t).ToList();
+                var tl = new List<double>();
+                foreach (var t in grid) if (tl.Count == 0 || t - tl[tl.Count - 1] > 0.0005) tl.Add(t);
+                if (end - tl[tl.Count - 1] > 0.0005) tl.Add(end);
+                else tl[tl.Count - 1] = end;
+                // FBX keys are linear: split a span where a curve bends away from the straight line (fast spins, blinks)
+                var curves = an.Channels.Where(c => c.Times != null && c.Times.Length > 1).ToList();
+                bool Bends(double a, double b)
+                {
+                    double m = 0.5 * (a + b);
+                    foreach (var c in curves)
+                    {
+                        int comps = c.Path == "rotation" ? 4 : 3;
+                        double[] va = SampleChannel(c, comps, a), vb = SampleChannel(c, comps, b), vm = SampleChannel(c, comps, m);
+                        double sign = comps == 4 && va.Zip(vb, (x, y) => x * y).Sum() < 0 ? -1 : 1;
+                        for (int i = 0; i < comps; i++)
+                            if (Math.Abs(vm[i] - 0.5 * (va[i] + sign * vb[i])) > 0.0005) return true;
+                    }
+                    return false;
+                }
+                for (int pass = 0; pass < 3 && curves.Count > 0 && tl.Count < 20000; pass++)
+                {
+                    var refined = new List<double> { tl[0] };
+                    for (int k = 1; k < tl.Count; k++)
+                    {
+                        if (tl[k] - tl[k - 1] > 0.002 && Bends(tl[k - 1], tl[k])) refined.Add(0.5 * (tl[k - 1] + tl[k]));
+                        refined.Add(tl[k]);
+                    }
+                    if (refined.Count == tl.Count) break;
+                    tl = refined;
+                }
+                var times = tl.ToArray();
                 var ktimes = times.Select(t => (long)Math.Round(t * KTimePerSecond)).ToArray();
                 long stack = Id(), layer = Id();
                 var sprops = Ns(Prop("LocalStop", "KTime", "Time", "", L_(ktimes[ktimes.Length - 1])), Prop("ReferenceStop", "KTime", "Time", "", L_(ktimes[ktimes.Length - 1]))).ToList();
                 sprops.AddRange(HomeUserProps(an.Extras, ("duration", false, false), ("flags", false, true)));
                 if (an.Extras != null && an.Extras.TryGetValue("locomotion", out var lo) && lo is float[] lf && lf.Length == 16)
                     sprops.Add(Prop("home_locomotion", "KString", "", "U", S(string.Join(",", lf.Select(f => f.ToString("R", CultureInfo.InvariantCulture))))));
+                if (an.Extras != null && an.Extras.TryGetValue("user", out var uo) && uo != null)
+                    sprops.Add(Prop("home_user", "KString", "", "U", S(JsonSerializer.Serialize(uo, HmRoundTrip.Json))));
                 objects.Add(N("AnimationStack", Ps(L_(stack), S(Cls(an.Name, "AnimStack")), S("")), Ns(N("Properties70", null, sprops))));
                 objects.Add(N("AnimationLayer", Ps(L_(layer), S(Cls("BaseLayer", "AnimLayer")), S(""))));
                 conns.Add(N("C", Ps(S("OO"), L_(layer), L_(stack))));
