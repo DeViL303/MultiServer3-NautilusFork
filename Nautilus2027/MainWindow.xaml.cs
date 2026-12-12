@@ -88,6 +88,9 @@ namespace Nautilus2027
             _ = new Timer(AFSClass.ScheduledUpdate, null, TimeSpan.Zero, TimeSpan.FromMinutes(1440));
 
             logFlushTimer = new Timer(_ => FlushLogBuffer(), null, Timeout.Infinite, Timeout.Infinite);
+            // the format tools' detailed debug log goes to logs\debug.log, only while "Enable Debug Logs" is on
+            Nautilus2027.Formats.DebugLog.IsEnabled = () => _settings != null && _settings.SaveDebugLogToggle == SaveDebugLog.True;
+            Nautilus2027.Formats.DebugLog.Sink = LogDebugInfo;
 
             DbEditorTabView.InitializeComboBoxEventHandlers();
             this.Loaded += ArchiveToolTabView.MainWindow_Loaded;

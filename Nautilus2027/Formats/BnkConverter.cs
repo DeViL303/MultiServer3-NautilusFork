@@ -452,7 +452,7 @@ namespace Nautilus2027.Formats
             return (bank, waves, dir);
         }
 
-        private static int? Int(JsonNode n) => n is JsonValue v && v.TryGetValue(out double d) && double.IsFinite(d) ? (int)d : (int?)null;
+        private static int? Int(JsonNode n) => n is JsonValue v && v.TryNum(out double d) && double.IsFinite(d) ? (int)d : (int?)null;
         private static bool? Bool(JsonNode n) => n is JsonValue v && v.TryGetValue(out bool b) ? b : (bool?)null;
         private static string Str(JsonNode n) => n is JsonValue v && v.TryGetValue(out string s) ? s : null;
 

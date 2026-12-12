@@ -114,7 +114,7 @@ namespace Nautilus2027.Formats
         {
             if (n is JsonValue v)
             {
-                if (v.TryGetValue(out double d) && double.IsFinite(d)) return d;
+                if (v.TryNum(out double d) && double.IsFinite(d)) return d;
                 if (v.TryGetValue(out string s) && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out d) && double.IsFinite(d)) return d;
             }
             return def;
@@ -480,13 +480,25 @@ namespace Nautilus2027.Formats
 
         // ------------------------------------------------------------------ convert / inspect / preview
 
-        public static ModelConverter.Result ConvertCdata(string input, string target, string outputDir, OverwriteBehavior overwrite)
+        public static ModelConverter.Result ConvertCdata(string input, string target, string outputDir, OverwriteBehavior overwrite) =>
+            ConvertCdata(input, target, outputDir, overwrite, 100);
+
+        /// <param name="scalePercent">Size in percent (0.10 to 10000, 100 = as it is): the sky and its sprites, about the world origin.</param>
+        public static ModelConverter.Result ConvertCdata(string input, string target, string outputDir, OverwriteBehavior overwrite, double scalePercent)
         {
             target = target.ToUpperInvariant();
+            double scale = Home.HmScale.FactorFromPercent(scalePercent);
             string ext = Ext(input);
-            if (("." + target.ToLowerInvariant()) == ext) throw new NotSupportedException("The file is already " + target + ".");
+            if (scale == 1 && ("." + target.ToLowerInvariant()) == ext) throw new NotSupportedException("The file is already " + target + " (set a scale other than 100 to scale it).");
             var notes = new List<string>();
             var (doc, atmosBytes, atmosName) = LoadCdataDoc(input, notes);
+            if (scale != 1)
+            {
+                // the sprites are stored relative to their cloud's radius, so the sky (positions, radii) carries the scale
+                HmAtmos.Scale(doc, scale, notes);
+                HmAtmos.WriteCdata(doc);   // settles counts / addresses before the sky text is taken
+                atmosBytes = HmAtmos.AtmosBytes(doc);
+            }
             string name = StemOf(atmosName).ToUpperInvariant();
             Directory.CreateDirectory(outputDir);
             var r = new ModelConverter.Result();
@@ -516,7 +528,8 @@ namespace Nautilus2027.Formats
                     File.WriteAllBytes(Path.Combine(outputDir, outName + ".ATMOS"), sky);
                     r.OutputPath = p; r.Renamed = renamed;
                     r.Summary = $"{sprites} sprite(s) in {clouds} cloud(s), {cdata.Length:N0} bytes";
-                    r.Details.Add(sky.AsSpan().SequenceEqual(atmosBytes)
+                    r.Details.Add(scale != 1 ? $"{outName}.ATMOS written beside it, scaled with the sprites: use the two together"
+                        : sky.AsSpan().SequenceEqual(atmosBytes)
                         ? $"{outName}.ATMOS written beside it (unchanged)"
                         : $"{outName}.ATMOS written beside it with the new sprite counts / addresses: use the two together");
                     break;

@@ -14,14 +14,19 @@
     </UserControl.Resources>
 
     <StackPanel Background="#242424">
+        <!-- Settings above, logs below: both logs start on the same line and are the same size -->
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
 
-            <!-- Left Side: Video Tool -->
-            <StackPanel Grid.Column="0" HorizontalAlignment="Center">
+            <!-- Left Side: Video Tool (settings) -->
+            <StackPanel Grid.Column="0" Grid.Row="0" HorizontalAlignment="Center">
                 <TextBlock Text="Video Converter for Home" Style="{StaticResource ToolTitleTextBlockStyle}" />
 
                 <Border x:Name="VideoDragArea" Style="{StaticResource DragAreaStyle2}" MouseLeftButtonUp="VideoBrowseButton_Click">
@@ -73,44 +78,51 @@
                     <Button x:Name="videoConvertButton" Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ConvertVideoButton_Click" />
                     <Button x:Name="videoClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearVideoButton_Click" />
                 </StackPanel>
-
-                <!-- File List Box -->
-                <TextBox x:Name="VideoTextBox" Height="420" AllowDrop="True" Style="{StaticResource FileListTextBoxStyle}" VerticalScrollBarVisibility="Auto" />
             </StackPanel>
 
-            <!-- Right Side: BNK Unpacker -->
-            <StackPanel Grid.Column="1" HorizontalAlignment="Center">
-                <TextBlock Text="BNK Audio Packer / Unpacker" Style="{StaticResource ToolTitleTextBlockStyle}" />
-                <Border x:Name="BNKUnpackerDragArea" Style="{StaticResource DragAreaStyle2}" Drop="BNKUnpackerDragDropHandler" MouseLeftButtonUp="ClickToBrowseHandlerBNKUnpacker">
-                    <TextBlock x:Name="BNKUnpackerDragAreaText" Text="Drag Folders, BNK / SBlk-compatible SMT Files or Unpacked .bnk.json Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}" />
-                </Border>
-
-                <!-- Export format and combined-output options -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,24,0,0" Width="470">
-                    <TextBlock Text="WAV:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="4,8" VerticalAlignment="Center" />
-                    <RadioButton x:Name="BNKRadioButtonWAV" GroupName="BNKOutputFormat" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" />
-                    <TextBlock Text="MP3:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="10,8,4,8" VerticalAlignment="Center" />
-                    <RadioButton x:Name="BNKRadioButtonMP3" GroupName="BNKOutputFormat" Style="{StaticResource ModernRadioButtonStyle}" />
-                    <TextBlock Text="Combine all:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="18,8,4,8" VerticalAlignment="Center" />
-                    <CheckBox x:Name="BNKCombineAllCheckBox" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center"
-                              ToolTip="Concatenate the bank's waves, in bank order, into one WAV or MP3 listening file. The original bank remains available for repacking." />
+            <!-- Right Side: BNK Unpacker (settings); its buttons sit at the bottom, level with the video buttons -->
+            <DockPanel Grid.Column="1" Grid.Row="0" HorizontalAlignment="Center" LastChildFill="False">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Text="BNK Audio Packer / Unpacker" Style="{StaticResource ToolTitleTextBlockStyle}" />
+                    <Border x:Name="BNKUnpackerDragArea" Style="{StaticResource DragAreaStyle2}" Drop="BNKUnpackerDragDropHandler" MouseLeftButtonUp="ClickToBrowseHandlerBNKUnpacker">
+                        <TextBlock x:Name="BNKUnpackerDragAreaText" Text="Drag Folders, BNK / SBlk-compatible SMT Files or Unpacked .bnk.json Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}" />
+                    </Border>
+                    <!-- Export format -->
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0">
+                        <TextBlock Text="WAV:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="4,4" VerticalAlignment="Center" />
+                        <RadioButton x:Name="BNKRadioButtonWAV" GroupName="BNKOutputFormat" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" />
+                        <TextBlock Text="MP3:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="10,4,4,4" VerticalAlignment="Center" />
+                        <RadioButton x:Name="BNKRadioButtonMP3" GroupName="BNKOutputFormat" Style="{StaticResource ModernRadioButtonStyle}" />
+                    </StackPanel>
+                    <!-- Combined output -->
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4,0,4">
+                        <TextBlock Text="Combine all:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="4,4" VerticalAlignment="Center" />
+                        <CheckBox x:Name="BNKCombineAllCheckBox" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center"
+                                  ToolTip="Concatenate the bank's waves, in bank order, into one WAV or MP3 listening file. The original bank remains available for repacking." />
+                    </StackPanel>
                 </StackPanel>
-
-                <!-- Buttons Row -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                    <Button Content="Unpack and Map" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="BNKUnpackerExecuteButtonClick"
-                            ToolTip="Export each wave as WAV / MP3, or tick Combine all to create one listening file. MP3 encoding requires ffmpeg.exe in dependencies. The original bank and NAME.bnk.json are also saved."/>
-                    <Button Content="Repack" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="BNKRepackButtonClick"
-                            ToolTip="Each listed NAME.bnk.json (from Unpack) -&gt; NAME.BNK in Audio\Repacked. Edited WAVs and MP3s are encoded back to the bank's original codec; unchanged WAVs and MP3 exports are preserved byte-for-byte."/>
-                    <Button Content="Inspect" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="BNKInspectButtonClick"
-                            ToolTip="List the waves of each listed bank: name, codec, rate, length, looping"/>
-                    <Button Content="Preview" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="BNKPreviewButtonClick"
-                            ToolTip="Open a popup listing every wave found in the listed BNK / compatible SMT files, with a Play button for each."/>
-                    <Button x:Name="BNKUnpackerClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearBNKUnpackerListHandler" />
+                <StackPanel DockPanel.Dock="Bottom">
+                    <!-- Buttons Row -->
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <Button Content="Unpack and Map" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="BNKUnpackerExecuteButtonClick"
+                                ToolTip="Export each wave as WAV / MP3, or tick Combine all to create one listening file. MP3 encoding requires ffmpeg.exe in dependencies. The original bank and NAME.bnk.json are also saved."/>
+                        <Button Content="Repack" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="BNKRepackButtonClick"
+                                ToolTip="Each listed NAME.bnk.json (from Unpack) -&gt; NAME.BNK in Audio\Repacked. Edited WAVs and MP3s are encoded back to the bank's original codec; unchanged WAVs and MP3 exports are preserved byte-for-byte."/>
+                        <Button Content="Inspect" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="BNKInspectButtonClick"
+                                ToolTip="List the waves of each listed bank: name, codec, rate, length, looping"/>
+                        <Button Content="Preview" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="BNKPreviewButtonClick"
+                                ToolTip="Open a popup listing every wave found in the listed BNK / compatible SMT files, with a Play button for each."/>
+                        <Button x:Name="BNKUnpackerClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearBNKUnpackerListHandler" />
+                    </StackPanel>
                 </StackPanel>
-                <TextBox x:Name="BNKUnpackerTextBox" local:FileDrop.Handler="BNKUnpackerDragDropHandler" Height="420" Margin="0,55,0,0" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="BNKUnpackerTextBox_MouseDoubleClick" />
+            </DockPanel>
 
-                <!-- Text Area -->
+            <!-- Logs -->
+            <StackPanel Grid.Column="0" Grid.Row="1" HorizontalAlignment="Center">
+                <TextBox x:Name="VideoTextBox" Height="420" AllowDrop="True" Style="{StaticResource FileListTextBoxStyle}" VerticalScrollBarVisibility="Auto" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Grid.Row="1" HorizontalAlignment="Center">
+                <TextBox x:Name="BNKUnpackerTextBox" local:FileDrop.Handler="BNKUnpackerDragDropHandler" Height="420" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="BNKUnpackerTextBox_MouseDoubleClick" />
             </StackPanel>
         </Grid>
     </StackPanel>

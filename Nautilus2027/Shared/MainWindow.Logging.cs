@@ -62,6 +62,9 @@ namespace Nautilus2027
                 {
                     try
                     {
+                        // the logs folder isn't shipped: without it every line was silently lost
+                        string logDir = Path.GetDirectoryName(logFilePath);
+                        if (!string.IsNullOrEmpty(logDir)) Directory.CreateDirectory(logDir);
                         using (StreamWriter sw = new StreamWriter(logFilePath, true)) // true to append data to the file
                         {
                             foreach (var message in logBuffer)

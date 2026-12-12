@@ -54,7 +54,9 @@ namespace Nautilus2027
             string target = _agfTarget;
             var overwrite = Main._settings.FileOverwriteBehavior;
             await ModelToolTab.RunConversion(AGFToolTextBox, AGFToolDragAreaText, AgfExtensions, "AGF Converter", target,
-                file => AgfRigConverter.ConvertAgf(file, target, AgfOutputDirectory(target), overwrite));
+                file => AgfRigConverter.ConvertAgf(file, target, AgfOutputDirectory(target), overwrite),
+                settings: $"target {target}, output folder {AgfOutputDirectory(target)}",
+                describe: AgfRigConverter.DescribeAgf);
         }
 
         private async void AgfInspectButton_Click(object sender, RoutedEventArgs e) =>
@@ -85,7 +87,9 @@ namespace Nautilus2027
             string target = _rigTarget;
             var overwrite = Main._settings.FileOverwriteBehavior;
             await ModelToolTab.RunConversion(RIGToolTextBox, RIGToolDragAreaText, RigExtensions, "RIG Converter", target,
-                file => AgfRigConverter.ConvertRig(file, target, RigOutputDirectory(target), overwrite));
+                file => AgfRigConverter.ConvertRig(file, target, RigOutputDirectory(target), overwrite),
+                settings: $"target {target}, output folder {RigOutputDirectory(target)}",
+                describe: AgfRigConverter.DescribeRig);
         }
 
         private async void RigInspectButton_Click(object sender, RoutedEventArgs e) =>
@@ -108,11 +112,12 @@ namespace Nautilus2027
                 foreach (var file in files)
                 {
                     try { sb.Append(describe(file)); }
-                    catch (Exception ex) { sb.AppendLine($"-- ERROR: {Path.GetFileName(file)}: {ex.Message}"); }
+                    catch (Exception ex) { sb.AppendLine($"-- ERROR: {Path.GetFileName(file)}: {ex.Message}"); DebugLog.Error("AGF / RIG Inspect", "inspect " + file, ex); }
                 }
                 return sb.ToString();
             });
             FileListTools.AppendReport(list, report);
+            ModelToolTab.LogInspect("AGF / RIG Inspect", files, report);
             TemporaryMessageHelper.ShowTemporaryMessage(dragText, $"Inspected {files.Count} file(s)", 3000);
         }
 

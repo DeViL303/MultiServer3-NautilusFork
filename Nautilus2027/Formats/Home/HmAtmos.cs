@@ -87,6 +87,64 @@ namespace Nautilus2027.Formats.Home
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         public static string F6(double v) => v.ToString("F6", Inv);
 
+        // ------------------------------------------------------------------ scale
+
+        /// <summary>
+        /// Lengths in a sky, by element (attribute names from the 1.82 eboot's ATMOS reader). Colours, brightness, sun
+        /// direction and size (an angle), cone curvature and texture settings have no length and are left alone.
+        /// </summary>
+        private static readonly (string Element, string[] Numbers, string[] Vectors)[] Lengths =
+        {
+            ("SceneFog", new[] { "fogStart", "fogEnd" }, new string[0]),
+            ("ExpHeightFog", new[] { "fogHeight", "fogHeightOffset" }, new string[0]),
+            ("ParticleCloudDome", new[] { "domeHeight", "domeInnerRadius", "domeOuterRadius", "windVelocity" }, new string[0]),
+            ("ParticleCloud", new[] { "geomBoundSphereRadius", "spriteSize", "cullingSphereRadius", "domeYOffset", "groundShadowOffset", "groundFadeStart", "groundFadeEnd" },
+                              new[] { "geomBoundSpherePos", "cullingSpherePos" }),
+        };
+
+        /// <summary>
+        /// Scale a sky about the world origin: fog distances and heights, the cloud dome, sprite cloud meshes, every
+        /// particle cloud (position, radius, sprite size, culling sphere, ground fade) and its sprites. The height fog's
+        /// density is divided by the scale so it thickens over the same share of the scaled scene. The CDATA stores sprite
+        /// offsets as a fraction of their cloud's radius, so its bytes stay the same.
+        /// </summary>
+        public static void Scale(AtmosDoc doc, double s, List<string> notes)
+        {
+            if (s == 1) return;
+            if (!(s > 0) || !double.IsFinite(s)) throw new ArgumentOutOfRangeException(nameof(s));
+            int changed = 0;
+            void Num(AtmosElement e, string name, double f)
+            {
+                if (e.Get(name) == null) return;
+                if (!double.TryParse(e.Get(name), NumberStyles.Float, Inv, out double v)) return;
+                e.Set(name, F6(v * f)); changed++;
+            }
+            void Vec(AtmosElement e, string name)
+            {
+                var v = e.Vec(name);
+                if (v == null || v.Length == 0) return;
+                for (int i = 0; i < Math.Min(3, v.Length); i++) v[i] *= s;
+                e.Set(name, string.Join(" ", v.Select(F6))); changed++;
+            }
+            foreach (var (el, nums, vecs) in Lengths)
+                foreach (var e in doc.Root.Children.Where(c => c.Name == el))
+                {
+                    foreach (var n in nums) Num(e, n, s);
+                    foreach (var n in vecs) Vec(e, n);
+                }
+            foreach (var e in doc.Root.Children.Where(c => c.Name == "ExpHeightFog")) Num(e, "fogDensity", 1 / s);
+            int verts = 0;
+            foreach (var sc in doc.Root.Children.Where(c => c.Name == "SpriteCloud"))
+                foreach (var tm in sc.Children.Where(c => c.Name == "TriMesh"))
+                    foreach (var v in tm.Children.Where(c => c.Name == "Vert")) { Vec(v, "pos"); verts++; }
+            int sprites = 0;
+            foreach (var cloud in doc.Clouds)
+                foreach (var sp in cloud) { sp.X *= s; sp.Y *= s; sp.Z *= s; sprites++; }
+            notes?.Add($"scaled to {s * 100:0.##}% about the world origin: fog distances and heights (height fog density / {s:0.####}), " +
+                       $"the cloud dome, {verts} sprite cloud vertex(es), {doc.Clouds.Count} particle cloud(s) and {sprites} cloud sprite(s); " +
+                       "colours, brightness and the sun's direction and size are unchanged");
+        }
+
         // ------------------------------------------------------------------ ATMOS text
 
         private static readonly Regex TagOpen = new Regex(@"<(/?)([A-Za-z_][\w:.\-]*)|<!--|<\?|<!", RegexOptions.Compiled);
@@ -407,7 +465,7 @@ namespace Nautilus2027.Formats.Home
         {
             if (n is JsonValue v)
             {
-                if (v.TryGetValue(out double d)) return double.IsFinite(d) ? d : 0;
+                if (v.TryNum(out double d)) return double.IsFinite(d) ? d : 0;
                 if (v.TryGetValue(out string s) && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out d) && double.IsFinite(d)) return d;
             }
             return 0;

@@ -54,7 +54,9 @@ namespace Nautilus2027
             string target = _efxTarget;
             var overwrite = Main._settings.FileOverwriteBehavior;
             await ModelToolTab.RunConversion(EFXToolTextBox, EFXToolDragAreaText, EfxExtensions, "EFX Converter", target,
-                file => AtmosEfxConverter.ConvertEfx(file, target, EfxOutputDirectory(target), overwrite));
+                file => AtmosEfxConverter.ConvertEfx(file, target, EfxOutputDirectory(target), overwrite),
+                settings: $"target {target}, output folder {EfxOutputDirectory(target)}",
+                describe: AtmosEfxConverter.DescribeEfx);
         }
 
         private async void EfxInspectButton_Click(object sender, RoutedEventArgs e) =>
@@ -83,6 +85,9 @@ namespace Nautilus2027
         private async void ProbeConvertButton_Click(object sender, RoutedEventArgs e)
         {
             string target = _probeTarget;
+            double? scale = ModelToolTab.ScalePercent(ProbeScaleTextBox, PROBEToolDragAreaText);
+            if (scale == null) return;
+            double scalePercent = scale.Value;
             bool discardLiveLights = false;
 
             // BORP has no live-light table. Ask once for the whole batch before allowing the
@@ -142,7 +147,9 @@ namespace Nautilus2027
 
             var overwrite = Main._settings.FileOverwriteBehavior;
             await ModelToolTab.RunConversion(PROBEToolTextBox, PROBEToolDragAreaText, ProbeExtensions, "PROBE Converter", target,
-                file => AtmosEfxConverter.ConvertProbe(file, target, ProbeOutputDirectory(target), overwrite, discardLiveLights));
+                file => AtmosEfxConverter.ConvertProbe(file, target, ProbeOutputDirectory(target), overwrite, discardLiveLights, scalePercent),
+                settings: $"target {target}, scale {scalePercent:0.##}%, discard live lights (BORP) {discardLiveLights}, output folder {ProbeOutputDirectory(target)}",
+                describe: AtmosEfxConverter.DescribeProbe);
         }
 
         private async void ProbeInspectButton_Click(object sender, RoutedEventArgs e) =>
@@ -168,11 +175,12 @@ namespace Nautilus2027
                 foreach (var file in files)
                 {
                     try { sb.Append(describe(file)); }
-                    catch (Exception ex) { sb.AppendLine($"-- ERROR: {Path.GetFileName(file)}: {ex.Message}"); }
+                    catch (Exception ex) { sb.AppendLine($"-- ERROR: {Path.GetFileName(file)}: {ex.Message}"); DebugLog.Error("EFX / PROBE Inspect", "inspect " + file, ex); }
                 }
                 return sb.ToString();
             });
             FileListTools.AppendReport(list, report);
+            ModelToolTab.LogInspect("EFX / PROBE Inspect", files, report);
             TemporaryMessageHelper.ShowTemporaryMessage(dragText, $"Inspected {files.Count} file(s)", 3000);
         }
 

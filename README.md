@@ -1,11 +1,8 @@
 <h1 align="center">
-   Nautilus Toolset v1.21 Beta 1
+   Nautilus Toolset v1.30
 </h1>
 
 <h2 align="center">
-
-<img width="1477" height="1005" alt="image" src="https://github.com/user-attachments/assets/2094d2dc-231f-478b-86bb-3b8c6e4e7b5f" />
-
    
 Download Latest Compiled Release [HERE](https://github.com/DeViL303/MultiServer3-NautilusFork/releases)
 
@@ -13,11 +10,12 @@ Download Latest Compiled Release [HERE](https://github.com/DeViL303/MultiServer3
    Nautilus Fork by Home Laboratory
    </h1>
 
-For the source code for Nautilus 2024 is available [HERE](https://github.com/GitHubProUser67/NautilusXP2024). 
+This repository is a place holder with information on Nautilus. For the source code of Nautilus and Multiserver the official repo is available [HERE](https://github.com/GitHubProUser67/MultiServer3). 
 
 This application is the product of the PlayStation Home research and testing done by Home Laboratory team members over the last few years. 
 
-Also Credits to the developers of Multiserver, UnluacNET, Unluac jar's, HomeLuac :), vgmstream. Metaworm etc.
+Also Credits to the developers of UnluacNET, Unluac jar's, HomeLuac :), vgmstream. More detailed credits to come. 
+
 <h1 align="center">
    What is Nautilus?
    </h1>
@@ -63,7 +61,7 @@ Note: Due to the nature of Homes millions of assets and the many edge cases invo
 </div>
 
 ### Important Note:
-For inputs into the Archive Creator, it is recommended to use the drag-and-drop functionality from Windows File Explorer, as it has support for both folders and zip files. The "click to browse" function currently only supports choosing files directly.
+For inputs into the Archive Creator, it is recommended to use the drag-and-drop functionality from Windows File Explorer, as it has support for both folders and zip files. The "click to browse" function currently only supports choosing zip files.
 
 #### Usage Instructions for Archive Creator:
 - Drag and drop one or more folders into the application and select the desired archive type before initiating the creation process. This tool is capable of handling extensive operations, such as creating 70,000+ objects in a single operation.
@@ -515,6 +513,14 @@ You could also switch out the JAR files for others if you find better solutions.
 </div>
 
 ### Notes for the MDL / ANI / ATMOS / EFX / AGF tabs:
+- Debug log: with **Enable Debug Logs** on in Settings, these tabs and the BNK side of the Media tab write detailed information to logs\debug.log next to the exe:
+  - each run's settings (format, scale, speed, encoding, output folder, overwrite rule) and the app / OS / .NET / culture;
+  - for every file: size, date, SHA-1 and first bytes, its full Inspect text, the time taken, the result and every detail line;
+  - every output file (and the files written beside it) with its own Inspect text;
+  - errors in full, with the exception type and stack trace;
+  - Inspect reports, and Preview loads (time taken, layers, meshes, triangles, playback info).
+  - Nothing is written while the setting is off.
+  - The logs folder is now created when needed. Before, the debug log was lost if the folder didn't exist.
 - Every tool on these tabs takes Object or Scene zips, folders or single files. Folders are scanned recursively for files the tool can use.
 - If a dropped object has more than one usable file (several LODs, clips, skeletons etc.), a picker opens so you can tick the ones to add. It has Select All / None / Best LODs only.
 - Every converter works both ways: convert out to an open format, edit it in Blender / a text editor / an image editor, then convert it back.
@@ -534,11 +540,18 @@ You could also switch out the JAR files for others if you find better solutions.
 
 #### Options for Model Converter:
 ##### Output Format:
-   - MDL, GLB, FBX or OBJ.
-##### MDL Version:
-   - When MDL is selected as the output format, choose the Home MDL version to write: 1.01, 1.02, 1.03 or 1.04.
-   - This controls the version of newly created MDL files; it does not change the version of files being exported to GLB / FBX / OBJ.
-##### Max Size:
+   - **MDL (HM)**, **MDL (MR04-GDC)**, GLB, FBX or OBJ.
+   - **MDL (HM)** is the current Home model type; **MDL (MR04-GDC)** is the older HDK's model type (the one THE_HUB.MDL uses). Either can be made from GLB / FBX / OBJ, and MDL -> MDL converts between them: an MR04 model to HM, or an HM model to MR04.
+##### HM Version:
+   - For MDL (HM) output, choose the version to write: 1.01, 1.02, 1.03 or 1.04 (the default). It doesn't apply to MR04 or to files exported to GLB / FBX / OBJ.
+##### MR04 notes:
+   - MR04 is written for static models (scenery, props). Skinned models, blend shapes and cloth are stored in separate records in that type which the converter doesn't write; it refuses them instead (use an HM version).
+   - Each MR04 file is read back after writing and checked against the model (geometry, vertex layout, materials and textures). The layout follows THE_HUB.MDL; an HM model rewritten as MR04 has not yet been tested in an old Home build.
+##### Scale %:
+   - 0.10 to 10000.00 with up to two decimals (default 100 = as is). The model is scaled about its origin (0, 0, 0), the point Home places it by, so it keeps its place and its collision, scaled by the same amount, still lines up.
+   - Vertex positions and bounding spheres are scaled; materials, textures, normals and UVs stay the same. It applies to every output, including the same type as the input (MDL (HM) -> MDL (HM) keeps the source's HM version).
+   - Skinned models (with bones) can be scaled too: scale their skeleton (SKN) and animations (ANI) by the same % on the ANI / SKN tab so the mesh stays on its bones. When an MDL is exported to GLB / FBX with its skeleton and clips, those are scaled with it. Models with blend shapes or cloth can't be scaled (that extra position data isn't rewritten).
+##### Max Texture Size:
    - Sets the maximum texture dimension used when converting to or building an MDL. Larger textures are resized while keeping their aspect ratio.
    - **As is** keeps the original texture dimensions and does not resize them.
 
@@ -560,7 +573,19 @@ You could also switch out the JAR files for others if you find better solutions.
 
 #### Options for Collision Converter:
 ##### Output Format:
-   - HKX, OBJ, GLB or FBX.
+   - **HKX (5.0)**, **HKX (3.3-GDC)**, GLB, FBX, OBJ or JSON.
+   - **HKX (5.0)** is Home's Havok 5.0.0 collision; **HKX (3.3-GDC)** is the older Havok 3.3.0 collision (the one THE_HUB.HKX uses). Both directions work for HKX files, collision JSON and models:
+     - 3.3 -> 5.0: MOPP mesh bodies become 5.0 mesh bodies with the same vertices and triangles; MOPP code is regenerated.
+     - 5.0 -> 3.3: written as native 3.3 MOPP / simple-mesh bodies with the same triangles, laid out like THE_HUB.HKX (MOPP code generated and checked against every triangle). Convex and primitive shapes become closed triangle meshes, since the 3.3 output uses mesh bodies only. A file of convex bodies only is still written as 3.3 convex bodies.
+     - Model -> HKX (3.3-GDC): the collision is generated as for 5.0, then written as 3.3.
+     - Every body is written static; physics materials, collision filters and dynamic motion are not carried over. Round trips of THE_HUB.HKX and SODIUM_MAIN.HKX (3.3 -> 5.0 -> 3.3 and 5.0 -> 3.3 -> 5.0) keep every triangle.
+     - The 3.3 writer has been checked by reading its output back, not yet in an old Home build.
+   - A collision JSON converted back with the HKX version it came from is restored byte-for-byte.
+##### Scale %:
+   - 0.10 to 10000.00 with up to two decimals (default 100 = as is). The collision is scaled about the world origin, so it lines up with a model scaled by the same amount on the Model Converter.
+   - An HKX (5.0 or 3.3, including after a version conversion) is scaled in place: rigid-body positions, centres of mass and radii, and every shape's lengths (convex vertices and planes, boxes, spheres, capsules, mesh vertices, convex radii); MOPP origins and quantisation scales are adjusted so the MOPP code itself stays valid unchanged. Names, materials and filters aren't touched. A shape type it doesn't know stops the scaling instead of being left unscaled.
+   - Collision made from a model is generated at the model's own size (so floors, steps and reachability are judged as they are), then scaled.
+   - Applies to OBJ / GLB / FBX / JSON output too.
 ##### Complexity:
    - Controls the detail used when generating HKX collision from a model. It does not change the detail of an HKX being exported to OBJ / GLB / FBX.
    - 1 = fewest, biggest boxes (smallest file).
@@ -609,7 +634,7 @@ You could also switch out the JAR files for others if you find better solutions.
 #### Usage Instructions for Animation Converter:
 - Drag in Object zips, folders or ANI / GLB / FBX files, choose the output format and click Convert.
 - ANI -> GLB: exact conversion, with the skeleton and a skinned model found beside it, so you can play it in Blender.
-- ANI -> FBX: baked at 30 fps, skinned.
+- ANI -> FBX: baked at 30 fps (plus every original key time, and extra keys where the curve turns fast), skinned.
 - GLB / FBX -> ANI: one ANI per animation / take in the file.
 - The matching skeleton is found automatically: from the object, the files beside it, or the built-in avatar rigs.
 - Results go to Output/ANI_SKN/ANI/ next to the exe by default.
@@ -618,10 +643,41 @@ You could also switch out the JAR files for others if you find better solutions.
 ##### Output Format:
    - ANI, GLB or FBX.
 ##### ANI Encoding:
-   - When ANI is selected as the output format, choose **Full Hermite** or **Packed Hermite (exact)** for the animation channels written to the new ANI.
-   - Full Hermite writes the conventional floating-point Hermite channel representation.
-   - Packed Hermite (exact) writes the packed channel type while retaining full-precision floating-point values. It is intended for compatibility and round-trip testing; it is not yet the size-optimised bit packing used by some original game animations.
-   - The reader also recognises other channel types present in ANI files; this selector only controls the output encoding choices currently supported by the writer.
+   - When ANI is selected as the output format, choose how the keys are stored:
+   - **Full**: Full Hermite, float keys (32 bytes each), exact.
+   - **Half**: Half Hermite, half-float keys (16 bytes each), about half the size; rotations stay within about 0.06 degrees. Any channel half precision would change more than that (for example a root that travels far) is kept full automatically.
+   - **Packed**: the smallest; quantised the way the game's own clips are: each channel gets a transform along the main axes of its motion, its own bit count per component, and for rotations one quaternion component rebuilt from the others. Every channel stays within about 0.06 degrees and 0.5 mm of the source (checked after writing); a channel that can't be packed (for example a root that travels more than 2 m) is written half or full instead. On the 28 sample game clips, re-encoding gave 39-108% of the original game file size (game clips are packed already); on a 3-second, 81-joint baked walk it gave 26% of Full, and 13% with Normal key reduction. This writer is checked against the reader and the shipped clips' layout, not yet in the game: test a converted clip in Home before relying on it.
+##### Scale %:
+   - 0.10 to 10000.00 with up to two decimals (default 100 = as is). Joint translations and root motion are scaled; rotations and joint scales stay the same. Use the same % as the skeleton and model the clip goes with.
+##### Speed %:
+   - 1 to 400 with up to two decimals (default 100 = as is). 200 plays twice as fast (half as long), 50 at half speed.
+   - Key times and slopes are rescaled, so the poses are exactly the same, only reached sooner or later. Root motion covers the same distance in the new time.
+   - Applies to every output, including ANI -> ANI, so a clip can be added and exported at another speed. 200% then 50% gives back the original.
+##### Keys (key reduction):
+   - Key reduction for ANI output. Exports from Blender and similar tools usually have a key on every frame; reduction removes the keys that the curve through the others already reproduces. The kept keys are unchanged.
+   - **Off** keeps every key. **Fine** keeps rotations within about 0.02 degrees and positions within 0.25 mm, **Normal** (recommended) within about 0.06 degrees and 1 mm, **Strong** within about 0.25 degrees and 4 mm.
+   - On a 3-second, 81-joint baked walk, Normal reduction with Half Hermite gave 21% of the Full Hermite size, and with Packed 13%.
+##### Space savings in every encoding:
+   - Key times are stored as byte or short steps when the keys sit on a regular grid, as in game clips (1 or 2 bytes per key instead of 4). In Half and Packed, times may move onto the grid by up to 0.02 ms.
+   - Repeated constant values (scale 1, visibility 1, zero offsets) are stored once and shared (constant-indexed channels).
+##### Root motion:
+   - Clips with locomotion (root motion) data keep it through ANI -> ANI, ANI -> GLB / FBX -> ANI. Home uses it to move the avatar root; without it a walk clip plays in place.
+##### Extra channels:
+   - Many game avatar clips also carry channels other than rotate / translate / scale: Maya's "visibility" on every joint, and two more unnamed ones. These have no glTF / FBX curve; they are kept in the clip's Home data and put back on GLB / FBX -> ANI (through Blender too, with Custom Properties).
+   - Packed game clips store rotations slightly short of unit length (down to 0.86); Home normalises them after evaluating. GLB / FBX export normalises each key, so other programs see proper rotations.
+##### Working in Blender:
+   - Set Blender's frame rate to the clip's (ANI -> GLB / FBX notes it, usually 30 fps) **before** importing; at Blender's default 24 fps the motion is resampled on export.
+   - Tick **Include > Custom Properties** when exporting (glTF or FBX) to keep the clip's Home data (root motion, clip flags). The skeleton key and joint data are kept on the bones.
+   - Without Custom Properties, a skeleton whose joints match an SKN beside the file or a bundled avatar rig gets that rig's key, joint order, joint flags and (FBX without a mesh) bind pose back automatically.
+   - Blender FBX quirks are handled: the "_end" leaf bones (Add Leaf Bones) are left out and the 100x unit scale on the armature is taken out.
+   - A clip animated from frame 1 starts 1/30 s late in the export; it is shifted to start at 0 so it doesn't hold its first pose in Home.
+   - Blender ignores the curve slopes stored in a glTF file and puts its own automatic handles on the keys. ANI -> GLB therefore adds a key on every frame of longer spans (exact points of the same curve; GLB -> ANI removes them again), so held poses don't sag in Blender.
+   - Tested with Blender 5.0: avatar clips round-trip within 0.001 degrees (GLB at 30 fps) or 0.05 degrees (FBX), and a rig built and keyed in Blender converts exactly, stepped (Constant) keys included. The sample game clips go through Blender (import, export, back to ANI) within about 1 degree; motion faster than a frame (one sample clip turns a forearm 13 degrees in 4 ms) can't survive Blender's per-frame export.
+
+##### Limits (from the Home runtime):
+   - At most 128 animated joints and 512 channels per clip; the converter refuses clips beyond that instead of writing files Home would reject.
+   - Skeletons for animation can have at most 168 joints (GLB / FBX -> SKN refuses larger ones).
+   - glTF STEP curves are held (each value is kept until the next key) rather than blended.
 
 #### Buttons:
 - Convert: Convert all listed clips.
@@ -641,12 +697,13 @@ You could also switch out the JAR files for others if you find better solutions.
 - Results go to Output/ANI_SKN/SKN/ next to the exe by default.
 
 #### Options for Skeleton Converter:
+##### Scale %:
+   - 0.10 to 10000.00 with up to two decimals (default 100 = as is). The bind-pose joint offsets are scaled; rotations and joint scales stay the same. Use the same % as the skinned model and its clips.
 ##### Output Format:
-   - SKN, GLB or FBX.
-##### Face Rig:
-   - **Keep source** leaves the input skeleton unchanged. This is the default and is the right choice when you do not need to change the face-rig generation.
-   - **Legacy face** converts a recognised standard male or female extended face skeleton to the supplied legacy face-rig profile.
-   - **Extended face** converts a recognised standard legacy male or female face skeleton to the supplied extended face-rig profile.
+   - **SKN**, **SKN (legacy)**, **SKN (extended)**, GLB or FBX.
+   - **SKN** leaves the input skeleton unchanged. This is the default and is the right choice when you do not need to change the face-rig generation.
+   - **SKN (legacy)** converts a recognised standard male or female extended face skeleton to the legacy face rig.
+   - **SKN (extended)** converts a recognised standard legacy male or female face skeleton to the extended face rig. Both directions reproduce the reference rigs exactly.
    - The extended face profiles contain 15 additional joints and also change one existing joint's parent. Downgrading therefore removes joints and changes the hierarchy; review the confirmation warning before continuing.
    - Profile conversion is only performed for recognised standard face rigs. Custom or modified skeletons are not guessed or rebuilt from a reference profile. The supplied body skeletons are identical between the tested generations and do not need conversion; the standalone male bind skeleton has no matching newer reference in the supplied set.
 
@@ -691,6 +748,12 @@ ATMOS files are the skies of Home scenes: sky dome, sun, fog and clouds. The clo
 - .SCENE files convert the sky and probe they use (ATMOS picked copies them out).
 - Scene zips without a sky are not added to this tool.
 - Results go to Output/ATMOS_CDATA/ATMOS/ next to the exe by default.
+- Scale % (second row, 0.10 to 10000.00, two decimals, default 100):
+  - Scales the sky about the origin, like the MDL and HKX tools. Use the same % to keep a scene and its sky together.
+  - Fog distances and heights, the cloud dome, sprite clouds and every particle cloud (position, size, sprites) are scaled. Height fog density is divided by the scale.
+  - Colours, brightness and the sun's direction and size are unchanged.
+  - The CDATA bytes stay the same, because sprites are stored relative to their cloud's size.
+  - Works for ATMOS -> ATMOS too.
 
 #### Buttons:
 - Convert: Convert all listed files.
@@ -707,6 +770,8 @@ ATMOS files are the skies of Home scenes: sky dome, sun, fog and clouds. The clo
 - CDATA -> JSON, CSV (spreadsheet) or PLY (point cloud for Blender / MeshLab / CloudCompare). One sprite per row / point, in world positions, with its cloud number and baked shading.
 - JSON / CSV / PLY / OBJ -> CDATA + ATMOS: move, add or delete sprites, and the counts and addresses are rebuilt for you. Keep the sky's .ATMOS beside the file.
 - Results go to Output/ATMOS_CDATA/CDATA/ next to the exe by default.
+- Scale % (second row): the sprites are scaled with their sky. CSV / PLY / JSON positions come out scaled, and the .ATMOS written beside the output is scaled too.
+- ATMOS and CDATA have one version each. The older GDC build has neither: its sky is just a texture named in the scene settings. So there is no old type to choose.
 
 #### Options for CDATA Converter:
 ##### Output Format:
@@ -752,10 +817,35 @@ EFX files are Home's particle effects (smoke, fire, sparkles, water etc.). Each 
   - Converting those back with EFX picked writes the updated .SCENE.
   - A .SCENE with EFX picked copies out the effects it uses.
 - Results go to Output/EFX_PROBE/EFX/ next to the exe by default (scenes go to EFX/Scenes/).
+- No scale or speed option:
+  - An effect's speeds, lifetimes and particle sizes are unlabelled numbers, wired into the game's particle code through command buffers. Scaling or speeding up only the parts that can be identified would make the effect look wrong.
+  - Home 1.82 does have a per-effect speed multiplier, but only its own code uses it (the coin-toss emote). Scenes and Lua can't set it, and an EFX file has no speed field.
+  - The Preview window's play speed (0.1x - 4x) shows an effect faster or slower.
+- EFX versions:
+  - Home 1.82 loads EFX versions 9, 10 and 11, and updates the older ones itself as it loads them, so they don't need converting.
+  - Version 11 is fully edited. Versions 9 and 10 are shown for reference only. Converting them back keeps the original file unchanged.
+  - The older GDC build has no EFX at all (only its own on-screen menu particles), so there's no old type to choose.
+- Preview playback:
+  - Sprite-sheet (flipbook) textures show one frame per particle, not the whole sheet.
+    - The frame grid is found from the clear gaps between frames.
+    - When the picture has no gaps, the grid comes from the AnimatedTexture node's numbers.
+    - With an AnimatedTexture node, the frames play over each particle's life. Without one, each particle gets a random frame.
+  - Fire / glow textures on a black background lose the black (as if drawn added on), instead of showing as squares.
+    - Home stores the AnimatedTexture grid as packed bytes (HOVERBLAST: 2 x 2, 4 frames). That grid wins over the picture.
+  - VelocityQuad / VelocityTrail effects (sparks, rain, streaks) are stretched along their motion.
+  - Quad render stages (smoke rings, ground splashes) are drawn as flat cards, not facing the camera.
+  - Groups with several render stages (a glow plus a ring wave, say) draw each one, with its own texture.
+  - Render stage attributes are used:
+    - 3: size, or width and stretch for trails.
+    - 4: colour.
+    - 5: the part of the texture used.
+  - Attractor nodes pull particles towards their own point. Wind, Vortex / Twister are roughly shown. Cone emitters fed by other nodes play as a cone.
+  - Each group's own particle count, max emission and textures are used. Before, numbers from an .EFX opened directly were dropped, so later groups could show another group's texture.
+  - Checked on 20 Home effects (SPARKS, SMOKE, FOG_MACHINE, DRY_ICE_MACHINE, HOVERBLAST, PORTALDEVICE, JETTHRUST and others): all read, convert to JSON and back byte-for-byte, and play.
 
 #### Options for EFX Converter:
 ##### Output Format:
-   - EFX, JSON or GLB.
+   - EFX, GLB or JSON.
 
 #### Buttons:
 - Convert: Convert all listed files.
@@ -778,12 +868,17 @@ PROBE files hold a scene's lights and its baked lighting grid.
 - A .SCENE converts the probe it uses (PROBE picked copies it out).
 - The baked lighting grid is kept as it is.
 - Results go to Output/EFX_PROBE/PROBE/ next to the exe by default.
+- Scale % (second row, 0.10 to 10000.00, default 100):
+  - Scales about the origin, like the MDL and HKX tools. Use the same % as the scene's model and collision.
+  - The baked grid's origin and spacing are scaled, so the same baked samples cover the scaled scene. Live lights' positions and sizes are scaled.
+  - Baked lighting, light colours, directions and cone angles are unchanged.
+  - Works for PR 1.0, PR 2.1 and BORP, and for the same type as the input.
 
 #### Options for PROBE Converter:
 ##### Output Format:
-   - PROBE, JSON, GLB or FBX.
-##### PROBE Version:
-   - When PROBE is selected as the output format, choose the binary generation to write: **BORP** (legacy), **PR 1.0** or **PR 2.1**.
+   - **PROBE (PR 1.0)**, **PROBE (PR 2.1)**, **PROBE (BORP-GDC)**, GLB, FBX or JSON.
+##### PROBE Versions:
+   - The three PROBE buttons choose the binary generation to write: **BORP** (legacy), **PR 1.0** or **PR 2.1**; each converts to and from the others.
    - BORP and PR 1.0 use a dense baked grid. PR 2.1 can also store sparse grids using subvolumes.
    - Dense BORP / PR 1.0 data can be upgraded to PR 2.1. A PR 2.1 file can be downgraded to a dense format only when its subvolumes cover the complete grid without gaps or overlaps; sparse data is not flattened or silently discarded.
    - BORP cannot store editable scene-light records. When converting a newer probe with live lights to BORP, a confirmation warning lists the records that will be removed. The baked lighting grid is retained, but the live-light records are not; keep the original or export a JSON copy first if you need them.
@@ -1145,6 +1240,32 @@ For the catalogue:
   - Create an SDC and its SHA1 gets auto added to scenelist editor and a new SceneID is created ready for the next step which is usually adding that item to the SceneList.xml
   - Edit the Scenelist or the HCDB and their SHA1s are auto added to TSS editor, with the files held in a temporary folder until ready to be deployed.
   - When ready all changed files and the new TSS files can be deployed to the live CDN with one click. This avoids timing issues in cases where someone is connecting just as you swap the files manually.
+
+### New in v1.30
+- **Old and new types on every new tab**, picked with radio buttons, converting both ways:
+  - MDL (HM) and MDL (MR04-GDC), the older HDK's model type, as THE_HUB.MDL uses.
+  - HKX (5.0) and HKX (3.3-GDC), with a native Havok 3.3 MOPP mesh writer.
+  - SKN (legacy) and SKN (extended) face rigs.
+  - PROBE (PR 1.0), PROBE (PR 2.1) and PROBE (BORP-GDC).
+- **Scale %** (0.10 to 10000.00, two decimals) on MDL, HKX, ANI, SKN, ATMOS, CDATA and PROBE.
+  - Everything scales about the origin, so a scene's model, collision, skeleton, clips, sky and probe stay together at the same %.
+  - Skinned models can be scaled, with their SKN and ANI.
+- **Speed %** (1 to 400) on the ANI tool: export a clip faster or slower with the same poses.
+- **EFX:**
+  - Preview shows sprite-sheet (flipbook) frames instead of the whole sheet tiled on every particle.
+  - It also draws every render stage of a group, flat quad cards, stretched velocity trails and attractor points, and removes black backgrounds from additive textures.
+  - Each group gets its own particle count and textures in the preview (they were mixed up before).
+  - Versions 9 and 10 (which Home 1.82 also loads) are read and shown.
+  - Checked on 20 game effects.
+- **Collision:** model to collision for SODIUM_MAIN and THE_HUB type models, with triangle limits. PROBE and HKX handling fixed, and BNK extraction and repacking checked.
+- **ANI:** real game clips (packed, with root motion and extra channels) read and written, plus a Packed writer and Blender round-trip fixes.
+- **Debug log:** with Enable Debug Logs on, the new tabs and the BNK tool write very detailed information to logs\debug.log. The logs folder is now created when missing; before, debug lines were lost if it didn't exist.
+- **Interface:**
+  - Settings row (radio buttons / options / buttons) layout on the tool tabs, with log boxes kept the same height.
+  - Output formats in the same order everywhere (GLB, FBX, OBJ, JSON).
+  - Media tab log boxes now line up, with Combine all on its own row.
+  - The CDN Audit row has been removed from Settings.
+- Whole numbers in JSON made in memory (EFX, ATMOS, PROBE, BNK, RIG) are no longer dropped.
 
 ### New in v1.10
 - Six new tabs: MDL / HKX, ANI / SKN, ATMOS / CDATA, EFX / PROBE, AGF / RIG and CDN Audit.

@@ -52,9 +52,14 @@ namespace Nautilus2027
         private async void AtmosConvertButton_Click(object sender, RoutedEventArgs e)
         {
             string target = _atmosTarget;
+            double? scale = ModelToolTab.ScalePercent(AtmosScaleTextBox, ATMOSToolDragAreaText);
+            if (scale == null) return;
+            double scalePercent = scale.Value;
             var overwrite = Main._settings.FileOverwriteBehavior;
             await ModelToolTab.RunConversion(ATMOSToolTextBox, ATMOSToolDragAreaText, AtmosExtensions, "ATMOS Converter", target,
-                file => AtmosEfxConverter.ConvertAtmos(file, target, AtmosOutputDirectory(target), overwrite));
+                file => AtmosEfxConverter.ConvertAtmos(file, target, AtmosOutputDirectory(target), overwrite, scalePercent),
+                settings: $"target {target}, scale {scalePercent:0.##}%, output folder {AtmosOutputDirectory(target)}",
+                describe: AtmosEfxConverter.DescribeAtmos);
         }
 
         private async void AtmosInspectButton_Click(object sender, RoutedEventArgs e) =>
@@ -83,9 +88,14 @@ namespace Nautilus2027
         private async void CdataConvertButton_Click(object sender, RoutedEventArgs e)
         {
             string target = _cdataTarget;
+            double? scale = ModelToolTab.ScalePercent(CdataScaleTextBox, CDATAToolDragAreaText);
+            if (scale == null) return;
+            double scalePercent = scale.Value;
             var overwrite = Main._settings.FileOverwriteBehavior;
             await ModelToolTab.RunConversion(CDATAToolTextBox, CDATAToolDragAreaText, CdataExtensions, "CDATA Converter", target,
-                file => AtmosEfxConverter.ConvertCdata(file, target, CdataOutputDirectory(target), overwrite));
+                file => AtmosEfxConverter.ConvertCdata(file, target, CdataOutputDirectory(target), overwrite, scalePercent),
+                settings: $"target {target}, scale {scalePercent:0.##}%, output folder {CdataOutputDirectory(target)}",
+                describe: AtmosEfxConverter.DescribeCdata);
         }
 
         private async void CdataInspectButton_Click(object sender, RoutedEventArgs e) =>
@@ -111,11 +121,12 @@ namespace Nautilus2027
                 foreach (var file in files)
                 {
                     try { sb.Append(describe(file)); }
-                    catch (Exception ex) { sb.AppendLine($"-- ERROR: {Path.GetFileName(file)}: {ex.Message}"); }
+                    catch (Exception ex) { sb.AppendLine($"-- ERROR: {Path.GetFileName(file)}: {ex.Message}"); DebugLog.Error("ATMOS / CDATA Inspect", "inspect " + file, ex); }
                 }
                 return sb.ToString();
             });
             FileListTools.AppendReport(list, report);
+            ModelToolTab.LogInspect("ATMOS / CDATA Inspect", files, report);
             TemporaryMessageHelper.ShowTemporaryMessage(dragText, $"Inspected {files.Count} file(s)", 3000);
         }
 

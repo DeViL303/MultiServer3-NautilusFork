@@ -93,7 +93,7 @@ namespace Nautilus2027.Formats
         {
             if (n is JsonValue v)
             {
-                if (v.TryGetValue(out double d) && double.IsFinite(d) && Math.Abs(d) < int.MaxValue) return (int)d;
+                if (v.TryNum(out double d) && double.IsFinite(d) && Math.Abs(d) < int.MaxValue) return (int)d;
                 if (v.TryGetValue(out string t) && int.TryParse(t, out int i)) return i;
             }
             return def;
@@ -489,17 +489,23 @@ namespace Nautilus2027.Formats
             }
         }
 
-        public static ModelConverter.Result ConvertAtmos(string input, string target, string outputDir, OverwriteBehavior overwrite)
+        public static ModelConverter.Result ConvertAtmos(string input, string target, string outputDir, OverwriteBehavior overwrite) =>
+            ConvertAtmos(input, target, outputDir, overwrite, 100);
+
+        /// <param name="scalePercent">Size in percent (0.10 to 10000, 100 = as it is): the sky is scaled about the world origin.</param>
+        public static ModelConverter.Result ConvertAtmos(string input, string target, string outputDir, OverwriteBehavior overwrite, double scalePercent)
         {
             target = target.ToUpperInvariant();
+            double scale = Home.HmScale.FactorFromPercent(scalePercent);
             string ext = Ext(input), name = Path.GetFileNameWithoutExtension(input);
-            if (ext == ".scene") return ConvertSceneSky(input, target, outputDir, overwrite);
+            if (ext == ".scene") return ConvertSceneSky(input, target, outputDir, overwrite, scalePercent);
             if (IsProbeInput(input)) throw new NotSupportedException("this is a light probe: use the PROBE Converter (EFX / PROBE tab)");
             if (ext == ".json" && name.EndsWith(".atmos", StringComparison.OrdinalIgnoreCase)) name = Path.GetFileNameWithoutExtension(name);
             if (ext == ".json" && JsonFormat(input) != "Home ATMOS") throw new NotSupportedException("this JSON isn't an ATMOS JSON made by this tab");
-            if ((ext == ".atmos" && target == "ATMOS") || (ext == ".json" && target == "JSON")) throw new NotSupportedException("The file is already " + target + ".");
+            if (scale == 1 && ((ext == ".atmos" && target == "ATMOS") || (ext == ".json" && target == "JSON"))) throw new NotSupportedException("The file is already " + target + " (set a scale other than 100 to scale it).");
             var notes = new List<string>();
             var doc = LoadAtmos(input, notes);
+            HmAtmos.Scale(doc, scale, notes);
             Directory.CreateDirectory(outputDir);
             var r = new ModelConverter.Result();
             switch (target)
@@ -623,7 +629,7 @@ namespace Nautilus2027.Formats
         {
             if (!(settings.At(key) is JsonArray a) || a.Count < n) return def;
             var r = new float[n];
-            for (int i = 0; i < n; i++) r[i] = a[i] is JsonValue v && v.TryGetValue(out double d) && double.IsFinite(d) && Math.Abs(d) < 3e38 ? (float)d : def[i];
+            for (int i = 0; i < n; i++) r[i] = a[i] is JsonValue v && v.TryNum(out double d) && double.IsFinite(d) && Math.Abs(d) < 3e38 ? (float)d : def[i];
             return r;
         }
 
@@ -661,6 +667,19 @@ namespace Nautilus2027.Formats
                     var mb = new MeshBuilder();
                     Card(mb, first ?? Origin, 0.5, Add(first ?? Origin, new double[] { 0, 0, 5 }));
                     scene.Meshes.Add(mb.Mesh($"G{gi}_Texture", mat));
+                }
+                // a group can draw its particles more than once (a glow and a ring, say): the other stages' textures too
+                var allStages = (g.At("renderStages") as JsonArray) ?? new JsonArray();
+                for (int k = 1; k < allStages.Count; k++)
+                {
+                    string tk = (allStages[k].At("textures") as JsonArray)?.FirstOrDefault(t => t != null) is JsonNode tkn ? JS(tkn) : null;
+                    int tki = tk != null ? Texture(scene, cache, anchor, tk, notes, 512) : -1;
+                    if (tki < 0) continue;
+                    int mk = Material(scene, "group" + gi + "_" + Path.GetFileNameWithoutExtension(tk.Replace('\\', '/')), tki, "glass");
+                    var mb = new MeshBuilder();
+                    var at = Add(first ?? Origin, new double[] { 1.1 * k, 0, 0 });
+                    Card(mb, at, 0.5, Add(at, new double[] { 0, 0, 5 }));
+                    scene.Meshes.Add(mb.Mesh($"G{gi}_S{k}_Texture", mk));
                 }
             }
             notes.Add(shapes > 0 ? $"{shapes} emitter shape(s): move / turn / scale them in Blender and convert back to EFX (the G#_Texture cards only show each group's texture)"
@@ -1230,9 +1249,10 @@ namespace Nautilus2027.Formats
 
         private static string GridSizeText(ProbeFile f) => $"grid {f.GridSize[0]} x {f.GridSize[1]} x {f.GridSize[2]}";
 
-        public static ModelConverter.Result ConvertProbe(string input, string target, string outputDir, OverwriteBehavior overwrite, bool discardLiveLights = false)
+        public static ModelConverter.Result ConvertProbe(string input, string target, string outputDir, OverwriteBehavior overwrite, bool discardLiveLights = false, double scalePercent = 100)
         {
             target = target.ToUpperInvariant();
+            double scale = Home.HmScale.FactorFromPercent(scalePercent);
             if (target == "ATMOS") target = "PROBE";
             var sceneNotes = new List<string>();
             bool fromScene = Ext(input) == ".scene";
@@ -1243,13 +1263,18 @@ namespace Nautilus2027.Formats
             var notes = sceneNotes;
             var json = LoadProbeJson(input, notes);
             var f = HmProbe.FromJson(json, notes);
-            if (!fromScene && ext == ".probe" && target == "PROBE" && !f.IsLegacy && f.Version == 1 && f.MinorVersion == 0)
+            if (scale != 1)
+            {
+                f = HmProbe.Scale(f, scale, notes);
+                json = HmProbe.ToJson(f, JS(json["source"]) ?? Path.GetFileName(input));
+            }
+            if (scale == 1 && !fromScene && ext == ".probe" && target == "PROBE" && !f.IsLegacy && f.Version == 1 && f.MinorVersion == 0)
                 throw new NotSupportedException("The file is already PR version 1.0 (pick PR2, BORP, JSON, GLB, FBX or OBJ).");
-            if (!fromScene && ext == ".probe" && target == "BORP" && f.IsLegacy)
+            if (scale == 1 && !fromScene && ext == ".probe" && target == "BORP" && f.IsLegacy)
                 throw new NotSupportedException("The file is already a legacy BORP probe (pick PROBE, PR2, JSON, GLB or FBX).");
-            if (!fromScene && ext == ".probe" && target == "PR2" && !f.IsLegacy && f.Version == 2 && f.MinorVersion == 1)
+            if (scale == 1 && !fromScene && ext == ".probe" && target == "PR2" && !f.IsLegacy && f.Version == 2 && f.MinorVersion == 1)
                 throw new NotSupportedException("The file is already PR version 2.1 (pick PROBE, BORP, JSON, GLB, FBX or OBJ).");
-            if (!fromScene && ext == ".json" && target == "JSON")
+            if (scale == 1 && !fromScene && ext == ".json" && target == "JSON")
                 throw new NotSupportedException("The file is already JSON.");
             Directory.CreateDirectory(outputDir);
             var r = new ModelConverter.Result();
@@ -1364,7 +1389,7 @@ namespace Nautilus2027.Formats
         }
 
         /// <summary>A scene on the ATMOS tool: its sky (and light probe) converted, or copied out for ATMOS.</summary>
-        private static ModelConverter.Result ConvertSceneSky(string input, string target, string outputDir, OverwriteBehavior overwrite)
+        private static ModelConverter.Result ConvertSceneSky(string input, string target, string outputDir, OverwriteBehavior overwrite, double scalePercent = 100)
         {
             var sd = HomeScene.Load(input);
             target = target.ToUpperInvariant();
@@ -1372,7 +1397,7 @@ namespace Nautilus2027.Formats
                 throw new InvalidDataException(sd.Atmos != null ? "the scene's sky wasn't found next to it (" + sd.Atmos + ")" :
                     "this scene has no sky (.ATMOS)" + (sd.Probe != null ? "; its light probe goes on the PROBE Converter (EFX / PROBE tab)" : ""));
             ModelConverter.Result r = null;
-            if (target == "ATMOS")
+            if (target == "ATMOS" && scalePercent == 100)
             {
                 // copy the scene's sky files out as they are
                 Directory.CreateDirectory(outputDir);
@@ -1391,7 +1416,7 @@ namespace Nautilus2027.Formats
             }
             else
             {
-                r = ConvertAtmos(sd.AtmosPath, target, outputDir, overwrite);
+                r = ConvertAtmos(sd.AtmosPath, target, outputDir, overwrite, scalePercent);
                 if (r == null) return null;
             }
             r.Details.Insert(0, $"sky of scene {Path.GetFileName(input)}: {sd.Atmos}");

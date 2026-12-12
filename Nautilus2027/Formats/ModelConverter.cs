@@ -85,7 +85,17 @@ namespace Nautilus2027.Formats
         /// <summary>Pass as the model version to write the old MR04 model type (the older HDK's, as THE_HUB.MDL).</summary>
         public const ushort LegacyMr04Version = 0x0004;
 
-        public static Result ConvertModel(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize = 0, ushort modelVersion = 0x0103)
+        // Scale of the conversion running on this flow (1 = as is), set by ConvertModel for the duration of one file.
+        private static double ModelScale => HmScale.Current;
+
+        /// <param name="scalePercent">1 to 1000: the model is scaled about its origin (positions and bounds), whatever the output type.</param>
+        public static Result ConvertModel(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize = 0, ushort modelVersion = 0x0103, double scalePercent = 100)
+        {
+            using (HmScale.Use(HmScale.FactorFromPercent(scalePercent)))
+                return ConvertModelScaled(input, target, outputDir, overwrite, maxTextureSize, modelVersion);
+        }
+
+        private static Result ConvertModelScaled(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize, ushort modelVersion)
         {
             string ext = Ext(input);
             target = target.ToUpperInvariant();
@@ -102,6 +112,8 @@ namespace Nautilus2027.Formats
                     return LegacyMdl04ToHm(input, sourceBytes, outputDir, overwrite, modelVersion);
                 if (!sourceLegacy && legacy)
                     return HmToLegacyMdl04(input, sourceBytes, outputDir, overwrite);
+                if (!HmScale.IsIdentity(ModelScale))
+                    return ScaleSameTypeMdl(input, sourceBytes, sourceLegacy, outputDir, overwrite);
                 throw new NotSupportedException(sourceLegacy ? "The file is already an old-type (MR04) MDL." : "The file is already HM MDL.");
             }
             if (ext == "." + target.ToLowerInvariant())
@@ -113,6 +125,7 @@ namespace Nautilus2027.Formats
                 return MdlToModel(input, target, outputDir, overwrite, maxTextureSize);
 
             var doc = LoadSource(input);
+            HmScale.ScaleSource(doc, ModelScale, target == "MDL" || target == "OBJ");
             return target == "MDL"
                 ? SourceToMdl(input, doc, outputDir, overwrite, maxTextureSize, modelVersion, legacy)
                 : SourceToModel(input, doc, target, outputDir, overwrite, maxTextureSize);
@@ -359,6 +372,19 @@ namespace Nautilus2027.Formats
                 model.ModelBound = HmRoundTrip.KeepOrCompute(modelMeta?.ModelBound, pts);
             }
 
+            if (!HmScale.IsIdentity(ModelScale))
+            {
+                // the Home data's stored spheres are for the unscaled model: fit them to the scaled geometry
+                var all = new List<V3>();
+                foreach (var me in model.Meshes)
+                {
+                    var pm = HmCore.MeshAttribute(me, HmCore.HPosition);
+                    var used = new HashSet<int>(me.Indices.Select(x => (int)x)).Select(k => new V3(pm[k][0], pm[k][1], pm[k][2])).ToList();
+                    if (used.Count > 0) me.Bound = HmCore.BoundingSphere(used);
+                    all.AddRange(used);
+                }
+                if (model.ModelBound != null && all.Count > 0) model.ModelBound = HmCore.BoundingSphere(all);
+            }
             string mdlPath = Path.Combine(dir, name + ".MDL");
             var mdl = HmCore.WriteMdl(model);
             File.WriteAllBytes(mdlPath, mdl);
@@ -458,9 +484,46 @@ namespace Nautilus2027.Formats
         }
 
         /// <summary>Write an HM model as the old MR04 model type (static models).</summary>
+        /// <summary>An MDL scaled and written back as the same type (and HM version) it came in as.</summary>
+        private static Result ScaleSameTypeMdl(string input, byte[] bytes, bool legacy, string outputDir, OverwriteBehavior overwrite)
+        {
+            var notes = new List<string>();
+            HmModel model;
+            if (legacy)
+            {
+                model = LegacyMdl04Reader.Read(bytes, out notes);
+                if (model.Meshes.Any(m => m.HasDeformers) || notes.Any(n => n.Contains("inverse-bind matrix", StringComparison.OrdinalIgnoreCase)
+                    || n.Contains("static transform instance", StringComparison.OrdinalIgnoreCase) || n.Contains("uses transform index", StringComparison.OrdinalIgnoreCase)
+                    || n.Contains("blend targets", StringComparison.OrdinalIgnoreCase)))
+                    throw new NotSupportedException("This MR04 model has skinning, morph data or scene transforms, which the MR04 writer doesn't write; it can't be scaled.");
+                model.LegacyMr04 = true;
+            }
+            else model = HmCore.ReadMdl(bytes);
+            HmScale.ScaleModel(model, ModelScale);
+            string name = ReserveName(HomeModelName(input), n => Path.Combine(outputDir, n, n + ".MDL"), overwrite, out bool renamed);
+            if (name == null) return null;
+            byte[] mdl = HmCore.WriteMdl(model);
+            var errs = HmCore.Verify(mdl);
+            if (errs.Count > 0) throw new InvalidDataException("the scaled MDL failed its checks: " + string.Join("; ", errs.Take(5)));
+            string dir = Path.Combine(outputDir, name);
+            Directory.CreateDirectory(dir);
+            string mdlPath = Path.Combine(dir, name + ".MDL");
+            File.WriteAllBytes(mdlPath, mdl);
+            var r = new Result
+            {
+                OutputPath = mdlPath,
+                Renamed = renamed,
+                Summary = $"{(legacy ? "MR04" : $"HM 0x{model.Version:X4}")} scaled to {ModelScale * 100:0.##}%: {model.Meshes.Count} element(s), {model.Meshes.Sum(m => m.VertexCount):N0} vertices",
+            };
+            r.Details.Add("scaled about the model's origin: vertex positions and bounding spheres; materials, textures, normals and UVs are unchanged; texture files are not copied");
+            if (HmScale.IsSkinned(model)) r.Details.Add("skinned model: scale its skeleton (SKN) and animations (ANI) by the same % on the ANI / SKN tab, or the mesh won't sit on its bones");
+            return r;
+        }
+
         private static Result HmToLegacyMdl04(string input, byte[] bytes, string outputDir, OverwriteBehavior overwrite)
         {
             var model = HmCore.ReadMdl(bytes);
+            HmScale.ScaleModel(model, ModelScale);
             model.LegacyMr04 = true;
             string baseName = HomeModelName(input);
             string name = ReserveName(baseName, n => Path.Combine(outputDir, n, n + ".MDL"), overwrite, out bool renamed);
@@ -492,6 +555,7 @@ namespace Nautilus2027.Formats
                               || n.Contains("uses transform index", StringComparison.OrdinalIgnoreCase)
                               || n.Contains("blend targets", StringComparison.OrdinalIgnoreCase)))
                 throw new NotSupportedException("This MR04 model contains skinning, morph/deformation data or scene transforms. It can be previewed as its base mesh, but that extra data cannot yet be written to HM MDL.");
+            HmScale.ScaleModel(model, ModelScale);
             model.Version = modelVersion;
             int tangentsAdded = PrepareLegacyModelForHmWrite(model, out int windingFlipped);
             if (tangentsAdded > 0)
@@ -628,6 +692,7 @@ namespace Nautilus2027.Formats
             {
                 model = HmCore.ReadMdl(mdlBytes, false);
             }
+            HmScale.ScaleModel(model, ModelScale);   // 1 outside a scaled conversion (preview, animation export)
             var missing = new List<string>();
             var resolver = new FileResolver(input);
             // inside a Home object, clothing materials take their textures from the object's bindings
@@ -788,7 +853,7 @@ namespace Nautilus2027.Formats
             if (targetVersion == HkxExportTargetVersion.LegacyHavok330B2)
                 throw new NotSupportedException(
                     $"Cross-version HKX export from '{sourceContentsVersion}' to '{Legacy33HkxContentsVersion}' is not supported. " +
-                    "The 5.0 to 3.3 writer currently supports direct convex shapes only. Native legacy 3.3 MOPP/simple-mesh serialization is not implemented, so mesh bodies are refused rather than approximated.");
+                    "Supported source profiles are PlayStation Home Havok 5.0.0-r1 and Havok 3.3.0-b2.");
 
             throw new NotSupportedException($"HKX export target '{targetVersion}' is not supported.");
         }
@@ -851,6 +916,9 @@ namespace Nautilus2027.Formats
                 throw new NotSupportedException(
                     $"The Home Havok 5 reader decoded collision geometry for {decodedRigidBodyCount} of {sourceRigidBodyCount} rigid bodies. " +
                     "The 3.3 conversion was stopped to avoid silently omitting a source collision body.");
+            // Meshes (and anything that isn't a plain convex hull): native 3.3 MOPP / simple-mesh bodies, triangles kept.
+            if (sourceBodies.Any(b => !string.Equals(b.Kind, "convex", StringComparison.OrdinalIgnoreCase) || b.Planes == null || b.Planes.Length < 4))
+                return BuildLegacy33MeshHkx(sourceBodies, outputName, null);
             byte[] written = Mdl2Hkx.HkxLegacy33Writer.BuildFromHome5(sourceBodies, outputName);
             ValidateWrittenHkxVersion(written, Legacy33HkxContentsVersion);
 
@@ -948,9 +1016,50 @@ namespace Nautilus2027.Formats
             return written;
         }
 
+        /// <summary>Home 5 bodies as native Havok 3.3 MOPP mesh bodies, read back and compared triangle by triangle.</summary>
+        private static byte[] BuildLegacy33MeshHkx(IList<Mdl2Hkx.HkxBody> sourceBodies, string outputName, List<string> notes)
+        {
+            var meshes = HkxLegacy33MeshWriter.FromBodies(sourceBodies, notes);
+            if (meshes.Count == 0) throw new InvalidDataException("The source has no collision triangles to write.");
+            byte[] written = HkxLegacy33MeshWriter.Build(meshes);
+            ValidateWrittenHkxVersion(written, Legacy33HkxContentsVersion);
+            var back = HkxCollisionJson.ReadDocument(written, Path.GetFileNameWithoutExtension(outputName) + ".HKX");
+            var mb = back.LegacyCollisionMeshBodies ?? new List<HkxJsonLegacyCollisionMeshBody>();
+            if (mb.Count != meshes.Count || (back.LegacyCollisionBodies?.Count ?? 0) != 0)
+                throw new InvalidDataException($"Havok 3.3 read-back found {mb.Count} mesh bodies; expected {meshes.Count}.");
+            for (int i = 0; i < meshes.Count; i++)
+            {
+                var g = mb[i].MeshLocalGeometry;
+                var m = meshes[i];
+                if (g == null || g.VertexCount != m.Vertices.Count || g.TriangleCount != m.Triangles.Count)
+                    throw new InvalidDataException($"Havok 3.3 read-back changed body '{m.Name}'.");
+                for (int v = 0; v < m.Vertices.Count; v++)
+                    if (Math.Abs(g.VerticesVector4[v][0] - (float)m.Vertices[v].X) > 1e-6 || Math.Abs(g.VerticesVector4[v][1] - (float)m.Vertices[v].Y) > 1e-6 || Math.Abs(g.VerticesVector4[v][2] - (float)m.Vertices[v].Z) > 1e-6)
+                        throw new InvalidDataException($"Havok 3.3 read-back changed a vertex of body '{m.Name}'.");
+                for (int k = 0; k < m.Triangles.Count; k++)
+                {
+                    var tr = g.Triangles[k];
+                    if (tr.A != m.Triangles[k][0] || tr.B != m.Triangles[k][1] || tr.C != m.Triangles[k][2])
+                        throw new InvalidDataException($"Havok 3.3 read-back changed a triangle of body '{m.Name}'.");
+                }
+                if (mb[i].MoppCodeDataByteCount <= 0) throw new InvalidDataException($"Havok 3.3 read-back body '{m.Name}' has no MOPP code.");
+            }
+            notes?.Add($"{meshes.Count} static hkRigidBody / hkMoppBvTreeShape / hkSimpleMeshShape body(ies), {meshes.Sum(m => m.Triangles.Count):N0} triangles, laid out like THE_HUB.HKX; vertices in world space with an identity fixed motion; MOPP code generated and checked against every triangle");
+            return written;
+        }
+
         private static List<string> BuildLegacy33ConversionDetails(byte[] sourceBytes, byte[] outputBytes)
         {
             var sourceBodies = Mdl2Hkx.HkxReader.Read(sourceBytes);
+            var outDoc = HkxCollisionJson.ReadDocument(outputBytes, "converted.HKX");
+            if ((outDoc.LegacyCollisionMeshBodies?.Count ?? 0) > 0)
+            {
+                var notes = new List<string>();
+                HkxLegacy33MeshWriter.FromBodies(sourceBodies, notes);
+                notes.Add($"Wrote {outDoc.LegacyCollisionMeshBodies.Count} native Havok 3.3 MOPP mesh body(ies) ({outDoc.LegacyCollisionMeshBodies.Sum(b => b.MeshLocalGeometry?.TriangleCount ?? 0):N0} triangles) from {sourceBodies.Count} source body(ies): the triangles are kept as they are, in world space, with an identity fixed motion; the MOPP code was regenerated and checked against every triangle.");
+                notes.Add("Physics materials, collision filters and dynamic motion are not carried over: every body is static, as in the shipped 3.3 collision files.");
+                return notes;
+            }
             var targetDocument = HkxCollisionJson.ReadDocument(outputBytes, "converted.HKX");
             var targetBodies = targetDocument.LegacyCollisionBodies ?? new List<HkxJsonLegacyCollisionBody>();
             var details = new List<string>();
@@ -1409,6 +1518,77 @@ namespace Nautilus2027.Formats
         /// Convert a collision file, or turn a model into a collision mesh: one welded, triangle-only mesh in world space
         /// with no materials or UVs.
         /// </summary>
+        /// <param name="scalePercent">1 to 1000: the collision is scaled about the world origin, whatever the output type.
+        /// The HKX (converted, or generated from a model at its own size, so nothing is trimmed differently) is scaled
+        /// in place: every body and shape length, MOPP origins / scales; nothing else changes.</param>
+        public static Result ConvertToCollision(string input, string target, string outputDir, OverwriteBehavior overwrite,
+            int complexity, HkxExportTargetVersion hkxTargetVersion, int maxTriangles, double scalePercent)
+        {
+            double sc = HmScale.FactorFromPercent(scalePercent);
+            if (HmScale.IsIdentity(sc))
+                return ConvertToCollision(input, target, outputDir, overwrite, complexity, hkxTargetVersion, maxTriangles);
+            string ext = Ext(input);
+            target = target.ToUpperInvariant();
+            bool model = ModelExtensions.Contains(ext);
+            if (ext != ".hkx" && ext != ".json" && !model)
+                return ConvertToCollision(input, target, outputDir, overwrite, complexity, hkxTargetVersion, maxTriangles);
+
+            string temp = Path.Combine(Path.GetTempPath(), "Nautilus-HKX-Scale-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(temp);
+                var notes = new List<string>();
+                if (target == "HKX")
+                {
+                    // convert (or copy) first, then scale the HKX that comes out
+                    var r = ConvertToCollision(input, "HKX", Path.Combine(temp, "out"), OverwriteBehavior.Overwrite, complexity, hkxTargetVersion, maxTriangles);
+                    if (r == null) return null;
+                    byte[] scaled = HkxScale.Scale(File.ReadAllBytes(r.OutputPath), sc, notes);
+                    CheckScaledHkx(scaled);
+                    Directory.CreateDirectory(outputDir);
+                    string name = ReserveName(Path.GetFileNameWithoutExtension(r.OutputPath), n => Path.Combine(outputDir, n + ".HKX"), overwrite, out bool renamed);
+                    if (name == null) return null;
+                    string path = Path.Combine(outputDir, name + ".HKX");
+                    File.WriteAllBytes(path, scaled);
+                    r.OutputPath = path;
+                    r.Renamed = renamed;
+                    r.Summary = (r.Summary ?? "") + $"; scaled to {sc * 100:0.##}%";
+                    r.Details.InsertRange(0, notes);
+                    return r;
+                }
+                // other outputs: scale the HKX, then export it
+                string hkxPath = input;
+                if (ext == ".json" || model)
+                {
+                    var r0 = ConvertToCollision(input, "HKX", Path.Combine(temp, "json"), OverwriteBehavior.Overwrite, complexity, model ? HkxExportTargetVersion.HomeHavok500R1 : HkxExportTargetVersion.PreserveSource, maxTriangles);
+                    if (r0 == null) return null;
+                    hkxPath = r0.OutputPath;
+                }
+                byte[] scaledSource = HkxScale.Scale(File.ReadAllBytes(hkxPath), sc, notes);
+                CheckScaledHkx(scaledSource);
+                Directory.CreateDirectory(Path.Combine(temp, "scaled"));
+                string scaledPath = Path.Combine(temp, "scaled", Path.GetFileNameWithoutExtension(input) + ".HKX");
+                File.WriteAllBytes(scaledPath, scaledSource);
+                var res = ConvertToCollision(scaledPath, target, outputDir, overwrite, complexity, hkxTargetVersion, maxTriangles);
+                if (res != null) res.Details.InsertRange(0, notes);
+                return res;
+            }
+            finally
+            {
+                try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch { }
+            }
+        }
+
+        /// <summary>A scaled HKX must still read: packfile, collision bodies (Home 5) or the legacy document (3.3).</summary>
+        private static void CheckScaledHkx(byte[] bytes)
+        {
+            var pf = HkxPackfile.Read(bytes);
+            if (string.Equals(pf.ContentsVersion, Legacy33HkxContentsVersion, StringComparison.Ordinal))
+                HkxCollisionJson.ReadDocument(bytes, "scaled.HKX");
+            else if (Mdl2Hkx.HkxReader.Read(bytes).Count == 0)
+                throw new InvalidDataException("the scaled HKX has no readable collision bodies");
+        }
+
         public static Result ConvertToCollision(string input, string target, string outputDir, OverwriteBehavior overwrite,
             int complexity = 5, HkxExportTargetVersion hkxTargetVersion = HkxExportTargetVersion.HomeHavok500R1, int maxTriangles = 0)
         {
@@ -1457,7 +1637,7 @@ namespace Nautilus2027.Formats
                         OutputPath = restoredPath,
                         Renamed = restoredRenamed,
                         Summary = homeToLegacy33
-                            ? $"converted {sourceContentsVersion} to '{Legacy33HkxContentsVersion}': direct convex bodies only, {outputBytes.Length:N0} bytes; mesh topology is not approximated"
+                            ? $"converted {sourceContentsVersion} to '{Legacy33HkxContentsVersion}': {outputBytes.Length:N0} bytes, triangles kept (native 3.3 bodies)"
                             : legacy33ToHome
                                 ? $"converted {sourceContentsVersion} to '{HomeHkxContentsVersion}': {legacyToHomeDetails?.FirstOrDefault() ?? "legacy convex conversion"}; {outputBytes.Length:N0} bytes; Home HKX read-back validated"
                                 : $"rebuilt HKX from JSON in '{sourceContentsVersion}' profile, {outputBytes.Length:N0} bytes; original profile retained and read-back validated"
@@ -1549,7 +1729,7 @@ namespace Nautilus2027.Formats
                         OutputPath = outputPath,
                         Renamed = renamed,
                         Summary = homeToLegacy33
-                            ? $"converted {targetPackfile.ContentsVersion} to '{Legacy33HkxContentsVersion}': direct convex bodies only, {outputBytes.Length:N0} bytes; mesh topology is not approximated"
+                            ? $"converted {targetPackfile.ContentsVersion} to '{Legacy33HkxContentsVersion}': {outputBytes.Length:N0} bytes, triangles kept (native 3.3 bodies)"
                             : legacy33ToHome
                                 ? $"converted {targetPackfile.ContentsVersion} to '{HomeHkxContentsVersion}': output {outputBytes.Length:N0} bytes; Home HKX read-back validated"
                                 : $"HKX copied/re-exported losslessly in '{targetPackfile.ContentsVersion}' profile ({outputBytes.Length:N0} bytes); no cross-version rewrite was performed"
@@ -1603,11 +1783,21 @@ namespace Nautilus2027.Formats
             if (target == "HKX")
             {
                 // A model has no imported Havok profile; "same as source" therefore means the Home 5.0 profile.
-                if (hkxTargetVersion == HkxExportTargetVersion.LegacyHavok330B2)
-                    throw new NotSupportedException("Generating new collision from a model is only supported for Home Havok 5.0.0-r1. Choose 5.0 or Source.");
                 var generated = CollisionTools.ToHkx(input, outputDir, overwrite, complexity, maxTriangles);
                 if (generated != null && File.Exists(generated.OutputPath))
-                    ValidateWrittenHkxVersion(File.ReadAllBytes(generated.OutputPath), HomeHkxContentsVersion);
+                {
+                    byte[] home5 = File.ReadAllBytes(generated.OutputPath);
+                    ValidateWrittenHkxVersion(home5, HomeHkxContentsVersion);
+                    if (hkxTargetVersion == HkxExportTargetVersion.LegacyHavok330B2)
+                    {
+                        // generated as Home 5.0, then written natively as 3.3 (same triangles, MOPP regenerated)
+                        var legacyNotes = new List<string>();
+                        byte[] legacy = BuildLegacy33MeshHkx(Mdl2Hkx.HkxReader.Read(home5), Path.GetFileNameWithoutExtension(generated.OutputPath), legacyNotes);
+                        File.WriteAllBytes(generated.OutputPath, legacy);
+                        generated.Summary = (generated.Summary ?? "") + " (written as Havok 3.3)";
+                        generated.Details.AddRange(legacyNotes);
+                    }
+                }
                 return generated;
             }
             if (target != "OBJ" && target != "GLB" && target != "FBX")

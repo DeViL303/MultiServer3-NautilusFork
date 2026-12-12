@@ -837,6 +837,31 @@ namespace Nautilus2027.Formats.Home
             if (step > 1) sb.AppendLine($"     Sample audit scanned every {step:N0}th record ({scanned:N0} of {stored:N0}) to bound inspection time");
         }
 
+        /// <summary>
+        /// A copy of the probe scaled about the world origin: the grid origin and spacing (so the baked volume covers the
+        /// scaled scene, with the same samples), and each live light's position and extent. Light directions, colours,
+        /// cone angles and dropoff, and all baked lighting are unchanged. Works on PR 1.0, PR 2.1 and BORP alike (the
+        /// grid header is at the same place in all three; subvolumes are in grid cells, so they need nothing).
+        /// </summary>
+        public static ProbeFile Scale(ProbeFile f, double s, List<string> notes)
+        {
+            if (s == 1) return f;
+            if (!(s > 0) || !double.IsFinite(s)) throw new ArgumentOutOfRangeException(nameof(s));
+            var d = (byte[])f.Data.Clone();
+            void Mul(int o)
+            {
+                float v = F32(d, o);
+                if (float.IsFinite(v)) PutF32(d, o, (float)(v * s));
+            }
+            for (int i = 0; i < 3; i++) { Mul(0x20 + 4 * i); Mul(0x30 + 4 * i); }
+            foreach (var l in f.Lights)
+                for (int k = 0; k < 3; k++) { Mul(l.Offset + 0x30 + 4 * k); Mul(l.Offset + 0x50 + 4 * k); }
+            var r = Read(d);
+            notes?.Add($"scaled to {s * 100:0.##}% about the world origin: grid origin and spacing ({string.Join(" ", r.GridSpacing.Select(x => x.ToString("0.###", Inv)))} per cell), " +
+                       $"{f.Lights.Count} live light position(s) and extent(s); the baked lighting, light colours, directions and cone angles are unchanged");
+            return r;
+        }
+
         public static string Describe(ProbeFile f)
         {
             var sb = new StringBuilder();
@@ -1048,7 +1073,7 @@ namespace Nautilus2027.Formats.Home
             if (!(node is JsonObject obj) || !(obj["index"] is JsonValue value)) return -1;
             if (value.TryGetValue(out int index)) return index;
             if (value.TryGetValue(out long longIndex) && longIndex >= int.MinValue && longIndex <= int.MaxValue) return (int)longIndex;
-            if (value.TryGetValue(out double number) && double.IsFinite(number) && number >= int.MinValue && number <= int.MaxValue && number == Math.Truncate(number)) return (int)number;
+            if (value.TryNum(out double number) && double.IsFinite(number) && number >= int.MinValue && number <= int.MaxValue && number == Math.Truncate(number)) return (int)number;
             throw new InvalidDataException("a PROBE light index must be an integer (use -1 or omit it for a new light)");
         }
 

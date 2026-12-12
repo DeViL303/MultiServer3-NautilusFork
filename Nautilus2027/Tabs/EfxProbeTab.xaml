@@ -28,10 +28,10 @@
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="10,7,0,5">
                     <TextBlock Text="EFX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="EfxTargetEFX" GroupName="EfxTarget" Tag="EFX" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="EfxTargetRadio_Checked"/>
-                    <TextBlock Text="JSON:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="EfxTargetJSON" GroupName="EfxTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="EfxTargetRadio_Checked"/>
                     <TextBlock Text="GLB:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="EfxTargetGLB" GroupName="EfxTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="EfxTargetRadio_Checked"/>
+                    <TextBlock Text="JSON:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
+                    <RadioButton x:Name="EfxTargetJSON" GroupName="EfxTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="EfxTargetRadio_Checked"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="EfxConvertButton_Click"
@@ -55,24 +55,28 @@
 
                 <!-- Output format -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="10,7,0,5">
-                    <TextBlock Text="PR 1.0:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"/>
+                    <TextBlock Text="PROBE (PR 1.0):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="ProbeTargetPROBE" GroupName="ProbeTarget" Tag="PROBE" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
-                    <TextBlock Text="PR 2.1:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
+                    <TextBlock Text="PROBE (PR 2.1):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="ProbeTargetPR2" GroupName="ProbeTarget" Tag="PR2" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
-                    <TextBlock Text="BORP:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
+                    <TextBlock Text="PROBE (BORP-GDC):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="ProbeTargetBORP" GroupName="ProbeTarget" Tag="BORP" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
-                    <TextBlock Text="JSON:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="ProbeTargetJSON" GroupName="ProbeTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
                     <TextBlock Text="GLB:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="ProbeTargetGLB" GroupName="ProbeTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
                     <TextBlock Text="FBX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="ProbeTargetFBX" GroupName="ProbeTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
-                    <TextBlock Text="OBJ:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="ProbeTargetOBJ" GroupName="ProbeTarget" Tag="OBJ" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
+                    <TextBlock Text="JSON:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
+                    <RadioButton x:Name="ProbeTargetJSON" GroupName="ProbeTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
+                </StackPanel>
+                <!-- Options -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,2">
+                    <TextBlock Text="Scale %:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="2,0,3,0" VerticalAlignment="Center"/>
+                    <TextBox x:Name="ProbeScaleTextBox" Text="100" Width="64" MaxLength="8" Margin="0" FontSize="13" HorizontalContentAlignment="Center" Style="{StaticResource Sha1TextBoxStyle}" VerticalAlignment="Center"
+                             ToolTip="Scale in percent, 0.10 to 10000.00 with up to two decimals (100 = as is), about the origin (0, 0, 0) like the MDL and HKX tools: use the same % as the scene's model and collision. The baked grid's origin and spacing are scaled, so the same baked samples cover the scaled scene; live lights' positions and sizes are scaled. Baked lighting, light colours, directions and cone angles are unchanged. Works for PR 1.0, PR 2.1 and BORP, and for the same type as the input."/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ProbeConvertButton_Click"
-                            ToolTip="BORP -&gt; PR 1.0 converts split cluster-ID / PCA-weight arrays into dense Sample records. PR 2.1 -&gt; PR 1.0 is allowed only for a complete, non-overlapping dense grid; sparse PR 2.1 stays sparse. BORP cannot store live-light records: when downgrading a probe that contains them, you will be asked before those records are discarded; all other unsupported or unrepresentable fields still block conversion. PR 1.0 / BORP -&gt; PR 2.1 writes one full-grid subvolume and a root search-tree node. JSON lets you edit, add and remove live lights (a BORP source is upgraded automatically when you add lights); GLB / FBX / OBJ include both the baked sample volume and live-light markers. Baked lighting still requires a Home-tool rebake after light edits. A .SCENE converts the probe it uses. Results go to the tab's output folder (Settings): PROBE\&lt;format&gt;"/>
+                            ToolTip="BORP -&gt; PR 1.0 converts split cluster-ID / PCA-weight arrays into dense Sample records. PR 2.1 -&gt; PR 1.0 is allowed only for a complete, non-overlapping dense grid; sparse PR 2.1 stays sparse. BORP cannot store live-light records: when downgrading a probe that contains them, you will be asked before those records are discarded; all other unsupported or unrepresentable fields still block conversion. PR 1.0 / BORP -&gt; PR 2.1 writes one full-grid subvolume and a root search-tree node. JSON lets you edit, add and remove live lights (a BORP source is upgraded automatically when you add lights); GLB / FBX include both the baked sample volume and live-light markers. Baked lighting still requires a Home-tool rebake after light edits. A .SCENE converts the probe it uses. Results go to the tab's output folder (Settings): PROBE\&lt;format&gt;"/>
                     <Button Content="Inspect" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ProbeInspectButton_Click"
                             ToolTip="Show format/version, grid, sample integrity, subvolume/tree integrity and live-light details for each listed probe"/>
                     <Button Content="Preview" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ProbePreviewButton_Click"
@@ -80,8 +84,8 @@
                     <Button x:Name="PROBEToolClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearListHandler"/>
                 </StackPanel>
 
-                <!-- Text Area -->
-                <TextBox x:Name="PROBEToolTextBox" local:FileDrop.Handler="ProbeDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <!-- Text Area: one row shorter, so its bottom stays where it was -->
+                <TextBox x:Name="PROBEToolTextBox" local:FileDrop.Handler="ProbeDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
         </Grid>

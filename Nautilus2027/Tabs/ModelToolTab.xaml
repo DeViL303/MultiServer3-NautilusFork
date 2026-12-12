@@ -26,8 +26,12 @@
 
                 <!-- Output format -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="10,7,0,5">
-                    <TextBlock Text="MDL:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"/>
+                    <TextBlock Text="MDL (HM):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"
+                               ToolTip="The current Home model type (HM, versions 1.01 to 1.04). An old MR04 model as input is upgraded."/>
                     <RadioButton x:Name="ModelTargetMDL" GroupName="ModelTarget" Tag="MDL" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="ModelTargetRadio_Checked"/>
+                    <TextBlock Text="MDL (MR04-GDC):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"
+                               ToolTip="The older HDK's model type (as THE_HUB.MDL), for static models. An HM model as input is written as MR04."/>
+                    <RadioButton x:Name="ModelTargetMDLMR04" GroupName="ModelTarget" Tag="MDL_MR04" Style="{StaticResource ModernRadioButtonStyle}" Checked="ModelTargetRadio_Checked"/>
                     <TextBlock Text="GLB:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="ModelTargetGLB" GroupName="ModelTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="ModelTargetRadio_Checked"/>
                     <TextBlock Text="FBX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
@@ -35,31 +39,36 @@
                     <TextBlock Text="OBJ:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="ModelTargetOBJ" GroupName="ModelTarget" Tag="OBJ" Style="{StaticResource ModernRadioButtonStyle}" Checked="ModelTargetRadio_Checked"/>
                 </StackPanel>
-                <!-- Model options and actions share one compact toolbar row. -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,2">
-                    <TextBlock Text="Version:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="2,0,2,0" VerticalAlignment="Center"/>
-                    <ComboBox x:Name="ModelVersionComboBox" Width="90" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center"
-                              SelectedIndex="2" ToolTip="Type and version written when the output format is MDL: the modern HM format (1.01 to 1.04), or Old (MR04), the older HDK's model type (as THE_HUB.MDL; static models only). With an MDL as input, MDL -> MDL converts between the two types.">
+                <!-- Model options -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,2">
+                    <TextBlock Text="HM version:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="2,0,2,0" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="ModelVersionComboBox" Width="60" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center"
+                              SelectedIndex="3" ToolTip="Version written for MDL (HM) output (1.01 to 1.04).">
                         <ComboBoxItem Content="1.01" Tag="0101"/>
                         <ComboBoxItem Content="1.02" Tag="0102"/>
                         <ComboBoxItem Content="1.03" Tag="0103"/>
                         <ComboBoxItem Content="1.04" Tag="0104"/>
-                        <ComboBoxItem Content="Old (MR04)" Tag="0004"/>
                     </ComboBox>
-                    <TextBlock Text="Max size" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="5,0,2,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="Max texture size:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="12,0,2,0" VerticalAlignment="Center"/>
                     <ComboBox x:Name="MaxTextureSizeComboBox" Width="60" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center"
                               ToolTip="Maximum texture side length when converting; As is keeps the original size."/>
-                    <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ModelConvertButton_Click" Margin="3,0"
+                    <TextBlock Text="Scale %:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="12,0,3,0" VerticalAlignment="Center"/>
+                    <TextBox x:Name="ModelScaleTextBox" Text="100" Width="64" MaxLength="8" Margin="0" FontSize="13" HorizontalContentAlignment="Center" Style="{StaticResource Sha1TextBoxStyle}" VerticalAlignment="Center"
+                             ToolTip="Scale in percent, 0.10 to 10000.00 with up to two decimals (100 = as is). Everything is scaled about the origin (0, 0, 0), the point Home places the object or scene by, so a model and its collision scaled by the same amount still line up. It applies to every output, including the same type as the input. A skinned model needs its skeleton (SKN) and animations (ANI) scaled by the same % on the ANI / SKN tab; models with blend shapes or cloth can't be scaled."/>
+                </StackPanel>
+                <!-- Actions -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ModelConvertButton_Click"
                             ToolTip="Convert the listed models; results go to the tab's output folder (Settings): MDL\&lt;format&gt;"/>
-                    <Button Content="Inspect" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ModelInspectButton_Click" Margin="3,0"
+                    <Button Content="Inspect" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ModelInspectButton_Click"
                             ToolTip="Show meshes, vertices, materials and textures for each listed file"/>
-                    <Button Content="Preview" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ModelPreviewButton_Click" Margin="3,0"
+                    <Button Content="Preview" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ModelPreviewButton_Click"
                             ToolTip="Open a 3D viewer for the listed models (the file on the clicked line first). Left-drag orbit, right-drag pan, wheel zoom, WASD / arrows move the camera"/>
-                    <Button x:Name="MDLToolClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearListHandler" Margin="3,0"/>
+                    <Button x:Name="MDLToolClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearListHandler"/>
                 </StackPanel>
 
-                <!-- Text Area -->
-                <TextBox x:Name="MDLToolTextBox" local:FileDrop.Handler="MdlDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <!-- Text Area: one row shorter, so its bottom stays where it was -->
+                <TextBox x:Name="MDLToolTextBox" local:FileDrop.Handler="MdlDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="447" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
             <!-- Right Side: collision conversion (collision files, or models to collision) -->
@@ -71,43 +80,46 @@
 
                 <!-- Output format -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="10,7,0,5">
-                    <TextBlock Text="HKX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"/>
+                    <TextBlock Text="HKX (5.0):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"
+                               ToolTip="Home's Havok 5.0.0 collision. A Havok 3.3 file or JSON as input is upgraded: MOPP mesh bodies stay meshes with the same triangles, MOPP code is regenerated."/>
                     <RadioButton x:Name="CollisionTargetHKX" GroupName="CollisionTarget" Tag="HKX" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
-                    <TextBlock Text="OBJ:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="CollisionTargetOBJ" GroupName="CollisionTarget" Tag="OBJ" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
+                    <TextBlock Text="HKX (3.3-GDC):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"
+                               ToolTip="The older Havok 3.3.0 collision (as THE_HUB.HKX). A 5.0 file, JSON or model as input is written as native 3.3 MOPP mesh bodies with the same triangles; convex and primitive shapes become closed meshes."/>
+                    <RadioButton x:Name="CollisionTargetHKX33" GroupName="CollisionTarget" Tag="HKX33" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
                     <TextBlock Text="GLB:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="CollisionTargetGLB" GroupName="CollisionTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
                     <TextBlock Text="FBX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="CollisionTargetFBX" GroupName="CollisionTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
+                    <TextBlock Text="OBJ:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
+                    <RadioButton x:Name="CollisionTargetOBJ" GroupName="CollisionTarget" Tag="OBJ" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
                     <TextBlock Text="JSON:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="CollisionTargetJSON" GroupName="CollisionTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,3">
-                    <TextBlock Text="Version:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="4,4" VerticalAlignment="Center"/>
-                    <ComboBox x:Name="HkxVersionComboBox" Width="80" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center"
-                              SelectedIndex="0"
-                              ToolTip="Output Havok profile. Source keeps the version of the HKX the JSON came from (Home 5.0 for new collision generated from a model). 3.3 to Home 5.0 writes native MOPP/simple-mesh shapes and preserves vertex/triangle topology; current rigid-body poses are baked into static geometry and MOPP bytecode is regenerated. Some welding/material/filter metadata and dynamic motion are not preserved yet. Home 5.0 to 3.3 currently supports direct convex bodies only; mesh bodies are refused rather than approximated until a native 3.3 mesh writer is available. Unsupported or incomplete geometry aborts rather than being silently dropped.">
-                        <ComboBoxItem Content="Source" Tag="PRESERVE_SOURCE"/>
-                        <ComboBoxItem Content="5.0" Tag="HOME_5_0_0_R1"/>
-                        <ComboBoxItem Content="3.3" Tag="LEGACY_3_3_0_B2"/>
-                    </ComboBox>
-                    <TextBlock Text="Complexity:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="8,4,3,4" VerticalAlignment="Center"/>
+                <!-- Collision options -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,2">
+                    <TextBlock Text="Complexity:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="2,0,3,0" VerticalAlignment="Center"/>
                     <ComboBox x:Name="CollisionComplexityComboBox" Width="62" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center"
                               ToolTip="5 / As is is the default: highest-detail generated collision (slow and potentially large). It still generates collision geometry and is not a byte-for-byte copy of the source mesh. Values 1-4 reduce detail. This setting affects model-to-collision generation; exporting an existing HKX uses its stored geometry."/>
-                    <TextBlock Text="Max tris:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="8,4,3,4" VerticalAlignment="Center"/>
+                    <TextBlock Text="Max triangles:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="12,0,3,0" VerticalAlignment="Center"/>
                     <ComboBox x:Name="CollisionMaxTrianglesComboBox" Width="62" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center"
                               ToolTip="Triangle limit for triangle-mesh collision, which is used for large levels (bigger than about 50 x 50 m) and when box collision would need more than 4,096 boxes. Auto simplifies by the complexity setting; a limit keeps coarsening the mesh until it fits. Lower limits keep floors and large walls in place but small objects (railings, posts, benches) lose collision or become rough. Small rooms still get box collision, which this setting does not change."/>
-                    <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="CollisionConvertButton_Click" Margin="3,0"
+                    <TextBlock Text="Scale %:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="12,0,3,0" VerticalAlignment="Center"/>
+                    <TextBox x:Name="CollisionScaleTextBox" Text="100" Width="64" MaxLength="8" Margin="0" FontSize="13" HorizontalContentAlignment="Center" Style="{StaticResource Sha1TextBoxStyle}" VerticalAlignment="Center"
+                             ToolTip="Scale in percent, 0.10 to 10000.00 with up to two decimals (100 = as is). Everything is scaled about the origin (0, 0, 0), the point Home places the object or scene by, so a model and its collision scaled by the same amount still line up. It applies to every output, including the same type as the input. An HKX is scaled in place (every body and shape, MOPP origins and scales); collision made from a model is generated at the model's own size, then scaled."/>
+                </StackPanel>
+                <!-- Actions -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="CollisionConvertButton_Click"
                             ToolTip="Convert collision files and models to HKX / OBJ / GLB / FBX / JSON. JSON retains readable Havok structure and the exact original bytes; converting a Nautilus JSON back to HKX restores it byte-for-byte."/>
-                    <Button Content="Inspect" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="CollisionInspectButton_Click" Margin="3,0"
+                    <Button Content="Inspect" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="CollisionInspectButton_Click"
                             ToolTip="Inspect collision/model files, including JSON packfile headers, sections, class names, fixups and decoded collision bodies"/>
-                    <Button Content="Preview" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="CollisionPreviewButton_Click" Margin="3,0"
+                    <Button Content="Preview" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="CollisionPreviewButton_Click"
                             ToolTip="Open a 3D viewer for HKX and JSON collision geometry, or models with the collision this converter would make at the chosen complexity"/>
-                    <Button x:Name="HKXToolClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearListHandler" Margin="3,0"/>
+                    <Button x:Name="HKXToolClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearListHandler"/>
                 </StackPanel>
 
-                <!-- Text Area -->
-                <TextBox x:Name="HKXToolTextBox" local:FileDrop.Handler="HkxDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <!-- Text Area: one row shorter, so its bottom stays where it was -->
+                <TextBox x:Name="HKXToolTextBox" local:FileDrop.Handler="HkxDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="447" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
         </Grid>
     </StackPanel>

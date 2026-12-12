@@ -31,8 +31,32 @@ namespace Nautilus2027.Formats
             public float[] Fade, Size;
             public double BaseSize = 0.3;
             public bool Spin;
+            // frames picked by age (AnimatedTexture), played this many times over a particle's life; else one at random
+            public bool Animated;
+            public double Loops = 1;
+            // pushed by Wind (a velocity the drag pulls towards), turned round the emitter (Vortex / Twister), pulled
+            // towards the Attractor's point
+            public double[] Wind = { 0, 0, 0 };
+            public double Swirl, Attract;
+            public double[] AttractPoint;
+            // each render stage draws every particle once more (a glow and a ring wave, say)
+            public List<SimStage> Stages = new List<SimStage>();
+        }
+
+        private sealed class SimStage
+        {
+            public int Index;
+            public string Function;
             public byte[] TexBytes;
             public RgbaImage TexImage;
+            // sprite sheet: the grid of frames in the texture
+            public int Cols = 1, Rows = 1, Frames = 1, TexW = 1, TexH = 1;
+            // VelocityQuad / VelocityTrail: stretched along the way it moves; Quad: a card lying flat, not facing the camera
+            public bool Stretch, Flat;
+            // render attributes: 3 = size (x, y; width and stretch for trails), 4 = colour, 5 = the part of the texture used
+            public double SizeX = 1, SizeY = 1, Alpha = 1;
+            public float[] Tint;
+            public float[] Uv = { 0, 0, 1, 1 };
         }
 
         private static readonly RgbaImage SoftDot = MakeSoftDot(32);
@@ -56,7 +80,7 @@ namespace Nautilus2027.Formats
             if (!(settings.At(key) is JsonArray a)) return null;
             var r = new float[a.Count];
             for (int i = 0; i < a.Count; i++)
-                r[i] = a[i] is JsonValue v && v.TryGetValue(out double d) && double.IsFinite(d) && Math.Abs(d) < 1e30 ? (float)d : 0;
+                r[i] = a[i] is JsonValue v && v.TryNum(out double d) && double.IsFinite(d) && Math.Abs(d) < 1e30 ? (float)d : 0;
             return r;
         }
 
@@ -82,6 +106,36 @@ namespace Nautilus2027.Formats
 
                 var emit = (g.At("emission").At("nodes") as JsonArray) ?? new JsonArray();
                 var upd = (g.At("update").At("nodes") as JsonArray) ?? new JsonArray();
+                var animWords = new List<float>();
+                foreach (var nd in emit.Concat(upd))
+                    if (JS(nd.At("function")) == "AnimatedTexture")
+                    {
+                        sg.Animated = true;
+                        if (SimFloats(nd.At("settings"), "floats") is float[] aw) animWords.AddRange(aw);
+                    }
+                var animGrid = EfxSpriteSheet.FromSettings(animWords);
+                if (animGrid.HasValue && animGrid.Value.Rate > 0) sg.Loops = Math.Clamp(animGrid.Value.Rate, 0.1, 20);
+                for (int k = 0; k < stages.Count; k++)
+                {
+                    var stg = stages[k];
+                    string sf = JS(stg.At("function"));
+                    var ss = new SimStage
+                    {
+                        Index = k, Function = sf,
+                        Stretch = sf == "VelocityQuadRenderStage" || sf == "VelocityTrailRenderStage",
+                        Flat = sf == "QuadRenderStage" || sf == "BlendedQuadRenderStage",
+                    };
+                    foreach (var at in (stg.At("attributes") as JsonArray) ?? new JsonArray())
+                    {
+                        int res = JI(at.At("resource"), -1);
+                        var v = SimFloats(at, "value");
+                        if (v == null || v.Length < 4) continue;
+                        if (res == 3 && v[0] > 0 && v[1] > 0) { ss.SizeX = Math.Clamp(v[0], 0.01, 20); ss.SizeY = Math.Clamp(v[1], 0.01, 20); }
+                        else if (res == 4) { ss.Tint = new[] { v[0], v[1], v[2] }; ss.Alpha = Math.Clamp(v[3], 0, 1); }
+                        else if (res == 5 && v[2] > v[0] && v[3] > v[1]) ss.Uv = new[] { v[0], v[1], v[2], v[3] };
+                    }
+                    sg.Stages.Add(ss);
+                }
                 var placement = new double[] { 0, 0, 0 };
                 var scale = new double[] { 1, 1, 1 };
                 foreach (var nd in emit)
@@ -99,12 +153,14 @@ namespace Nautilus2027.Formats
                         sg.Speed = cf[2];
                     else if (fn == "RandomAxialRotation") sg.Spin = true;
                 }
+                // a ConeEmitter fed by other nodes (no settings of its own): a cone up from the origin
+                if (sg.Shape == null && emit.Any(nd => JS(nd.At("function")) == "ConeEmitter")) sg.Shape = "ConeEmitter";
                 double ql = Math.Sqrt(sg.Q.Sum(x => x * x));
                 sg.Q = ql > 1e-9 ? sg.Q.Select(x => x / ql).ToArray() : new double[] { 0, 0, 0, 1 };
                 sg.M = HmSkeleton.FromQts(sg.Q, placement, scale);
 
                 bool lifeSet = false;
-                double groupLife = g.At("lifeTime") is JsonValue lv && lv.TryGetValue(out double gl) && gl > 0.01 && gl < 600 ? gl : 0;
+                double groupLife = g.At("lifeTime") is JsonValue lv && lv.TryNum(out double gl) && gl > 0.01 && gl < 600 ? gl : 0;
                 if (groupLife > 0) { sg.LifeMin = groupLife * 0.8; sg.LifeMax = groupLife; lifeSet = true; }
                 var shapers = new List<float[]>();
                 bool damping = false;
@@ -123,7 +179,7 @@ namespace Nautilus2027.Formats
                             }
                             break;
                         case "EmissionTrigger":
-                            if (!lifeSet && st.At("maxLifeTime") is JsonValue mv && mv.TryGetValue(out double ml) && ml > 0.05 && ml <= 60)
+                            if (!lifeSet && st.At("maxLifeTime") is JsonValue mv && mv.TryNum(out double ml) && ml > 0.05 && ml <= 60)
                             { sg.LifeMin = ml * 0.7; sg.LifeMax = ml; lifeSet = true; }
                             break;
                         case "GravityForce":
@@ -131,6 +187,19 @@ namespace Nautilus2027.Formats
                             break;
                         case "Damping": damping = true; break;
                         case "Turbulence": case "Noise": sg.Turb = 1; break;
+                        case "Wind":
+                            if (SimFloats(st, "floats") is float[] wf && wf.Length >= 3)
+                            {
+                                double wl = Math.Sqrt(wf[0] * wf[0] + wf[1] * wf[1] + wf[2] * wf[2]);
+                                if (wl > 1e-4 && wl < 50) sg.Wind = new double[] { wf[0], wf[1], wf[2] };
+                            }
+                            break;
+                        case "Vortex": case "Twister": sg.Swirl = 1.5; break;
+                        case "Attractor":
+                            sg.Attract = 0.8;
+                            if (SimFloats(st, "floats") is float[] apf && apf.Length >= 3 && apf.Take(3).All(x => Math.Abs(x) < 1000))
+                                sg.AttractPoint = new double[] { apf[0], apf[1], apf[2] };
+                            break;
                         case "Shaper":
                             if (SimFloats(st, "values") is float[] sv && sv.Length >= 2) shapers.Add(sv);
                             break;
@@ -157,14 +226,18 @@ namespace Nautilus2027.Formats
                 sg.Rate = Math.Min(count / meanLife, maxEm * 30.0);
                 sg.Rate = Math.Min(sg.Rate, SimMaxPerGroup / sg.LifeMax);
 
-                // the group's texture: the one its texture card uses, else a soft dot
-                var card = scene.Meshes.FirstOrDefault(m => m.Name == $"G{sg.Index}_Texture");
-                if (card != null && card.Material >= 0 && card.Material < scene.Materials.Count)
+                // each stage's texture: the one its texture card uses, else a soft dot
+                foreach (var ss in sg.Stages)
                 {
-                    int? ti = scene.Materials[card.Material].Colour ?? scene.Materials[card.Material].Emissive;
-                    if (ti.HasValue && ti.Value >= 0 && ti.Value < scene.Textures.Count) sg.TexBytes = scene.Textures[ti.Value].Bytes;
+                    var card = scene.Meshes.FirstOrDefault(m => m.Name == (ss.Index == 0 ? $"G{sg.Index}_Texture" : $"G{sg.Index}_S{ss.Index}_Texture"));
+                    if (card != null && card.Material >= 0 && card.Material < scene.Materials.Count)
+                    {
+                        int? ti = scene.Materials[card.Material].Colour ?? scene.Materials[card.Material].Emissive;
+                        if (ti.HasValue && ti.Value >= 0 && ti.Value < scene.Textures.Count) ss.TexBytes = scene.Textures[ti.Value].Bytes;
+                    }
+                    if (ss.TexBytes == null) ss.TexImage = SoftDot;
+                    else SetUpSheet(sg, ss, animWords, info);
                 }
-                if (sg.TexBytes == null) sg.TexImage = SoftDot;
                 groups.Add(sg);
             }
             if (groups.Count == 0) return null;
@@ -200,8 +273,41 @@ namespace Nautilus2027.Formats
             };
             anim.Frame = (t, cam) => SimFrame(groups, t, cam);
             anim.Info.Add($"particles: {groups.Count} group(s), about {groups.Sum(g => g.Rate * (g.LifeMin + g.LifeMax) / 2):0} alive - a rough playback: speeds, spread and colours are guessed (the real effect runs a node graph)");
-            info.AddRange(groups.Select(g => $"group {g.Index}: {g.Shape ?? "point"}, life {g.LifeMin:0.##}-{g.LifeMax:0.##} s, {g.Rate:0.#} / s{(g.Gravity.Any(x => x != 0) ? $", gravity {g.Gravity[1]:0.##}" : "")}{(g.Fade != null ? ", fades" : "")}{(g.TexBytes == null ? ", no texture found" : "")}").Take(6));
+            info.AddRange(groups.Select(g => $"group {g.Index}: {g.Shape ?? "point"}, life {g.LifeMin:0.##}-{g.LifeMax:0.##} s, {g.Rate:0.#} / s" +
+                $"{(g.Gravity.Any(x => x != 0) ? $", gravity {Math.Sqrt(g.Gravity.Sum(x => x * x)):0.##}" : "")}{(g.Fade != null ? ", fades" : "")}" +
+                $"{(g.Wind.Any(x => x != 0) ? ", wind" : "")}{(g.Swirl > 0 ? ", swirls" : "")}{(g.Attract > 0 ? ", pulled in" : "")}" +
+                string.Concat(g.Stages.Select(st => $"; {(g.Stages.Count > 1 ? $"stage {st.Index} " : "")}" +
+                    (st.Stretch ? "stretched along its motion" : st.Flat ? "flat cards" : "sprites") +
+                    (st.Frames > 1 ? $", {st.Cols}x{st.Rows} sprite sheet ({st.Frames} frames, {(g.Animated ? "played over each particle's life" : "one at random per particle")})" : "") +
+                    (st.TexBytes == null && st.TexImage == SoftDot ? ", no texture found" : "")))).Take(8));
             return anim;
+        }
+
+        /// <summary>The group's texture as pixels: black made see-through for added (fire / glow) textures, and its frame grid.</summary>
+        private static void SetUpSheet(SimGroup sg, SimStage ss, List<float> animWords, List<string> info)
+        {
+            RgbaImage img;
+            try { img = ImageCodec.Decode(ss.TexBytes, "texture.png"); }
+            catch (Exception) { return; }   // the viewer still shows the bytes as they are
+            if (img == null) return;
+            var draw = EfxSpriteSheet.AdditiveToAlpha(img, out bool changed);
+            // the stage's colour: the viewer only fades a texture, so the tint goes into the pixels
+            if (ss.Tint != null && ss.Tint.Any(x => Math.Abs(x - 1) > 0.01))
+            {
+                if (!changed) draw = draw.Clone();
+                for (int i = 0; i < draw.Data.Length; i += 4)
+                    for (int c2 = 0; c2 < 3; c2++) draw.Data[i + c2] = (byte)Math.Clamp(draw.Data[i + c2] * ss.Tint[c2], 0, 255);
+                changed = true;
+            }
+            if (changed) { ss.TexImage = draw; ss.TexBytes = null; }
+            // only the part of the texture the stage uses (render attribute 5, usually all of it)
+            var (c, r, f, from) = EfxSpriteSheet.Choose(EfxSpriteSheet.Crop(img, ss.Uv), sg.Animated, animWords);
+            ss.Cols = c; ss.Rows = r; ss.Frames = Math.Max(1, f); ss.TexW = img.Width; ss.TexH = img.Height;
+            string who = sg.Stages.Count > 1 ? $"group {sg.Index} stage {ss.Index}" : $"group {sg.Index}";
+            if (ss.Frames > 1 && from != "texture")
+                info.Add($"{who}: frame grid {c}x{r} taken from the {from}");
+            else if (sg.Animated && ss.Frames <= 1)
+                info.Add($"{who}: has an AnimatedTexture node but no frame grid could be found; the whole texture is drawn");
         }
 
         // ------------------------------------------------------------------ one particle
@@ -306,7 +412,21 @@ namespace Nautilus2027.Formats
             // v' = gravity - drag * v, solved for the position
             double k = g.Drag, e = Math.Exp(-k * age), f1 = (1 - e) / k, f2 = (age - f1) / k;
             var p = new double[3];
-            for (int c = 0; c < 3; c++) p[c] = p0[c] + wd[c] * speed * f1 + g.Gravity[c] * f2;
+            for (int c = 0; c < 3; c++) p[c] = p0[c] + wd[c] * speed * f1 + (g.Gravity[c] + g.Wind[c] * k) * f2;
+            if (g.Attract > 0)
+            {
+                double pull = 1 - Math.Exp(-g.Attract * age);
+                var ap = g.AttractPoint ?? new[] { m[12], m[13], m[14] };
+                for (int c = 0; c < 3; c++) p[c] += (ap[c] - p[c]) * pull * 0.8;
+            }
+            if (g.Swirl > 0)
+            {
+                // round the emitter's up axis (world Y through its origin)
+                double ang = g.Swirl * age, cs = Math.Cos(ang), sn = Math.Sin(ang);
+                double dx = p[0] - m[12], dz = p[2] - m[14];
+                p[0] = m[12] + dx * cs - dz * sn;
+                p[2] = m[14] + dx * sn + dz * cs;
+            }
             if (g.Turb > 0)
             {
                 double amp = g.Turb * Math.Min(1, age);
@@ -335,7 +455,7 @@ namespace Nautilus2027.Formats
 
         private static List<PreviewMesh> SimFrame(List<SimGroup> groups, double t, PreviewCamera cam)
         {
-            var parts = new List<(double Depth, SimGroup G, double[] P, double Half, double Angle, uint Alpha)>();
+            var parts = new List<(double Depth, SimGroup G, SimStage S, double[] P, double Half, double Angle, uint Alpha, int Frame, double Len)>();
             foreach (var g in groups)
             {
                 // particles born in (t - longest life, t]; earlier births (before 0) count too, so the effect is already running
@@ -346,15 +466,37 @@ namespace Nautilus2027.Formats
                     if (age < 0 || age >= life) continue;
                     double u = age / life;
                     double fade = g.Fade != null ? Curve(g.Fade, u) : Math.Min(1, Math.Min(u * 8, (1 - u) * 4));
-                    uint alpha = (uint)Math.Clamp(Math.Round(fade * 16) * 16, 0, 255);
-                    if (alpha < 8) continue;
                     double size = (g.Size != null ? Curve(g.Size, u) : g.BaseSize) * (0.8 + 0.4 * Rnd(g.Index, n, 8));
                     size *= 0.5 + 0.5 * fade;
                     var p = Particle(g, n, age);
                     double depth = (p[0] - cam.Eye[0]) * cam.Forward[0] + (p[1] - cam.Eye[1]) * cam.Forward[1] + (p[2] - cam.Eye[2]) * cam.Forward[2];
                     if (depth <= 0) continue;   // behind the camera
-                    double angle = g.Spin ? Rnd(g.Index, n, 9) * 2 * Math.PI + age * (Rnd(g.Index, n, 11) - 0.5) : 0;
-                    parts.Add((depth, g, p, size / 2, angle, alpha));
+                    double spin = g.Spin ? Rnd(g.Index, n, 9) * 2 * Math.PI + age * (Rnd(g.Index, n, 11) - 0.5) : 0;
+                    double vx = 0, vy = 0, sp = 0;
+                    if (g.Stages.Any(st => st.Stretch))
+                    {
+                        const double dt = 1.0 / 30;
+                        var q = Particle(g, n, age + dt);
+                        for (int c = 0; c < 3; c++) { double dv = (q[c] - p[c]) / dt; vx += dv * cam.Right[c]; vy += dv * cam.Up[c]; }
+                        sp = Math.Sqrt(vx * vx + vy * vy);
+                    }
+                    foreach (var st in g.Stages)
+                    {
+                        uint alpha = (uint)Math.Clamp(Math.Round(fade * st.Alpha * 16) * 16, 0, 255);
+                        if (alpha < 8) continue;
+                        int frame = st.Frames <= 1 ? 0
+                                  : g.Animated ? (int)(u * g.Loops * st.Frames) % st.Frames
+                                  : (int)(Rnd(g.Index, n, 12) * st.Frames);
+                        double half = size / 2 * st.SizeX, angle = spin, len = 1;
+                        if (st.Stretch && sp > 1e-4)
+                        {
+                            // turned to point the way it moves on screen, and stretched with its speed (x the stage's length)
+                            angle = Math.Atan2(vy, vx);
+                            len = Math.Clamp(1 + sp * 0.25 * st.SizeY / Math.Max(1e-3, half), 1, 12);
+                        }
+                        else if (!st.Stretch) len = st.SizeY / st.SizeX;
+                        parts.Add((depth, g, st, p, half, angle, alpha, frame, len));
+                    }
                 }
             }
             // far first, so see-through sprites blend over what's behind them
@@ -362,39 +504,61 @@ namespace Nautilus2027.Formats
 
             var outL = new List<PreviewMesh>();
             var nf = new[] { (float)-cam.Forward[0], (float)-cam.Forward[1], (float)-cam.Forward[2] };
+            var up = new[] { 0f, 1f, 0f };
             List<float> P = null, N = null, UV = null;
             List<int> T = null;
             SimGroup curG = null;
+            SimStage curS = null;
             uint curA = 0;
             void Flush()
             {
                 if (P == null || P.Count == 0) return;
                 outL.Add(new PreviewMesh
                 {
-                    Name = "G" + curG.Index + "_Particles",
+                    Name = "G" + curG.Index + (curG.Stages.Count > 1 ? "_S" + curS.Index : "") + "_Particles",
                     P = P.ToArray(), N = N.ToArray(), UV = UV.ToArray(), Tris = T.ToArray(),
-                    ImageBytes = curG.TexBytes, Image = curG.TexImage,
+                    ImageBytes = curS.TexBytes, Image = curS.TexImage,
                     Colour = (curA << 24) | 0xFFFFFF,
                 });
             }
-            foreach (var (_, pg, pp, h, pang, palpha) in parts)
+            foreach (var (_, pg, ps, pp, h, pang, palpha, pframe, plen) in parts)
             {
-                if (pg != curG || palpha != curA)
+                if (pg != curG || ps != curS || palpha != curA)
                 {
                     Flush();
-                    curG = pg; curA = palpha;
+                    curG = pg; curS = ps; curA = palpha;
                     P = new List<float>(); N = new List<float>(); UV = new List<float>(); T = new List<int>();
                 }
                 double ca = Math.Cos(pang) * h, sa = Math.Sin(pang) * h;
-                var rx = new[] { cam.Right[0] * ca + cam.Up[0] * sa, cam.Right[1] * ca + cam.Up[1] * sa, cam.Right[2] * ca + cam.Up[2] * sa };
-                var uy = new[] { cam.Up[0] * ca - cam.Right[0] * sa, cam.Up[1] * ca - cam.Right[1] * sa, cam.Up[2] * ca - cam.Right[2] * sa };
+                double[] rx, uy;
+                if (ps.Flat)
+                {
+                    // lying flat (smoke rings, ground splashes), turned by its spin
+                    rx = new[] { ca * plen, 0, sa * plen };
+                    uy = new[] { -sa, 0, ca };
+                }
+                else
+                {
+                    rx = new[] { (cam.Right[0] * ca + cam.Up[0] * sa) * plen, (cam.Right[1] * ca + cam.Up[1] * sa) * plen, (cam.Right[2] * ca + cam.Up[2] * sa) * plen };
+                    uy = new[] { cam.Up[0] * ca - cam.Right[0] * sa, cam.Up[1] * ca - cam.Right[1] * sa, cam.Up[2] * ca - cam.Right[2] * sa };
+                }
+                // the stage's part of the texture, then the frame inside it
+                var box = ps.Uv;
+                float[] fuv;
+                if (ps.Frames > 1)
+                {
+                    var f = EfxSpriteSheet.FrameUv(pframe, ps.Cols, ps.Rows,
+                        Math.Max(1, (int)(ps.TexW * (box[2] - box[0]))), Math.Max(1, (int)(ps.TexH * (box[3] - box[1]))));
+                    fuv = new[] { box[0] + f[0] * (box[2] - box[0]), box[1] + f[1] * (box[3] - box[1]), box[0] + f[2] * (box[2] - box[0]), box[1] + f[3] * (box[3] - box[1]) };
+                }
+                else fuv = box;
                 int b0 = P.Count / 3;
                 for (int corner = 0; corner < 4; corner++)
                 {
                     double sx = corner == 0 || corner == 3 ? -1 : 1, sy = corner < 2 ? 1 : -1;
                     for (int c = 0; c < 3; c++) P.Add((float)(pp[c] + rx[c] * sx + uy[c] * sy));
-                    N.AddRange(nf);
-                    UV.Add(sx < 0 ? 0f : 1f); UV.Add(sy > 0 ? 0f : 1f);
+                    N.AddRange(ps.Flat ? up : nf);
+                    UV.Add(sx < 0 ? fuv[0] : fuv[2]); UV.Add(sy > 0 ? fuv[1] : fuv[3]);
                 }
                 T.AddRange(new[] { b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3 });
             }

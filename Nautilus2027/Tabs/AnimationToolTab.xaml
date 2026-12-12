@@ -32,23 +32,31 @@
                     <RadioButton x:Name="AnimationTargetGLB" GroupName="AnimationTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="AnimationTargetRadio_Checked"/>
                     <TextBlock Text="FBX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="AnimationTargetFBX" GroupName="AnimationTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="AnimationTargetRadio_Checked"/>
-                    <TextBlock Text="Encoding:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="10,5,4,5" Foreground="White" VerticalAlignment="Center"/>
-                    <ComboBox x:Name="AnimationEncodingComboBox" Width="160" Height="22" Padding="2" FontSize="11" Margin="1,0" SelectedIndex="0"
-                              Style="{StaticResource DarkModeComboBoxStyle}" SelectionChanged="AnimationEncoding_SelectionChanged"
-                              ToolTip="Full Hermite: float keys (32 bytes each), exact. Half Hermite: half-float keys (16 bytes each), about half the size; any channel that half precision would change (for example large root movements) is kept full automatically. Packed: quantised like the game's own clips (usually 5 to 10 bytes per key), within about 0.06 degrees and 0.5 mm of the source; the smallest, and the encoding most shipped clips use.">
-                        <ComboBoxItem Content="Full Hermite" Tag="FULL"/>
-                        <ComboBoxItem Content="Half Hermite (smaller)" Tag="HALF"/>
-                        <ComboBoxItem Content="Packed (smallest)" Tag="PACKED"/>
+                </StackPanel>
+                <!-- Animation options -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,2">
+                    <TextBlock Text="Encoding:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="2,0,3,0" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="AnimationEncodingComboBox" Width="82" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center" SelectedIndex="0"
+                              SelectionChanged="AnimationEncoding_SelectionChanged"
+                              ToolTip="Channel encoding for ANI output. Full Hermite: float keys (32 bytes each), exact. Half Hermite: half-float keys (16 bytes each), about half the size; any channel that half precision would change (for example large root movements) is kept full automatically. Packed: quantised like the game's own clips (usually 5 to 10 bytes per key), within about 0.06 degrees and 0.5 mm of the source; the smallest, and the encoding most shipped clips use.">
+                        <ComboBoxItem Content="Full" Tag="FULL"/>
+                        <ComboBoxItem Content="Half" Tag="HALF"/>
+                        <ComboBoxItem Content="Packed" Tag="PACKED"/>
                     </ComboBox>
-                    <TextBlock Text="Keys:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="10,5,4,5" Foreground="White" VerticalAlignment="Center"/>
-                    <ComboBox x:Name="AnimationKeyReductionComboBox" Width="80" Height="22" Padding="2" FontSize="11" Margin="1,0" SelectedIndex="0"
-                              Style="{StaticResource DarkModeComboBoxStyle}"
+                    <TextBlock Text="Keys:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="8,0,3,0" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="AnimationKeyReductionComboBox" Width="70" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center" SelectedIndex="0"
                               ToolTip="Key reduction for ANI output. Exports from Blender and other tools usually have a key every frame; reduction removes the keys the curve through the others already reproduces. Fine keeps rotations within about 0.01 degrees and positions within 0.25 mm; Normal within about 0.06 degrees and 1 mm (recommended); Strong within about 0.2 degrees and 4 mm. Off keeps every key.">
                         <ComboBoxItem Content="Off" Tag="0"/>
                         <ComboBoxItem Content="Fine" Tag="1"/>
                         <ComboBoxItem Content="Normal" Tag="2"/>
                         <ComboBoxItem Content="Strong" Tag="3"/>
                     </ComboBox>
+                    <TextBlock Text="Scale %:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="8,0,3,0" VerticalAlignment="Center"/>
+                    <TextBox x:Name="AnimationScaleTextBox" Text="100" Width="64" MaxLength="8" Margin="0" FontSize="13" HorizontalContentAlignment="Center" Style="{StaticResource Sha1TextBoxStyle}" VerticalAlignment="Center"
+                             ToolTip="Scale in percent, 0.10 to 10000.00 with up to two decimals (100 = as is). Joint translations and root motion are scaled; rotations and joint scales stay the same. Use the same % for the skeleton (SKN) and model (MDL) the clip goes with."/>
+                    <TextBlock Text="Speed %:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="8,0,3,0" VerticalAlignment="Center"/>
+                    <TextBox x:Name="AnimationSpeedTextBox" Text="100" Width="52" MaxLength="6" Margin="0" FontSize="13" HorizontalContentAlignment="Center" Style="{StaticResource Sha1TextBoxStyle}" VerticalAlignment="Center"
+                             ToolTip="Playback speed in percent, 1 to 400 with up to two decimals (100 = as is, 200 = twice as fast and half as long, 50 = half speed). Key times and slopes are rescaled, so the poses are the same, just reached sooner or later; root motion covers the same distance in the new time. Applies to every output, including ANI -&gt; ANI."/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="AnimationConvertButton_Click"
@@ -60,8 +68,8 @@
                     <Button x:Name="ANIToolClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearListHandler"/>
                 </StackPanel>
 
-                <!-- Text Area -->
-                <TextBox x:Name="ANIToolTextBox" local:FileDrop.Handler="AniDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <!-- Text Area: one row shorter, so its bottom stays where it was -->
+                <TextBox x:Name="ANIToolTextBox" local:FileDrop.Handler="AniDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
             <!-- Right Side: skeleton conversion -->
@@ -73,20 +81,25 @@
 
                 <!-- Output format -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="10,7,0,5">
-                    <TextBlock Text="SKN:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"/>
+                    <TextBlock Text="SKN:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"
+                               ToolTip="SKN with the source's face rig kept as it is"/>
                     <RadioButton x:Name="SkeletonTargetSKN" GroupName="SkeletonTarget" Tag="SKN" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="SkeletonTargetRadio_Checked"/>
+                    <TextBlock Text="SKN (legacy):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"
+                               ToolTip="SKN with the older face rig (the supplied female / male face rigs convert both ways; body skeletons are the same in both generations)"/>
+                    <RadioButton x:Name="SkeletonTargetSKNLegacy" GroupName="SkeletonTarget" Tag="SKN_LEGACY" Style="{StaticResource ModernRadioButtonStyle}" Checked="SkeletonTargetRadio_Checked"/>
+                    <TextBlock Text="SKN (extended):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"
+                               ToolTip="SKN with the newer, extended face rig (the supplied female / male face rigs convert both ways)"/>
+                    <RadioButton x:Name="SkeletonTargetSKNExtended" GroupName="SkeletonTarget" Tag="SKN_EXTENDED" Style="{StaticResource ModernRadioButtonStyle}" Checked="SkeletonTargetRadio_Checked"/>
                     <TextBlock Text="GLB:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="SkeletonTargetGLB" GroupName="SkeletonTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="SkeletonTargetRadio_Checked"/>
                     <TextBlock Text="FBX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="SkeletonTargetFBX" GroupName="SkeletonTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="SkeletonTargetRadio_Checked"/>
-                    <TextBlock Text="Face rig:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="10,5,4,5" Foreground="White" VerticalAlignment="Center"/>
-                    <ComboBox x:Name="SkeletonFaceRigComboBox" Width="142" Height="22" Padding="2" FontSize="11" Margin="1,0"
-                              SelectedIndex="0" IsEnabled="True" Style="{StaticResource DarkModeComboBoxStyle}"
-                              ToolTip="SKN files share the same SK08 container. This selects the supplied face-rig profile only; body skeletons are identical across the two sample generations.">
-                        <ComboBoxItem Content="Keep source" Tag="PRESERVE"/>
-                        <ComboBoxItem Content="Legacy face" Tag="LEGACY"/>
-                        <ComboBoxItem Content="Extended face" Tag="EXTENDED"/>
-                    </ComboBox>
+                </StackPanel>
+                <!-- Skeleton options -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,2">
+                    <TextBlock Text="Scale %:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="2,0,3,0" VerticalAlignment="Center"/>
+                    <TextBox x:Name="SkeletonScaleTextBox" Text="100" Width="64" MaxLength="8" Margin="0" FontSize="13" HorizontalContentAlignment="Center" Style="{StaticResource Sha1TextBoxStyle}" VerticalAlignment="Center"
+                             ToolTip="Scale in percent, 0.10 to 10000.00 with up to two decimals (100 = as is). The bind pose joint offsets are scaled about the root; rotations and joint scales stay the same. Use the same % for the skinned model (MDL) and its animations (ANI), so the mesh stays on its bones."/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="SkeletonConvertButton_Click"
@@ -99,7 +112,7 @@
                 </StackPanel>
 
                 <!-- Text Area -->
-                <TextBox x:Name="SKNToolTextBox" local:FileDrop.Handler="SknDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="SKNToolTextBox" local:FileDrop.Handler="SknDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
         </Grid>
     </StackPanel>

@@ -201,6 +201,7 @@ namespace Nautilus2027.Formats
         /// <summary>Joints of a skeleton (with Home data for the round trip) added to a scene.</summary>
         public static void AddSkeleton(ExportScene scene, HmSkeletonFile sk)
         {
+            sk = HmScale.ScaleSkeleton(sk, HmScale.Current);   // the conversion's scale (1 = as is)
             var bind = HmSkeleton.BindWorld(sk);
             for (int i = 0; i < sk.Joints.Count; i++)
             {
@@ -281,6 +282,7 @@ namespace Nautilus2027.Formats
 
         public static void AddClip(ExportScene scene, HmAnimClip clip, string name, List<string> notes)
         {
+            clip = HmScale.Adjust(clip);
             var byHash = new Dictionary<uint, int>();
             for (int i = 0; i < scene.Joints.Count; i++)
                 if (scene.Joints[i].Extras != null && scene.Joints[i].Extras.TryGetValue("hash", out var h) && h is uint hu) byHash[hu] = i;
@@ -615,6 +617,28 @@ namespace Nautilus2027.Formats
             if (worst > 1) throw new InvalidDataException($"ANI verification failed: {where} is off by {worst:0.0}x the tolerance");
         }
 
+        /// <param name="scalePercent">0.10 to 10000: joint translations and root motion scaled (to go with a model and skeleton scaled the same).</param>
+        public static ModelConverter.Result ConvertAnimation(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize, bool packedAniOutput,
+            HmAnimation.AniEncoding? encodingChoice, int keyReduction, double scalePercent) =>
+            ConvertAnimation(input, target, outputDir, overwrite, maxTextureSize, packedAniOutput, encodingChoice, keyReduction, scalePercent, 100);
+
+        /// <param name="speedPercent">1 to 400: how fast the clip plays (100 = as is, 200 = twice as fast, half as long).</param>
+        public static ModelConverter.Result ConvertAnimation(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize, bool packedAniOutput,
+            HmAnimation.AniEncoding? encodingChoice, int keyReduction, double scalePercent, double speedPercent)
+        {
+            using (HmScale.Use(HmScale.FactorFromPercent(scalePercent)))
+            using (HmScale.UseSpeed(HmScale.SpeedFromPercent(speedPercent)))
+            {
+                var r = ConvertAnimation(input, target, outputDir, overwrite, maxTextureSize, packedAniOutput, encodingChoice, keyReduction);
+                if (r != null && !HmScale.IsIdentity(HmScale.Current))
+                    r.Details.Add($"scaled to {HmScale.Current * 100:0.##}%: joint translations and root motion (rotations and joint scales unchanged); use the same % for its skeleton and model");
+                if (r != null && !HmScale.IsIdentity(HmScale.CurrentSpeed))
+                    r.Details.Add($"speed {HmScale.CurrentSpeed * 100:0.##}%: plays {(HmScale.CurrentSpeed > 1 ? "faster" : "slower")}, " +
+                                  $"{1 / HmScale.CurrentSpeed:0.###}x as long; key times and slopes rescaled (same poses), root motion covers the same distance in the new time");
+                return r;
+            }
+        }
+
         public static ModelConverter.Result ConvertAnimation(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize = 0, bool packedAniOutput = false,
             HmAnimation.AniEncoding? encodingChoice = null, int keyReduction = 0)
         {
@@ -628,14 +652,14 @@ namespace Nautilus2027.Formats
             {
                 var clip = HmAnimation.Read(File.ReadAllBytes(input));
                 if (target == "ANI")
-                    return ReencodeAnimation(input, clip, outputDir, overwrite, encoding, keyReduction);
+                    return ReencodeAnimation(input, HmScale.Adjust(clip), outputDir, overwrite, encoding, keyReduction);
                 string sknPath = FindSkeletonFor(input, clip, out var sk);
                 var scene = sk != null ? SkeletonScene(input, sk, name, true, maxTextureSize, notes) : new ExportScene { Name = name };
                 if (sknPath != null) notes.Insert(0, $"skeleton: {Path.GetFileName(sknPath)} ({sk.Joints.Count} joints){(HomeObjects.IsBuiltIn(sknPath) ? ", " + HomeObjects.BuiltInLabel(sknPath) : "")}");
                 AddClip(scene, clip, name, notes);
                 scene.Notes.InsertRange(0, notes);
                 var r = Write(scene, target, outputDir, name, overwrite);
-                if (r != null) r.Summary = $"{clip.Duration:0.###} s, {clip.Items.Count} joint(s) animated; " + r.Summary;
+                if (r != null) r.Summary = $"{clip.Duration / HmScale.CurrentSpeed:0.###} s, {clip.Items.Count} joint(s) animated; " + r.Summary;
                 return r;
             }
 
@@ -653,12 +677,13 @@ namespace Nautilus2027.Formats
                     string baseName = (doc.Clips.Count == 1 ? name : name + "_" + HmConvert.SafeFileName(an)) + encodingSuffix;
                     string outName = ModelConverter.ReserveName(baseName.ToUpperInvariant(), n => Path.Combine(outputDir, n + ".ANI"), overwrite, out bool renamed);
                     if (outName == null) { res.Details.Add($"{an}: skipped (exists)"); continue; }
-                    var toWrite = CloneAnimation(clip);
+                    var scaledClip = HmScale.Adjust(clip);
+                    var toWrite = CloneAnimation(scaledClip);
                     var (keysBefore, keysAfter) = AniKeyReducer.Reduce(toWrite, keyReduction);
                     var bytes = HmAnimation.Write(toWrite, encoding);
                     var back = HmAnimation.Read(bytes);   // read-back check
-                    if (encoding == HmAnimation.AniEncoding.Half || encoding == HmAnimation.AniEncoding.Packed || keyReduction > 0) VerifyApproximateClip(clip, back, encoding, keyReduction);
-                    else VerifyReencodedClip(clip, back, encoding == HmAnimation.AniEncoding.PackedExact);
+                    if (encoding == HmAnimation.AniEncoding.Half || encoding == HmAnimation.AniEncoding.Packed || keyReduction > 0) VerifyApproximateClip(scaledClip, back, encoding, keyReduction);
+                    else VerifyReencodedClip(scaledClip, back, encoding == HmAnimation.AniEncoding.PackedExact);
                     if (keyReduction > 0) res.Details.Add($"{an}: key reduction ({AniKeyReducer.LevelNames[keyReduction]}) {keysBefore:N0} -> {keysAfter:N0} keys");
                     if (encoding == HmAnimation.AniEncoding.Half) res.Details.Add($"{an}: {back.TypeCounts[3]} channel(s) half precision, {back.TypeCounts[2]} kept full (values too large or precise for half)");
                     if (encoding == HmAnimation.AniEncoding.Packed) res.Details.Add($"{an}: {back.TypeCounts[4]} channel(s) packed, {back.TypeCounts[3]} half, {back.TypeCounts[2]} full");
@@ -668,7 +693,7 @@ namespace Nautilus2027.Formats
                     File.WriteAllBytes(p, bytes);
                     outs.Add(p);
                     res.Renamed |= renamed;
-                    res.Details.Add($"{an} -> {Path.GetFileName(p)}: {clip.Duration:0.###} s, {clip.Items.Count} joint(s), {clip.Items.Sum(i => i.Channels.Count(c => !c.IsConstant))} animated channel(s), {encoding} Hermite, {bytes.Length:N0} bytes{(clip.Locomotion != null ? ", root motion kept" : "")}");
+                    res.Details.Add($"{an} -> {Path.GetFileName(p)}: {scaledClip.Duration:0.###} s, {clip.Items.Count} joint(s), {clip.Items.Sum(i => i.Channels.Count(c => !c.IsConstant))} animated channel(s), {encoding} Hermite, {bytes.Length:N0} bytes{(clip.Locomotion != null ? ", root motion kept" : "")}");
                 }
                 if (outs.Count == 0) return null;
                 res.OutputPath = outs.Count == 1 ? outs[0] : outputDir;
@@ -701,6 +726,18 @@ namespace Nautilus2027.Formats
                    "Keep the original file as a backup. Do you want to continue?";
         }
 
+        /// <param name="scalePercent">0.10 to 10000: bind-pose joint offsets scaled (to go with a model and clips scaled the same).</param>
+        public static ModelConverter.Result ConvertSkeleton(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize, string faceRigTarget, double scalePercent)
+        {
+            using (HmScale.Use(HmScale.FactorFromPercent(scalePercent)))
+            {
+                var r = ConvertSkeleton(input, target, outputDir, overwrite, maxTextureSize, faceRigTarget);
+                if (r != null && !HmScale.IsIdentity(HmScale.Current))
+                    r.Details.Add($"scaled to {HmScale.Current * 100:0.##}%: joint offsets of the bind pose (rotations and joint scales unchanged); use the same % for its model and clips");
+                return r;
+            }
+        }
+
         public static ModelConverter.Result ConvertSkeleton(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize = 0, string faceRigTarget = "PRESERVE")
         {
             string ext = Ext(input);
@@ -716,7 +753,13 @@ namespace Nautilus2027.Formats
                     HmSkeletonFile converted;
                     HmSkeletonProfiles.ConversionPlan plan = null;
                     byte[] bytes;
-                    if (string.Equals(faceRigTarget, HmSkeletonProfiles.Preserve, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(faceRigTarget, HmSkeletonProfiles.Preserve, StringComparison.OrdinalIgnoreCase) && !HmScale.IsIdentity(HmScale.Current))
+                    {
+                        if (sk.HasExtras) throw new NotSupportedException("this skeleton has optional LOD / procedural-joint data that the SKN writer doesn't rewrite, so it can't be scaled");
+                        converted = HmScale.ScaleSkeleton(sk, HmScale.Current);
+                        bytes = HmSkeleton.Write(converted);
+                    }
+                    else if (string.Equals(faceRigTarget, HmSkeletonProfiles.Preserve, StringComparison.OrdinalIgnoreCase))
                     {
                         // Preserve the complete source container, including any optional data not understood by this writer.
                         converted = sk;
@@ -726,6 +769,7 @@ namespace Nautilus2027.Formats
                     else
                     {
                         converted = HmSkeletonProfiles.ConvertFaceRig(sk, faceRigTarget, out plan, out notes);
+                        converted = HmScale.ScaleSkeleton(converted, HmScale.Current);
                         bytes = HmSkeleton.Write(converted);
                     }
 
@@ -736,7 +780,13 @@ namespace Nautilus2027.Formats
                     Directory.CreateDirectory(outputDir);
                     string suffix = plan == null || plan.IsBodyRig ? "" : (faceRigTarget == HmSkeletonProfiles.LegacyFace ? "_FACE_LEGACY" : "_FACE_EXTENDED");
                     string outStem = name;
-                    if (!string.IsNullOrEmpty(suffix) && !outStem.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) outStem += suffix;
+                    if (!string.IsNullOrEmpty(suffix))
+                    {
+                        // FACE_LEGACY -> FACE_EXTENDED, not FACE_LEGACY_FACE_EXTENDED
+                        foreach (var old in new[] { "_FACE_LEGACY", "_FACE_EXTENDED" })
+                            if (outStem.EndsWith(old, StringComparison.OrdinalIgnoreCase)) outStem = outStem.Substring(0, outStem.Length - old.Length);
+                        outStem += suffix;
+                    }
                     string outName = ModelConverter.ReserveName(outStem.ToUpperInvariant(), n => Path.Combine(outputDir, n + ".SKN"), overwrite, out bool renamed);
                     if (outName == null) return null;
                     string p = Path.Combine(outputDir, outName + ".SKN");
@@ -746,7 +796,8 @@ namespace Nautilus2027.Formats
                     string mdl = FindModelFor(input, sk.Key);
                     if (mdl != null && sk.Key != converted.Key)
                         notes.Add($"nearby model {Path.GetFileName(mdl)} still stores the source skeleton key 0x{sk.Key:x8}; update its matching model reference separately to 0x{converted.Key:x8}");
-                    notes.Add("the SKN container remains SK08; this operation changes the face-rig profile, not the binary file-format version");
+                    if (!string.Equals(faceRigTarget, HmSkeletonProfiles.Preserve, StringComparison.OrdinalIgnoreCase))
+                        notes.Add("the SKN container remains SK08; this operation changes the face-rig profile, not the binary file-format version");
                     return new ModelConverter.Result
                     {
                         OutputPath = p,
@@ -773,7 +824,7 @@ namespace Nautilus2027.Formats
                 if (doc.Skeleton.Joints.Count > HmAnimation.MaxAnimatedSkeletonJoints)
                     throw new InvalidDataException($"the skeleton has {doc.Skeleton.Joints.Count} joints; Home's animator supports at most {HmAnimation.MaxAnimatedSkeletonJoints} " +
                                                    "(3 channels per joint within its 512-channel limit). Remove helper or unused bones before exporting.");
-                var bytes = HmSkeleton.Write(doc.Skeleton);
+                var bytes = HmSkeleton.Write(HmScale.ScaleSkeleton(doc.Skeleton, HmScale.Current));
                 var back = HmSkeleton.Read(bytes);
                 if (back.Joints.Count != doc.Skeleton.Joints.Count) throw new InvalidDataException("read-back check failed");
                 string p = Path.Combine(outputDir, outName + ".SKN");

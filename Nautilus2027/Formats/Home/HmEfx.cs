@@ -123,7 +123,12 @@ namespace Nautilus2027.Formats.Home
             int baseOff = (int)((8 + 4 * n + 15) & ~15u);
             if (baseOff > d.Length) throw new InvalidDataException("EFX data is missing");
             f.Blob = d.AsSpan(baseOff).ToArray();
-            if (f.Version != 11) f.Warnings.Add($"EFX version {f.Version} (this tool was built from version 11 files): check the result in game");
+            if (f.Version < 9 || f.Version > 11)
+                f.Warnings.Add($"EFX version {f.Version}: Home 1.82 only loads versions 9 to 11, so the game will refuse this file");
+            else if (f.Version < 11)
+                f.Warnings.Add($"older EFX (version {f.Version}): Home 1.82 loads versions 9 to 11 and brings the older ones up to date itself as it loads them, " +
+                               "so it doesn't need converting. Its node settings are laid out for the version 11 that this tool reads, so they're shown for reference only " +
+                               "and it can't be converted back from JSON (re-export it from the ATG Particle Effects Tool to edit it)");
             int badRel = f.Relocs.Count(r => r + 4L > f.Blob.Length || (r & 3) != 0);
             if (badRel > 0) f.Warnings.Add($"{badRel} pointer(s) in the relocation table point outside the effect data (the file may be damaged)");
             for (int i = 0; i < baseOff - 8 - 4 * (int)n; i++)
@@ -156,15 +161,29 @@ namespace Nautilus2027.Formats.Home
             var b = f.Blob;
             void Need(long end, string what) { if (end > b.Length || end < 0) throw new InvalidDataException("EFX " + what + " runs past the end of the file"); }
             Need(32, "header");
-            f.Flags = U32(b, 0);
-            int numGroups = U16(b, 4);
-            f.UserDataIndices = U16(b, 6); f.GameDataPatches = U16(b, 8); f.UserEvents = U16(b, 10);
-            int hc = (int)U32(b, 28);
-            Need(32 + 4L * hc + 4, "function table");
-            for (int i = 0; i < hc; i++) f.Functions.Add(U32(b, 32 + 4 * i));
-            int oc = (int)U32(b, 32 + 4 * hc);
-            Need(36 + 4L * hc + 4L * oc, "offset table");
-            int G = (36 + 4 * hc + 4 * oc + 15) & ~15;
+            // version 9 (from the game's loader, which rewrites it to the later layout): u32 group count, u32 flags,
+            // u16 user data / game data counts, three pointers, no user events; the function table starts 4 bytes earlier
+            bool v9 = f.Version == 9;
+            int numGroups;
+            if (v9)
+            {
+                numGroups = (int)Math.Min(U32(b, 0), 0xFFFF);
+                f.Flags = U32(b, 4);
+                f.UserDataIndices = U16(b, 8); f.GameDataPatches = U16(b, 10); f.UserEvents = 0;
+            }
+            else
+            {
+                f.Flags = U32(b, 0);
+                numGroups = U16(b, 4);
+                f.UserDataIndices = U16(b, 6); f.GameDataPatches = U16(b, 8); f.UserEvents = U16(b, 10);
+            }
+            int ft = v9 ? 24 : 28;
+            int hc = (int)U32(b, ft);
+            Need(ft + 4 + 4L * hc + 4, "function table");
+            for (int i = 0; i < hc; i++) f.Functions.Add(U32(b, ft + 4 + 4 * i));
+            int oc = (int)U32(b, ft + 4 + 4 * hc);
+            Need(ft + 8 + 4L * hc + 4L * oc, "offset table");
+            int G = (ft + 8 + 4 * hc + 4 * oc + 15) & ~15;
             Need(G + 160L * numGroups, "group table");
             string Fn(int idx) => idx >= 0 && idx < f.Functions.Count ? FunctionName(f.Functions[idx]) : "#" + idx;
             for (int g = 0; g < numGroups; g++)
@@ -248,7 +267,12 @@ namespace Nautilus2027.Formats.Home
         {
             if (n is JsonValue v)
             {
-                if (v.TryGetValue(out double d) && double.IsFinite(d)) return d;
+                if (v.TryNum(out double d) && double.IsFinite(d)) return d;
+                if (v.TryGetValue(out uint u)) return u;
+                if (v.TryGetValue(out int i)) return i;
+                if (v.TryGetValue(out long l)) return l;
+                if (v.TryGetValue(out ushort us)) return us;
+                if (v.TryGetValue(out byte by)) return by;
                 if (v.TryGetValue(out string s) && double.TryParse(s, NumberStyles.Float, Inv, out d) && double.IsFinite(d)) return d;
             }
             return def;
@@ -258,7 +282,7 @@ namespace Nautilus2027.Formats.Home
         {
             if (n is JsonValue v)
             {
-                if (v.TryGetValue(out double d)) return (float)d;
+                if (v.TryNum(out double d)) return (float)d;
                 if (v.TryGetValue(out string s) && float.TryParse(s, NumberStyles.Float, Inv, out float f)) return f;
             }
             throw new InvalidDataException("a number in the JSON can't be read: " + n?.ToJsonString());
@@ -396,6 +420,14 @@ namespace Nautilus2027.Formats.Home
                 Blob = blob,
             };
             if (f.Relocs.Any(r => r + 4 > blob.Length)) throw new InvalidDataException("the JSON's relocation list doesn't fit the effect data (\"file\" was edited?)");
+            if (f.Version != 11)
+            {
+                // settings are laid out for version 11: give back the original effect unchanged
+                Decode(f);
+                notes?.Add($"version {f.Version} EFX: the JSON's settings were NOT applied (this tool only writes version 11 settings); the original effect is kept as it was. " +
+                           "Home 1.82 loads it as it is; to change it, re-export it from the ATG Particle Effects Tool");
+                return f;
+            }
             Decode(f);
             byte[] b = f.Blob;
             var groups = root["groups"] as JsonArray ?? new JsonArray();

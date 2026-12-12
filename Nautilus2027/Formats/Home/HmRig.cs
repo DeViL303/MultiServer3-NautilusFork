@@ -193,7 +193,7 @@ namespace Nautilus2027.Formats.Home
                 var c = new RigControl { Hash = hash, Name = name ?? NameOf(hash) };
                 if (co["values"] is JsonArray va)
                     for (int k = 0; k < 4 && k < va.Count; k++)
-                        if (va[k] is JsonValue vv && vv.TryGetValue(out double dv) && double.IsFinite(dv)) c.Values[k] = (float)dv;
+                        if (va[k] is JsonValue vv && vv.TryNum(out double dv) && double.IsFinite(dv)) c.Values[k] = (float)dv;
                 if (name != null && NameOf(hash) == null && !name.StartsWith("atg_fa_ctrl_", StringComparison.OrdinalIgnoreCase))
                     notes?.Add($"control \"{name}\" isn't one of the game's names (atg_fa_ctrl_...)");
                 if (r.Controls.Any(x => x.Hash == hash)) { notes?.Add($"control {c.Name ?? HashText(hash)} is listed twice: the first is kept"); continue; }

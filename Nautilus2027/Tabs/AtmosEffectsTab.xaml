@@ -28,12 +28,18 @@
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="10,7,0,5">
                     <TextBlock Text="ATMOS:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="AtmosTargetATMOS" GroupName="AtmosTarget" Tag="ATMOS" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="AtmosTargetRadio_Checked"/>
-                    <TextBlock Text="JSON:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="AtmosTargetJSON" GroupName="AtmosTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="AtmosTargetRadio_Checked"/>
                     <TextBlock Text="GLB:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="AtmosTargetGLB" GroupName="AtmosTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="AtmosTargetRadio_Checked"/>
                     <TextBlock Text="FBX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="AtmosTargetFBX" GroupName="AtmosTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="AtmosTargetRadio_Checked"/>
+                    <TextBlock Text="JSON:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
+                    <RadioButton x:Name="AtmosTargetJSON" GroupName="AtmosTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="AtmosTargetRadio_Checked"/>
+                </StackPanel>
+                <!-- Options -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,2">
+                    <TextBlock Text="Scale %:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="2,0,3,0" VerticalAlignment="Center"/>
+                    <TextBox x:Name="AtmosScaleTextBox" Text="100" Width="64" MaxLength="8" Margin="0" FontSize="13" HorizontalContentAlignment="Center" Style="{StaticResource Sha1TextBoxStyle}" VerticalAlignment="Center"
+                             ToolTip="Scale in percent, 0.10 to 10000.00 with up to two decimals (100 = as is), about the origin (0, 0, 0) like the MDL and HKX tools, so a scene scaled by the same % still fits its sky. Fog distances and heights, the cloud dome, sprite clouds and every particle cloud (position, size, sprites) are scaled; height fog density is divided by the scale. Colours, brightness and the sun's direction and size are unchanged. The CDATA bytes stay the same (sprites are stored relative to their cloud's size). It applies to every output, including ATMOS -&gt; ATMOS."/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="AtmosConvertButton_Click"
@@ -45,8 +51,8 @@
                     <Button x:Name="ATMOSToolClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearListHandler"/>
                 </StackPanel>
 
-                <!-- Text Area -->
-                <TextBox x:Name="ATMOSToolTextBox" local:FileDrop.Handler="AtmosDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <!-- Text Area: one row shorter, so its bottom stays where it was -->
+                <TextBox x:Name="ATMOSToolTextBox" local:FileDrop.Handler="AtmosDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
             <!-- Right Side: cloud sprite data -->
@@ -67,6 +73,12 @@
                     <TextBlock Text="PLY:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
                     <RadioButton x:Name="CdataTargetPLY" GroupName="CdataTarget" Tag="PLY" Style="{StaticResource ModernRadioButtonStyle}" Checked="CdataTargetRadio_Checked"/>
                 </StackPanel>
+                <!-- Options -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,2">
+                    <TextBlock Text="Scale %:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="2,0,3,0" VerticalAlignment="Center"/>
+                    <TextBox x:Name="CdataScaleTextBox" Text="100" Width="64" MaxLength="8" Margin="0" FontSize="13" HorizontalContentAlignment="Center" Style="{StaticResource Sha1TextBoxStyle}" VerticalAlignment="Center"
+                             ToolTip="Scale in percent, 0.10 to 10000.00 with up to two decimals (100 = as is), about the origin (0, 0, 0). The sprites are scaled with the sky they belong to: CSV / PLY / JSON positions come out scaled, and the .ATMOS written beside a CDATA, CSV or PLY is scaled too (fog, dome, clouds). Use the same % on the ATMOS Converter and the MDL / HKX tools to keep the scene and its sky together."/>
+                </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="CdataConvertButton_Click"
                             ToolTip="CDATA (read with the .ATMOS beside it) -&gt; JSON, CSV (spreadsheet) or PLY (point cloud for Blender / MeshLab / CloudCompare): one sprite per row / point, in world positions, with its cloud number and baked shading. JSON / CSV / PLY / OBJ (with the sky's .ATMOS beside it) -&gt; CDATA + ATMOS: move, add or delete sprites and the counts and addresses are rebuilt. Results go to the tab's output folder (Settings): CDATA\&lt;format&gt;"/>
@@ -77,8 +89,8 @@
                     <Button x:Name="CDATAToolClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearListHandler"/>
                 </StackPanel>
 
-                <!-- Text Area -->
-                <TextBox x:Name="CDATAToolTextBox" local:FileDrop.Handler="CdataDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <!-- Text Area: one row shorter, so its bottom stays where it was -->
+                <TextBox x:Name="CDATAToolTextBox" local:FileDrop.Handler="CdataDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
         </Grid>

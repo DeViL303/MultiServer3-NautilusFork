@@ -492,8 +492,31 @@ namespace Nautilus2027
             {
                 var lines = await Task.Run(() =>
                 {
-                    try { var r = BnkConverter.Pack(l, outDir, overwrite); return r; }
-                    catch (Exception ex) { return new List<string> { $"-- ERROR: {Path.GetFileName(l)}: {ex.Message}" }; }
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    if (DebugLog.On)
+                    {
+                        DebugLog.Write("BNK Repack", $"---- {l}: output folder {outDir}, overwrite {overwrite}");
+                        DebugLog.Write("BNK Repack", "list: " + DebugLog.FileFacts(l));
+                        try
+                        {
+                            // every wave file the list refers to, with its size and hash, so an edited one can be spotted
+                            string folder = Path.GetDirectoryName(l);
+                            foreach (var w in Directory.GetFiles(folder ?? ".", "*.*").Where(x => x.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) || x.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase)))
+                                DebugLog.Write("BNK Repack", "    wave beside it: " + DebugLog.FileFacts(w));
+                        }
+                        catch (Exception ex) { DebugLog.Write("BNK Repack", "could not list the waves: " + ex.Message); }
+                    }
+                    try
+                    {
+                        var r = BnkConverter.Pack(l, outDir, overwrite);
+                        DebugLog.Lines("BNK Repack", $"done in {clock.ElapsedMilliseconds:N0} ms:", r);
+                        return r;
+                    }
+                    catch (Exception ex)
+                    {
+                        DebugLog.Error("BNK Repack", $"{l} failed after {clock.ElapsedMilliseconds:N0} ms", ex);
+                        return new List<string> { $"-- ERROR: {Path.GetFileName(l)}: {ex.Message}" };
+                    }
                 });
                 if (lines.Count > 0 && lines[0].StartsWith("-- Success")) ok++;
                 LogBox.Append(BNKUnpackerTextBox, string.Join(Environment.NewLine, lines) + Environment.NewLine, log: true);
@@ -523,6 +546,7 @@ namespace Nautilus2027
             catch (Exception ex)
             {
                 Main.LogDebugInfo($"BNK Preview: {ex.Message}");
+                DebugLog.Error("BNK Preview", "could not open the preview", ex);
                 MessageBox.Show($"Could not open the audio preview: {ex.Message}", "BNK Preview", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
@@ -542,10 +566,11 @@ namespace Nautilus2027
                 var sb = new StringBuilder();
                 foreach (var f in items)
                     try { sb.Append(BnkConverter.Describe(f)); }
-                    catch (Exception ex) { sb.AppendLine($"-- ERROR: {Path.GetFileName(f)}: {ex.Message}"); }
+                    catch (Exception ex) { sb.AppendLine($"-- ERROR: {Path.GetFileName(f)}: {ex.Message}"); DebugLog.Error("BNK Inspect", "inspect " + f, ex); }
                 return sb.ToString();
             });
             FileListTools.AppendReport(BNKUnpackerTextBox, report);
+            ModelToolTab.LogInspect("BNK Inspect", items, report);
         }
 
         private async void BNKUnpackerExecuteButtonClick(object sender, RoutedEventArgs e)
@@ -575,6 +600,11 @@ namespace Nautilus2027
 
             BnkOutputFormat outputFormat = BNKRadioButtonMP3.IsChecked == true ? BnkOutputFormat.Mp3 : BnkOutputFormat.Wav;
             bool combineAll = BNKCombineAllCheckBox.IsChecked == true;
+            if (DebugLog.On)
+            {
+                DebugLog.Write("BNK Unpack", $"==== run: {inputFiles.Count} item(s), format {outputFormat}, combine all {combineAll}, output folder {outputDirectory}, overwrite {Main._settings.FileOverwriteBehavior}");
+                DebugLog.Write("BNK Unpack", "environment: " + DebugLog.Environment());
+            }
             foreach (var inputFile in inputFiles)
             {
                 await UnpackBNKFile(inputFile, outputDirectory, outputFormat, combineAll);
@@ -628,8 +658,24 @@ namespace Nautilus2027
                 !inputFile.EndsWith(".smt", StringComparison.OrdinalIgnoreCase)) return;
             var lines = await Task.Run(() =>
             {
-                try { return BnkConverter.Unpack(inputFile, outputDirectory, outputFormat, combineAll); }
-                catch (Exception ex) { return new List<string> { $"-- ERROR: {Path.GetFileName(inputFile)}: {ex.Message}" }; }
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                if (DebugLog.On)
+                {
+                    DebugLog.Write("BNK Unpack", $"---- {inputFile}: format {outputFormat}, combine all {combineAll}, output folder {outputDirectory}");
+                    DebugLog.Write("BNK Unpack", "input: " + DebugLog.FileFacts(inputFile));
+                    ModelToolTab.LogDescribe("BNK Unpack", "input", inputFile, BnkConverter.Describe);
+                }
+                try
+                {
+                    var r = BnkConverter.Unpack(inputFile, outputDirectory, outputFormat, combineAll);
+                    DebugLog.Lines("BNK Unpack", $"done in {clock.ElapsedMilliseconds:N0} ms:", r);
+                    return r;
+                }
+                catch (Exception ex)
+                {
+                    DebugLog.Error("BNK Unpack", $"{inputFile} failed after {clock.ElapsedMilliseconds:N0} ms", ex);
+                    return new List<string> { $"-- ERROR: {Path.GetFileName(inputFile)}: {ex.Message}" };
+                }
             });
             AppendTextToBNKUnpackerTextBox(string.Join(Environment.NewLine, lines));
         }

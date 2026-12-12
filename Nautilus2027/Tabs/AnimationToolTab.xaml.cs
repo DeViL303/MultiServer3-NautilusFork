@@ -34,7 +34,6 @@ namespace Nautilus2027
             AnimationEncodingComboBox.IsEnabled = _animationTarget == "ANI";
             AnimationKeyReductionComboBox.IsEnabled = _animationTarget == "ANI";
             _animationEncoding = EncodingFromTag((AnimationEncodingComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString());
-            SkeletonFaceRigComboBox.IsEnabled = _skeletonTarget == "SKN";
         }
 
         // ------------------------------------------------------------------ animation side
@@ -76,8 +75,16 @@ namespace Nautilus2027
             var overwrite = Main._settings.FileOverwriteBehavior;
             var encoding = _animationEncoding;
             int keyReduction = SelectedKeyReduction;
+            double? scale = ModelToolTab.ScalePercent(AnimationScaleTextBox, ANIToolDragAreaText);
+            if (scale == null) return;
+            double scalePercent = scale.Value;
+            double? speed = ModelToolTab.SpeedPercent(AnimationSpeedTextBox, ANIToolDragAreaText, Nautilus2027.Formats.Home.HmScale.MinSpeedPercent, Nautilus2027.Formats.Home.HmScale.MaxSpeedPercent);
+            if (speed == null) return;
+            double speedPercent = speed.Value;
             await ModelToolTab.RunConversion(ANIToolTextBox, ANIToolDragAreaText, AnimationExtensions, "Animation Converter", target,
-                file => AnimationConverter.ConvertAnimation(file, target, AnimationOutputDirectory(target), overwrite, encodingChoice: encoding, keyReduction: keyReduction));
+                file => AnimationConverter.ConvertAnimation(file, target, AnimationOutputDirectory(target), overwrite, 0, false, encoding, keyReduction, scalePercent, speedPercent),
+                settings: $"target {target}, encoding {encoding}, key reduction {keyReduction}, scale {scalePercent:0.##}%, speed {speedPercent:0.##}%, output folder {AnimationOutputDirectory(target)}",
+                describe: Describe);
         }
 
         private async void AnimationInspectButton_Click(object sender, RoutedEventArgs e) =>
@@ -102,18 +109,23 @@ namespace Nautilus2027
             if (sender is RadioButton rb && rb.Tag is string format)
             {
                 _skeletonTarget = format;
-                if (SkeletonFaceRigComboBox != null) SkeletonFaceRigComboBox.IsEnabled = format == "SKN";
             }
         }
 
         private async void SkeletonConvertButton_Click(object sender, RoutedEventArgs e)
         {
-            string target = _skeletonTarget;
-            string rigProfile = (SkeletonFaceRigComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "PRESERVE";
+            // SKN, SKN (legacy face) and SKN (extended face) are three radio buttons: the format is SKN for all three
+            string target = _skeletonTarget.StartsWith("SKN", StringComparison.Ordinal) ? "SKN" : _skeletonTarget;
+            string rigProfile = _skeletonTarget == "SKN_LEGACY" ? HmSkeletonProfiles.LegacyFace : _skeletonTarget == "SKN_EXTENDED" ? HmSkeletonProfiles.ExtendedFace : HmSkeletonProfiles.Preserve;
+            double? scale = ModelToolTab.ScalePercent(SkeletonScaleTextBox, SKNToolDragAreaText);
+            if (scale == null) return;
+            double scalePercent = scale.Value;
             var overwrite = Main._settings.FileOverwriteBehavior;
             await ModelToolTab.RunConversion(SKNToolTextBox, SKNToolDragAreaText, SkeletonExtensions, "Skeleton Converter", target,
-                file => AnimationConverter.ConvertSkeleton(file, target, SkeletonOutputDirectory(target), overwrite, faceRigTarget: rigProfile),
-                file => AnimationConverter.SkeletonProfileConfirmationMessage(file, target, rigProfile));
+                file => AnimationConverter.ConvertSkeleton(file, target, SkeletonOutputDirectory(target), overwrite, 0, rigProfile, scalePercent),
+                file => AnimationConverter.SkeletonProfileConfirmationMessage(file, target, rigProfile),
+                settings: $"target {target}, face rig {rigProfile}, scale {scalePercent:0.##}%, output folder {SkeletonOutputDirectory(target)}",
+                describe: Describe);
         }
 
         private async void SkeletonInspectButton_Click(object sender, RoutedEventArgs e) =>
@@ -145,13 +157,14 @@ namespace Nautilus2027
                     }
                     catch (Exception ex)
                     {
-                        sb.AppendLine($"-- ERROR: {Path.GetFileName(file)}: {ex.Message}");
+                        sb.AppendLine($"-- ERROR: {Path.GetFileName(file)}: {ex.Message}"); DebugLog.Error("ANI / SKN Inspect", "inspect " + file, ex);
                     }
                 }
                 return sb.ToString();
             });
 
             FileListTools.AppendReport(list, report);
+            ModelToolTab.LogInspect("ANI / SKN Inspect", files, report);
             TemporaryMessageHelper.ShowTemporaryMessage(dragText, $"Inspected {files.Count} file(s)", 3000);
         }
 
@@ -161,7 +174,7 @@ namespace Nautilus2027
         {
             if (sender is TextBox box)
                 FileListTools.ShowInExplorer(FileListTools.FileOnClickedLine(box),
-                    box == ANIToolTextBox ? AnimationOutputDirectory(_animationTarget) : SkeletonOutputDirectory(_skeletonTarget), "ANI / SKN");
+                    box == ANIToolTextBox ? AnimationOutputDirectory(_animationTarget) : SkeletonOutputDirectory(_skeletonTarget.StartsWith("SKN", StringComparison.Ordinal) ? "SKN" : _skeletonTarget), "ANI / SKN");
         }
 
         // Handler used in this tab's XAML that lives in MainWindow.
