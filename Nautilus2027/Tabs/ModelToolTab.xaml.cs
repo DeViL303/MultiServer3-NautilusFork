@@ -118,8 +118,8 @@ namespace Nautilus2027
 
         private void MdlDragDropHandler(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
-                FileListTools.AddFilesOrObjects((string[])e.Data.GetData(DataFormats.FileDrop), ModelConverter.ModelExtensions, MDLToolTextBox, MDLToolDragAreaText, "Model Converter");
+            if (DropData.HasFiles(e.Data))
+                FileListTools.AddFilesOrObjects(DropData.GetFiles(e.Data), ModelConverter.ModelExtensions, MDLToolTextBox, MDLToolDragAreaText, "Model Converter");
         }
 
         private void ClickToBrowseMdlHandler(object sender, MouseButtonEventArgs e) =>
@@ -147,8 +147,8 @@ namespace Nautilus2027
 
         private void HkxDragDropHandler(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
-                FileListTools.AddFilesOrObjects((string[])e.Data.GetData(DataFormats.FileDrop), ModelConverter.CollisionExtensions, HKXToolTextBox, HKXToolDragAreaText, "Collision Converter");
+            if (DropData.HasFiles(e.Data))
+                FileListTools.AddFilesOrObjects(DropData.GetFiles(e.Data), ModelConverter.CollisionExtensions, HKXToolTextBox, HKXToolDragAreaText, "Collision Converter");
         }
 
         private void ClickToBrowseHkxHandler(object sender, MouseButtonEventArgs e) =>

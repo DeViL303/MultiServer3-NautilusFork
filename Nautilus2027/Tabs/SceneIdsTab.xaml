@@ -26,14 +26,14 @@
             <TextBox x:Name="SceneIDnumberInputTextBox" MaxLength="11" Height="24" Width="60" Padding="0,2,0,0" Style="{StaticResource SceneIdInputTextBoxStyle}"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                 <TextBlock Text="Legacy Mode:" Style="{StaticResource SceneIdTextBlockStyle}"/>
-                <CheckBox x:Name="legacyModeCheckBox" Style="{StaticResource ModernToggleSwitchStyle}"/>
+                <CheckBox x:Name="legacyModeCheckBox" ToolTip="Legacy Mode: make the early type of Scene IDs used by older Home builds. Leave it off for newer versions." Style="{StaticResource ModernToggleSwitchStyle}"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                 <Button Content="Encrypt" Width="90" Style="{StaticResource DarkModeButtonStyle}" Click="SceneIDEncrypt_Click"/>
                 <Button x:Name="encryptedSceneIDClearButton" Width="80" Content="Clear" Style="{StaticResource DarkModeButtonStyle}" Click="ClearListHandler"/>
             </StackPanel>
             <TextBlock Text="Encrypted SceneIDs:" Style="{StaticResource SceneIdTextBlockStyle}"/>
-            <TextBox x:Name="encryptedSceneIDTextBox" Height="530" Width="600" Style="{StaticResource SceneIdTextBoxStyle}"/>
+            <TextBox x:Name="encryptedSceneIDTextBox" Height="530" Width="650" local:LogBoxLayout.FillToBottom="True" Style="{StaticResource SceneIdTextBoxStyle}"/>
         </StackPanel>
 
         <!-- Right Side: SceneID Decrypter -->
@@ -43,14 +43,14 @@
             <TextBox x:Name="SceneIDDecryptInputTextBox" local:FileDrop.Handler="SceneIDTabItem_Drop" AcceptsReturn="True" TextWrapping="Wrap" Padding="0,2,0,0" Height="24" Width="290" Style="{StaticResource SceneIdInputTextBoxStyle}"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                 <TextBlock Text="Legacy Mode:" Style="{StaticResource SceneIdTextBlockStyle}"/>
-                <CheckBox x:Name="decrypterLegacyModeCheckBox" Style="{StaticResource ModernToggleSwitchStyle}"/>
+                <CheckBox x:Name="decrypterLegacyModeCheckBox" ToolTip="Legacy Mode: decrypt the early type of Scene IDs used by older Home builds. Leave it off for newer versions." Style="{StaticResource ModernToggleSwitchStyle}"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                 <Button Content="Decrypt" Width="90" Style="{StaticResource DarkModeButtonStyle}" Click="SceneIDDecrypt_Click"/>
                 <Button x:Name="DecryptedSceneIDClearButton" Width="80" Content="Clear" Style="{StaticResource DarkModeButtonStyle}" Click="ClearSceneIDTextHandler"/>
             </StackPanel>
             <TextBlock Text="Decrypted SceneIDs:" Style="{StaticResource SceneIdTextBlockStyle}"/>
-            <TextBox x:Name="DecryptedSceneIDTextBox" local:FileDrop.Handler="SceneIDTabItem_Drop" Height="530" Width="600" Style="{StaticResource SceneIdTextBoxStyle}"/>
+            <TextBox x:Name="DecryptedSceneIDTextBox" local:FileDrop.Handler="SceneIDTabItem_Drop" Height="530" Width="650" local:LogBoxLayout.FillToBottom="True" Style="{StaticResource SceneIdTextBoxStyle}"/>
         </StackPanel>
     </Grid>
 </UserControl>

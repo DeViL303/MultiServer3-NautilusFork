@@ -40,8 +40,8 @@ namespace Nautilus2027
 
         private void AniDragDropHandler(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
-                FileListTools.AddFilesOrObjects((string[])e.Data.GetData(DataFormats.FileDrop), AnimationExtensions, ANIToolTextBox, ANIToolDragAreaText, "Animation Converter");
+            if (DropData.HasFiles(e.Data))
+                FileListTools.AddFilesOrObjects(DropData.GetFiles(e.Data), AnimationExtensions, ANIToolTextBox, ANIToolDragAreaText, "Animation Converter");
         }
 
         private void ClickToBrowseAniHandler(object sender, MouseButtonEventArgs e) =>
@@ -97,8 +97,8 @@ namespace Nautilus2027
 
         private void SknDragDropHandler(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
-                FileListTools.AddFilesOrObjects((string[])e.Data.GetData(DataFormats.FileDrop), SkeletonExtensions, SKNToolTextBox, SKNToolDragAreaText, "Skeleton Converter");
+            if (DropData.HasFiles(e.Data))
+                FileListTools.AddFilesOrObjects(DropData.GetFiles(e.Data), SkeletonExtensions, SKNToolTextBox, SKNToolDragAreaText, "Skeleton Converter");
         }
 
         private void ClickToBrowseSknHandler(object sender, MouseButtonEventArgs e) =>

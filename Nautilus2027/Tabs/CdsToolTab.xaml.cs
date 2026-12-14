@@ -96,9 +96,9 @@ namespace Nautilus2027
             Main.LogDebugInfo("CDS Encryption: Drag and Drop Initiated");
             TemporaryMessageHelper.ShowTemporaryMessage(CDSEncrypterDragAreaText, "Processing....", 1000000);
 
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
-                string[] droppedItems = (string[])e.Data.GetData(DataFormats.FileDrop);
+                string[] droppedItems = DropData.GetFiles(e.Data);
                 List<string> validFiles = new List<string>();
                 var validExtensionsForFolders = new[] { ".sdc", ".odc", ".xml" }; // Extensions to look for within folders
                 var validExtensionsForFiles = new[] { ".sdc", ".odc", ".xml", ".bar" }; // Extensions accepted for individual files
@@ -449,9 +449,9 @@ namespace Nautilus2027
             Main.LogDebugInfo("CDS Decryption: Drag and Drop Initiated");
             TemporaryMessageHelper.ShowTemporaryMessage(CDSDecrypterDragAreaText, "Processing....", 1000000);
 
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
-                string[] droppedItems = (string[])e.Data.GetData(DataFormats.FileDrop);
+                string[] droppedItems = DropData.GetFiles(e.Data);
                 List<string> validFiles = new List<string>();
                 var validExtensionsForFolders = new[] { ".sdc", ".odc", ".xml" }; // Extensions for files in folders
                 var validExtensionsForFiles = new[] { ".sdc", ".odc", ".xml", ".bar" }; // Extensions for individual files

@@ -40,7 +40,8 @@ namespace Nautilus2027
         EbootPatcher,
         SHAChecker,
         Catalogue,
-        MediaTool,
+        [System.Xml.Serialization.XmlEnum("MediaTool")] // the tab's old name, so saved settings still load
+        SoundbankTool,
         ModelTool,
         AnimationTool,
         AtmosEffectsTool,

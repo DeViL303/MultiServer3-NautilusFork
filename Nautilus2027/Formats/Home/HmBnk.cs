@@ -100,9 +100,10 @@ namespace Nautilus2027.Formats.Home
             var perSound = new Dictionary<int, int>();
             for (int g = 0; g < f.Grains; g++)
             {
+                // grain: type in the top byte (1 = a wave), offset into the grain data in the low 24 bits (as Home's loader reads it)
                 uint v = U32(d, t2 + 8 * g);
-                if (v >> 16 != 0x0100) continue;
-                int at = t3 + (int)(v & 0xffff);
+                if (v >> 24 != 0x01) continue;
+                int at = t3 + (int)(v & 0xffffff);
                 if (!In(at, 0x18)) { f.Warnings.Add($"grain {g} points past the bank header"); continue; }
                 if (seen.ContainsKey(at)) continue;
                 var w = new BnkWave
@@ -462,6 +463,171 @@ namespace Nautilus2027.Formats.Home
             return outp;
         }
 
+        // ------------------------------------------------------------------ new bank
+
+        /// <summary>One sound of a bank made from scratch (see <see cref="Create"/>).</summary>
+        public sealed class NewSound
+        {
+            /// <summary>The name the game plays it by: up to 15 ASCII characters, unique in the bank.</summary>
+            public string Name;
+            public short[] Pcm;
+            public int SampleRate;
+            public BnkCodec Codec = BnkCodec.PsAdpcm;
+            public bool Loop;
+            /// <summary>Loop start / end in samples (end -1 = the end of the sound).</summary>
+            public int LoopStart, LoopEnd = -1;
+            /// <summary>The sound's volume, 0 to 127 (Home's banks use 120 or 127).</summary>
+            public byte Volume = 0x78;
+        }
+
+        /// <summary>Most sounds in one bank: the name table's slot numbers are 16-bit (32 bucket ends + one per sound).</summary>
+        public const int MaxSounds = 65000;
+
+        /// <summary>Longest sound name a bank holds (a 16-byte field ending in a zero).</summary>
+        public const int MaxNameLength = 15;
+
+        // Every wave grain in Home's banks carries these same parameter records after its 0x18-byte wave header.
+        private static readonly byte[] WaveGrainParams = Convert.FromHexString(
+            "000000010000001c0000000041a80000000000003f8f9e4d00000000000000010000001c0000000141a80000000000003f8f9e4d0000000000000001" +
+            "0000001c0000000241a80000000000003f8f9e4d00000000000000010000001c0000000341a80000000000003f8f9e4d000000000000000200000014" +
+            "000000003f8000003f8000000000000000000000");
+
+        // The center note / fine Sony's own tools wrote for the usual rates (PitchFor's maths gives a fine a step or two off).
+        private static readonly Dictionary<int, (byte, byte)> SonyPitch = new Dictionary<int, (byte, byte)>
+        {
+            [11025] = (0xAA, 0x42), [16000] = (0xB0, 0x7C), [22050] = (0xB6, 0x42), [24000] = (0xB8, 0x00),
+            [32000] = (0xBC, 0x7C), [44100] = (0xC2, 0x42), [48000] = (0xC4, 0x00),
+        };
+
+        /// <summary>Bucket of a sound name in a bank's name table: the sum of the 16-byte name's four little-endian words, mod 32.</summary>
+        public static int NameBucket(string name)
+        {
+            var b = new byte[16];
+            Encoding.ASCII.GetBytes(name, 0, Math.Min(name.Length, MaxNameLength), b, 0);
+            uint sum = 0;
+            for (int i = 0; i < 16; i += 4) sum += BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(i, 4));
+            return (int)(sum & 31);
+        }
+
+        /// <summary>
+        /// A new bank (version 3, as Home's) holding one sound per entry, each a single wave: the layout Home's own simple banks
+        /// have (one wave per sound). Built this way, the three such banks among Home's come out byte for byte the same.
+        /// </summary>
+        public static byte[] Create(IList<NewSound> sounds, List<string> notes = null)
+        {
+            if (sounds == null || sounds.Count == 0) throw new ArgumentException("a bank needs at least one sound");
+            if (sounds.Count > MaxSounds) throw new ArgumentException($"a bank holds at most {MaxSounds:N0} sounds ({sounds.Count:N0} given): split them over more banks");
+            var waves = new List<(string Name, byte[] Header, byte[] Data, byte Volume)>();
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var snd in sounds)
+            {
+                string nm = snd.Name ?? "";
+                if (nm.Length == 0 || nm.Length > MaxNameLength || nm.Any(c => c < 33 || c > 126))
+                    throw new ArgumentException($"sound name \"{nm}\": use 1 to {MaxNameLength} letters, digits or symbols (no spaces)");
+                if (!names.Add(nm)) throw new ArgumentException($"sound name \"{nm}\" is used twice");
+                if (snd.Pcm == null || snd.Pcm.Length == 0) throw new ArgumentException($"sound {nm} has no samples");
+                if (snd.Codec == BnkCodec.Mpeg) throw new ArgumentException("MPEG sounds can't be made here (use PS-ADPCM or PCM16)");
+                short[] pcm = snd.Pcm;
+                int loopStart = 0;
+                if (snd.Loop)
+                {
+                    var loopNotes = new List<string>();
+                    pcm = PrepareLoop(snd.Codec, pcm, Math.Max(0, snd.LoopStart), snd.LoopEnd, out loopStart, loopNotes);
+                    notes?.AddRange(loopNotes.Select(n => nm + ": " + n));
+                }
+                byte[] data = Encode(snd.Codec, pcm, snd.Loop, loopStart);
+                var (note, fine) = SonyPitch.TryGetValue(snd.SampleRate, out var sp) ? sp : PitchFor(snd.SampleRate);
+                ushort flags = (ushort)(0x0100 | (snd.Codec == BnkCodec.Pcm16BE ? 0x80 : 0) | (snd.Loop ? 0x40 : 0));
+                var h = new byte[0x10];
+                h[1] = 110; h[2] = note; h[3] = fine;
+                h[10] = 0x80; h[11] = 0xff; h[12] = 0x9f; h[13] = 0xc0;
+                PutU16(h, 14, flags);
+                waves.Add((nm, h, data, (byte)Math.Min((int)snd.Volume, 127)));
+            }
+            return Create(waves);
+        }
+
+        /// <summary>The bank from ready-made wave headers (first 0x10 bytes) and encoded wave data, in sound order.</summary>
+        internal static byte[] Create(IList<(string Name, byte[] Header, byte[] Data, byte Volume)> waves)
+        {
+            int ns = waves.Count;
+            int t1 = 0x40, t2 = t1 + 12 * ns, t3 = t2 + 8 * ns, t4 = t3 + (0x18 + WaveGrainParams.Length) * ns;
+
+            // wave data, in sound order, each wave starting on a 16-byte boundary (as in Home's banks)
+            var data = new MemoryStream();
+            var place = new (uint Off, uint Size)[ns];
+            for (int i = 0; i < ns; i++)
+            {
+                while (data.Length % 16 != 0) data.WriteByte(0);
+                place[i] = ((uint)data.Length, (uint)waves[i].Data.Length);
+                data.Write(waves[i].Data, 0, waves[i].Data.Length);
+            }
+            uint dataSize = (uint)data.Length;
+
+            // name table: header (entries at +0x98), 32 bucket starts at +0x18, then each bucket's names and an empty entry
+            var buckets = new List<int>[32];
+            for (int b = 0; b < 32; b++) buckets[b] = new List<int>();
+            for (int i = 0; i < ns; i++) buckets[NameBucket(waves[i].Name)].Add(i);
+            var nameTable = new byte[0x98 + 0x14 * (32 + ns)];
+            PutU32(nameTable, 8, 0x98);
+            int slot = 0;
+            for (int b = 0; b < 32; b++)
+            {
+                PutU16(nameTable, 0x18 + 2 * b, (ushort)slot);
+                foreach (int i in buckets[b])
+                {
+                    int o = 0x98 + 0x14 * slot++;
+                    Encoding.ASCII.GetBytes(waves[i].Name, 0, waves[i].Name.Length, nameTable, o);
+                    PutU16(nameTable, o + 0x10, (ushort)i);
+                }
+                slot++;   // the bucket's empty end entry
+            }
+
+            int sblkSize = t4 + nameTable.Length;
+            var sb = new byte[sblkSize];
+            Encoding.ASCII.GetBytes("klBS", 0, 4, sb, 0);
+            PutU32(sb, 0x04, 3);
+            PutU32(sb, 0x08, 0x104);
+            PutU32(sb, 0x14, (uint)ns);                                         // sounds
+            PutU16(sb, 0x18, (ushort)ns);                                       // grains
+            PutU16(sb, 0x1a, (ushort)place.Distinct().Count());                 // distinct wave data blocks
+            PutU32(sb, 0x1c, (uint)t1);
+            PutU32(sb, 0x20, (uint)t2);
+            PutU32(sb, 0x24, 0x5040);
+            PutU32(sb, 0x28, dataSize);
+            PutU32(sb, 0x2c, dataSize);
+            PutU32(sb, 0x34, (uint)t3);
+            PutU32(sb, 0x38, (uint)t4);
+            int grainSize = 0x18 + WaveGrainParams.Length;
+            for (int i = 0; i < ns; i++)
+            {
+                int se = t1 + 12 * i;                       // sound: volume, 1 grain, first grain i
+                sb[se] = waves[i].Volume;
+                sb[se + 4] = 1;
+                PutU32(sb, se + 8, (uint)(8 * i));
+                PutU32(sb, t2 + 8 * i, 0x01000000u | (uint)(grainSize * i));   // grain: wave, its block in the grain data
+                int g = t3 + grainSize * i;
+                Buffer.BlockCopy(waves[i].Header, 0, sb, g, 0x10);
+                PutU32(sb, g + 0x10, place[i].Off);
+                PutU32(sb, g + 0x14, place[i].Size);
+                Buffer.BlockCopy(WaveGrainParams, 0, sb, g + 0x18, WaveGrainParams.Length);
+            }
+            Buffer.BlockCopy(nameTable, 0, sb, t4, nameTable.Length);
+
+            int dataAt = (0x20 + sblkSize + 15) / 16 * 16;
+            var outp = new byte[dataAt + dataSize];
+            PutU32(outp, 0, 3);
+            PutU32(outp, 4, 2);
+            PutU32(outp, 8, 0x20);
+            PutU32(outp, 12, (uint)sblkSize);
+            PutU32(outp, 16, (uint)dataAt);
+            PutU32(outp, 20, dataSize);
+            Buffer.BlockCopy(sb, 0, outp, 0x20, sblkSize);
+            data.Position = 0;
+            data.Read(outp, dataAt, (int)dataSize);
+            return outp;
+        }
+
         // ------------------------------------------------------------------ WAV
 
         public static byte[] Wav(short[] pcm, int rate, int loopStart, int loopEnd)
@@ -499,25 +665,29 @@ namespace Nautilus2027.Formats.Home
             while (o + 8 <= d.Length)
             {
                 string id = Encoding.ASCII.GetString(d, o, 4);
-                int len = BitConverter.ToInt32(d, o + 4);
-                if (len < 0) break;
+                long len = BitConverter.ToUInt32(d, o + 4);
                 int body = o + 8;
+                // a "data" chunk whose length was never filled in (0 or 0xFFFFFFFF, written by some recorders while streaming) runs to the end
+                if (id == "data" && (len == 0 || len == 0xFFFFFFFF || body + len > d.Length)) len = d.Length - body;
+                if (body + len > d.Length) len = d.Length - body;
                 if (id == "fmt " && body + 16 <= d.Length)
                 {
                     fmt = BitConverter.ToUInt16(d, body); ch = BitConverter.ToUInt16(d, body + 2); rate = BitConverter.ToInt32(d, body + 4); bits = BitConverter.ToUInt16(d, body + 14);
                     if (fmt == 0xFFFE && len >= 26 && body + 26 <= d.Length) fmt = BitConverter.ToUInt16(d, body + 24);
                 }
-                else if (id == "data") { dataAt = body; dataLen = (int)Math.Min(len, (long)d.Length - body); }
+                else if (id == "data") { dataAt = body; dataLen = (int)len; }
                 else if (id == "smpl" && len >= 36 + 24 && body + 60 <= d.Length && BitConverter.ToInt32(d, body + 28) > 0)
                 {
                     loopStart = BitConverter.ToInt32(d, body + 36 + 8);
                     loopEnd = BitConverter.ToInt32(d, body + 36 + 12) + 1;
                 }
-                o = body + len + (len & 1);
+                o = (int)(body + len + (len & 1));
             }
             if (dataAt < 0 || ch <= 0 || rate <= 0) throw new InvalidDataException("the WAV has no format or data");
-            if (!(fmt == 1 && (bits == 8 || bits == 16 || bits == 24 || bits == 32)) && !(fmt == 3 && bits == 32))
-                throw new InvalidDataException($"WAV format {fmt} / {bits}-bit isn't supported (use PCM or 32-bit float)");
+            if (!(fmt == 1 && (bits == 8 || bits == 16 || bits == 24 || bits == 32)) && !(fmt == 3 && (bits == 32 || bits == 64)))
+                throw new InvalidDataException(fmt == 1 || fmt == 3
+                    ? $"{bits}-bit WAV isn't supported (use 8, 16, 24 or 32-bit PCM, or 32 / 64-bit float)"
+                    : $"WAV format {fmt} (compressed) isn't supported: save it as PCM WAV, FLAC or MP3");
             int bps = bits / 8, frames = dataLen / (bps * ch);
             var pcm = new short[frames];
             for (int i = 0; i < frames; i++)
@@ -531,6 +701,7 @@ namespace Nautilus2027.Formats.Home
                         8 => (d[at] - 128) / 128.0,
                         16 => BitConverter.ToInt16(d, at) / 32768.0,
                         24 => ((d[at] | (d[at + 1] << 8) | ((sbyte)d[at + 2] << 16))) / 8388608.0,
+                        64 => BitConverter.ToDouble(d, at),
                         _ => fmt == 3 ? BitConverter.ToSingle(d, at) : BitConverter.ToInt32(d, at) / 2147483648.0,
                     };
                     sum += v;

@@ -27,11 +27,11 @@
                 <!-- Output format -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="10,7,0,5">
                     <TextBlock Text="EFX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="EfxTargetEFX" GroupName="EfxTarget" Tag="EFX" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="EfxTargetRadio_Checked"/>
+                    <RadioButton x:Name="EfxTargetEFX" ToolTip="Convert to EFX, Home&#x27;s particle effect. A .SCENE converted back with EFX picked writes the updated scene." GroupName="EfxTarget" Tag="EFX" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="EfxTargetRadio_Checked"/>
                     <TextBlock Text="GLB:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="EfxTargetGLB" GroupName="EfxTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="EfxTargetRadio_Checked"/>
+                    <RadioButton x:Name="EfxTargetGLB" ToolTip="Export the effect&#x27;s emitter shapes to GLB, placed as the effect places them, to move, turn or scale in Blender." GroupName="EfxTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="EfxTargetRadio_Checked"/>
                     <TextBlock Text="JSON:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="EfxTargetJSON" GroupName="EfxTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="EfxTargetRadio_Checked"/>
+                    <RadioButton x:Name="EfxTargetJSON" ToolTip="Export every node setting, texture and count to JSON. Converts back exactly." GroupName="EfxTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="EfxTargetRadio_Checked"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="EfxConvertButton_Click"
@@ -44,7 +44,7 @@
                 </StackPanel>
 
                 <!-- Text Area -->
-                <TextBox x:Name="EFXToolTextBox" local:FileDrop.Handler="EfxDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="EFXToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="EfxDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
             <!-- Right Side: light probes -->
             <StackPanel Grid.Column="1" HorizontalAlignment="Center">
@@ -56,17 +56,17 @@
                 <!-- Output format -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="10,7,0,5">
                     <TextBlock Text="PROBE (PR 1.0):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="ProbeTargetPROBE" GroupName="ProbeTarget" Tag="PROBE" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
+                    <RadioButton x:Name="ProbeTargetPROBE" ToolTip="Convert to PROBE (PR 1.0): lights and a dense baked lighting grid." GroupName="ProbeTarget" Tag="PROBE" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
                     <TextBlock Text="PROBE (PR 2.1):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="ProbeTargetPR2" GroupName="ProbeTarget" Tag="PR2" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
-                    <TextBlock Text="PROBE (BORP-GDC):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="ProbeTargetBORP" GroupName="ProbeTarget" Tag="BORP" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
+                    <RadioButton x:Name="ProbeTargetPR2" ToolTip="Convert to PROBE (PR 2.1), the newest version, which can also store sparse lighting grids." GroupName="ProbeTarget" Tag="PR2" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
+                    <TextBlock Text="PROBE (BORP GDC):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
+                    <RadioButton x:Name="ProbeTargetBORP" ToolTip="Convert to PROBE (BORP GDC), the legacy version. It can&#x27;t store live scene lights; you are warned before any are dropped." GroupName="ProbeTarget" Tag="BORP" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
                     <TextBlock Text="GLB:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="ProbeTargetGLB" GroupName="ProbeTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
+                    <RadioButton x:Name="ProbeTargetGLB" ToolTip="Export the lights to GLB: a ball per light and a cone for the sun, to move or turn in Blender." GroupName="ProbeTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
                     <TextBlock Text="FBX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="ProbeTargetFBX" GroupName="ProbeTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
+                    <RadioButton x:Name="ProbeTargetFBX" ToolTip="Export the lights to FBX: a ball per light and a cone for the sun." GroupName="ProbeTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
                     <TextBlock Text="JSON:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="ProbeTargetJSON" GroupName="ProbeTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
+                    <RadioButton x:Name="ProbeTargetJSON" ToolTip="Export every light (name, type, position, direction, colour) to JSON. Converts back exactly." GroupName="ProbeTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="ProbeTargetRadio_Checked"/>
                 </StackPanel>
                 <!-- Options -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,2">
@@ -85,7 +85,7 @@
                 </StackPanel>
 
                 <!-- Text Area: one row shorter, so its bottom stays where it was -->
-                <TextBox x:Name="PROBEToolTextBox" local:FileDrop.Handler="ProbeDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="PROBEToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="ProbeDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
         </Grid>

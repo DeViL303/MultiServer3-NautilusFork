@@ -42,13 +42,16 @@ namespace Nautilus2027
 
             var footer = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(0, 8, 0, 0) };
             var footerButtons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            // both buttons the same size and margins (overriding only one's margin let it stretch to the row's height)
             var stop = AppButton("Stop", (s, e) => StopPlayback());
-            stop.MinWidth = 80;
-            stop.Margin = new Thickness(0, 0, 6, 0);
-            footerButtons.Children.Add(stop);
             var close = AppButton("Close", (s, e) => Close());
-            close.MinWidth = 80;
-            footerButtons.Children.Add(close);
+            foreach (var b in new[] { stop, close })
+            {
+                b.MinWidth = 80;
+                b.Margin = new Thickness(8, 6, 0, 0);
+                b.VerticalAlignment = VerticalAlignment.Center;
+                footerButtons.Children.Add(b);
+            }
             footer.Children.Add(_status);
             footer.Children.Add(footerButtons);
             DockPanel.SetDock(footer, Dock.Bottom);

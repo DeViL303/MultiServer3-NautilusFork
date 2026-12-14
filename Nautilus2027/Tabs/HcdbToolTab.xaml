@@ -29,7 +29,7 @@
 
                 <StackPanel Orientation="Horizontal" Margin="5"  HorizontalAlignment="Center">
                     <TextBlock Text="Append segs SHA1 to HCDB Filenames:" Style="{StaticResource SceneIdTextBlockStyle}"/>
-                    <CheckBox x:Name="HCDBAddSHA1CheckBox" Style="{StaticResource ModernToggleSwitchStyle}"/>
+                    <CheckBox x:Name="HCDBAddSHA1CheckBox" ToolTip="Add the segs SHA1 (the HCDB decryption key, needed in the TSS) to each output HCDB file name." Style="{StaticResource ModernToggleSwitchStyle}"/>
                 </StackPanel>
 
                 <!-- Buttons -->
@@ -40,7 +40,7 @@
 
 
                 <!-- Text Area -->
-                <TextBox x:Name="HCDBEncrypterTextBox" local:FileDrop.Handler="HCDBEncrypterDragDropHandler" Margin="0,16,0,0" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="HCDBEncrypterTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="HCDBEncrypterTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The SQL files to compress and encrypt into HCDBs: drag them onto the drop area above or here. Progress is logged here too. Double-click to open the output folder." local:FileDrop.Handler="HCDBEncrypterDragDropHandler" Margin="0,16,0,0" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="HCDBEncrypterTextBox_MouseDoubleClick"/>
             </StackPanel>
 
             <!-- Right Side: HCDB Decrypter -->
@@ -53,7 +53,7 @@
                 <!-- SHA1 TextBox -->
                 <StackPanel Orientation="Horizontal"  Margin="5" HorizontalAlignment="Center">
                     <TextBlock Text="Segs SHA1 (HCDB Decryption key):" Style="{StaticResource Sha1TextBlockStyle}"/>
-                    <TextBox x:Name="HCDBDecrypterSha1TextBox" Style="{StaticResource Sha1TextBoxStyle}" Width="330" MaxLength="40"/>
+                    <TextBox x:Name="HCDBDecrypterSha1TextBox" ToolTip="The segs SHA1 that decrypts the HCDB (from the TSS, or from the file name if it was added there). Required." Style="{StaticResource Sha1TextBoxStyle}" Width="330" MaxLength="40"/>
                 </StackPanel>
 
                 <!-- Buttons -->
@@ -63,7 +63,7 @@
                 </StackPanel>
 
                 <!-- Text Area -->
-                <TextBox x:Name="HCDBDecrypterTextBox" local:FileDrop.Handler="HCDBDecrypterDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="HCDBDecrypterTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="HCDBDecrypterTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The HCDB files to decrypt to SQL: drag them onto the drop area above or here. Progress is logged here too. Double-click to open the output folder." local:FileDrop.Handler="HCDBDecrypterDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="HCDBDecrypterTextBox_MouseDoubleClick"/>
             </StackPanel>
         </Grid>
     </StackPanel>

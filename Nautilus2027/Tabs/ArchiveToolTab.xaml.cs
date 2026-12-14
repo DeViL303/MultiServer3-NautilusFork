@@ -93,6 +93,8 @@ namespace Nautilus2027
                     break;
 
             };
+            ShowSdatVersionForType();
+            sdatVersionLoaded = true;
             switch (settings.ArchiveMapperSettingRem)
             {
                 case ArchiveMapperSetting.NORM:
@@ -126,6 +128,7 @@ namespace Nautilus2027
             {
                 Main._settings.ArchiveTypeSettingRem = ArchiveTypeSetting.BAR;
                 SettingsManager.SaveSettings(Main._settings);
+                ShowSdatVersionForType();
                
             }
         }
@@ -136,6 +139,7 @@ namespace Nautilus2027
             {
                 Main._settings.ArchiveTypeSettingRem = ArchiveTypeSetting.BAR_S;
                 SettingsManager.SaveSettings(Main._settings);
+                ShowSdatVersionForType();
                 
             }
         }
@@ -146,6 +150,7 @@ namespace Nautilus2027
             {
                 Main._settings.ArchiveTypeSettingRem = ArchiveTypeSetting.SDAT;
                 SettingsManager.SaveSettings(Main._settings);
+                ShowSdatVersionForType();
                
             }
         }
@@ -156,6 +161,7 @@ namespace Nautilus2027
             {
                 Main._settings.ArchiveTypeSettingRem = ArchiveTypeSetting.SDAT_SHARC;
                 SettingsManager.SaveSettings(Main._settings);
+                ShowSdatVersionForType();
                 
             }
         }
@@ -166,6 +172,7 @@ namespace Nautilus2027
             {
                 Main._settings.ArchiveTypeSettingRem = ArchiveTypeSetting.CORE_SHARC;
                 SettingsManager.SaveSettings(Main._settings);
+                ShowSdatVersionForType();
                 
             }
         }
@@ -176,11 +183,84 @@ namespace Nautilus2027
             {
                 Main._settings.ArchiveTypeSettingRem = ArchiveTypeSetting.CONFIG_SHARC;
                 SettingsManager.SaveSettings(Main._settings);
+                ShowSdatVersionForType();
                
             }
         }
 
 
+
+        // The SDAT version picked next to the timestamp: 4 (4.0.0), 3 (3.3.0) or 2 (2.4.0).
+        private int ArchiveCreatorSdatVersion()
+        {
+            if (ArchiveCreatorSdatVersionComboBox.SelectedItem is ComboBoxItem item && int.TryParse(item.Tag?.ToString(), out int v))
+                return v;
+            return SdatSharcSelected() ? 4 : 2;
+        }
+
+        private bool sdatVersionLoaded;
+
+        private bool SdatSharcSelected() => RadioButtonArchiveCreatorSDAT_SHARC?.IsChecked == true; // null while the window is still being built
+
+        // Shows the remembered version for the selected type: SDAT (default 2.4.0) or SDAT SHARC (default 4.0.0).
+        // The drop-down is greyed out for the types that make no SDAT.
+        private void ShowSdatVersionForType()
+        {
+            if (ArchiveCreatorSdatVersionComboBox == null)
+                return;
+            bool sharc = SdatSharcSelected();
+            bool sdat = sharc || RadioButtonArchiveCreatorSDAT?.IsChecked == true;
+            int v = sharc ? (Main?._settings?.SdatVersionSharc ?? 4) : (Main?._settings?.SdatVersionBar ?? 2);
+            if (v != 2 && v != 3 && v != 4)
+                v = sharc ? 4 : 2;
+            bool wasLoaded = sdatVersionLoaded;
+            sdatVersionLoaded = false; // selecting here is not a user choice
+            foreach (object o in ArchiveCreatorSdatVersionComboBox.Items)
+                if (o is ComboBoxItem item && item.Tag?.ToString() == v.ToString())
+                    ArchiveCreatorSdatVersionComboBox.SelectedItem = item;
+            sdatVersionLoaded = wasLoaded;
+            ArchiveCreatorSdatVersionComboBox.IsEnabled = sdat;
+        }
+
+        private void ArchiveCreatorSdatVersion_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!sdatVersionLoaded || Main?._settings == null)
+                return;
+            if (SdatSharcSelected())
+                Main._settings.SdatVersionSharc = ArchiveCreatorSdatVersion();
+            else
+                Main._settings.SdatVersionBar = ArchiveCreatorSdatVersion();
+            SettingsManager.SaveSettings(Main._settings);
+        }
+
+        // Writes files.txt (every file in the folder, files.txt itself included, by relative path in name order) and
+        // adds the files to the archive in that order. The list is the same whether or not an earlier run left a
+        // files.txt in the folder, so recreating an archive from the same files gives the same SHA1.
+        private void AddFilesInNameOrder(BARArchive bararchive, string root, int i)
+        {
+            string filesTxt = Path.GetFullPath(Path.Combine(root, "files.txt"));
+            List<string> relPaths = Directory.GetFiles(root, "*.*", SearchOption.AllDirectories)
+                .Where(f => !string.Equals(Path.GetFullPath(f), filesTxt, StringComparison.OrdinalIgnoreCase))
+                .Select(f => Path.GetRelativePath(root, f).Replace('\\', '/'))
+                .Append("files.txt")
+                .OrderBy(r => r, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(r => r, StringComparer.Ordinal)
+                .ToList();
+
+            using (StreamWriter writer = new(filesTxt))
+            {
+                foreach (string rel in relPaths)
+                    writer.WriteLine($"file=\"{rel}\"");
+            }
+            Main.LogDebugInfo($"Archive Creation: Processing item {i + 1}: Wrote {relPaths.Count} file paths to {filesTxt}");
+
+            foreach (string rel in relPaths)
+            {
+                string fullPath = Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar));
+                bararchive.AddFile(fullPath);
+                Main.LogDebugInfo($"Archive Creation: Processing item {i + 1}: Added file to archive: {fullPath}");
+            }
+        }
 
         // TAB 1: Logic for Archive Creation
 
@@ -223,9 +303,9 @@ namespace Nautilus2027
             Main.LogDebugInfo("Archive Creation: Drag and Drop Initiated");
             TemporaryMessageHelper.ShowTemporaryMessage(ArchiveCreatorDragAreaText, "Processing....", 1000000);
 
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
-                string[] droppedItems = (string[])e.Data.GetData(DataFormats.FileDrop);
+                string[] droppedItems = DropData.GetFiles(e.Data);
                 List<string> itemsToAdd = new List<string>();
 
                 foreach (var item in droppedItems)
@@ -458,7 +538,6 @@ namespace Nautilus2027
                         UncompressFile(itemPath, temppath);
 
                         bool sdat = false;
-                        IEnumerable<string> enumerable = Directory.EnumerateFiles(temppath, "*.*", SearchOption.AllDirectories);
                         BARArchive? bararchive = null;
 
                         // Declare the fileExtension variable
@@ -499,37 +578,9 @@ namespace Nautilus2027
 
                         bararchive.AllowWhitespaceInFilenames = true;
 
-                        foreach (string path in enumerable)
-                        {
-                            var fullPath = Path.Combine(temppath, path);
-                            bararchive.AddFile(fullPath);
-                            Main.LogDebugInfo($"Archive Creation: Processing item {i + 1}: Added file to archive: {fullPath}");
-                        }
-
-                        // Get the name of the directory
-                        string directoryName = new DirectoryInfo(temppath).Name;
-                        Main.LogDebugInfo($"Archive Creation: Processing item {i + 1}: Processing directory: {directoryName}");
-
-                        // Create a text file to write the paths to
-                        StreamWriter writer = new(temppath + @"/files.txt");
-                        Main.LogDebugInfo($"Archive Creation: Processing item {i + 1}: Creating file list text file at: {temppath}files.txt");
-
-                        // Get all files in the directory and its immediate subdirectories
-                        string[] files = Directory.GetFiles(temppath, "*.*", SearchOption.AllDirectories);
-
-                        // Loop through the files and write their paths to the text file
-                        foreach (string file in files)
-                        {
-                            string relativePath = $"file=\"{file.Replace(temppath, "").TrimStart(Path.DirectorySeparatorChar)}\"";
-                            writer.WriteLine(relativePath.Replace(@"\", "/"));
-                            Main.LogDebugInfo($"Archive Creation: Processing item {i + 1}: Writing file path to text: {relativePath.Replace(@"\", "/")}");
-                        }
-
-                        Main.LogDebugInfo("Archive Creation: Completed writing file paths to text file.");
-
-                        writer.Close();
-
-                        bararchive.AddFile(temppath + @"/files.txt");
+                        // files.txt first, then every file (files.txt included) in name order, so the same files
+                        // always give the same archive and SHA1.
+                        AddFilesInNameOrder(bararchive, temppath, i);
 
                         bararchive.CreateManifest();
 
@@ -540,14 +591,14 @@ namespace Nautilus2027
                         if (sdat && File.Exists(Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.SHARC"))
                         {
                             Main.LogDebugInfo($"Archive Creation: Starting SDAT encryption for SHARC file: {filename}.SHARC");
-                            RunUnBAR.RunEncrypt(Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.SHARC", Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.sdat");
+                            RunUnBAR.RunEncrypt(Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.SHARC", Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.sdat", ArchiveCreatorSdatVersion());
                             File.Delete(Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.SHARC");
                             Main.LogDebugInfo($"Archive Creation: SDAT encryption completed and original SHARC file deleted for: {filename}.SHARC");
                         }
                         else if (sdat && File.Exists(Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.BAR"))
                         {
                             Main.LogDebugInfo($"Archive Creation: Starting SDAT encryption for BAR file: {filename}.BAR");
-                            RunUnBAR.RunEncrypt(Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.BAR", Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.sdat");
+                            RunUnBAR.RunEncrypt(Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.BAR", Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.sdat", ArchiveCreatorSdatVersion());
                             File.Delete(Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.BAR");
                             Main.LogDebugInfo($"Archive Creation: SDAT encryption completed and original BAR file deleted for: {filename}.BAR");
                         }
@@ -568,7 +619,6 @@ namespace Nautilus2027
                         string? filename = Path.GetFileName(folderPath);
 
                         bool sdat = false;
-                        IEnumerable<string> enumerable = Directory.EnumerateFiles(folderPath, "*.*", SearchOption.AllDirectories);
                         BARArchive? bararchive = null;
 
                         string fileExtension = "";
@@ -608,37 +658,9 @@ namespace Nautilus2027
 
                         bararchive.AllowWhitespaceInFilenames = true;
 
-                        foreach (string path in enumerable)
-                        {
-                            var fullPath = Path.Combine(folderPath, path);
-                            bararchive.AddFile(fullPath);
-                            Main.LogDebugInfo($"Archive Creation: Processing item {i + 1}: Added file to archive from directory: {fullPath}");
-                        }
-
-                        // Get the name of the directory
-                        string directoryName = new DirectoryInfo(folderPath).Name;
-                        Main.LogDebugInfo($"Archive Creation: Processing item {i + 1}: Processing directory into archive: {directoryName}");
-
-                        // Create a text file to write the paths to
-                        StreamWriter writer = new(folderPath + @"/files.txt");
-                        Main.LogDebugInfo($"Archive Creation: Processing item {i + 1}: Creating list of files at: {folderPath}files.txt for archive manifest.");
-
-                        // Get all files in the directory and its immediate subdirectories
-                        string[] files = Directory.GetFiles(folderPath, "*.*", SearchOption.AllDirectories);
-
-                        // Loop through the files and write their paths to the text file
-                        foreach (string file in files)
-                        {
-                            string relativePath = $"file=\"{file.Replace(folderPath, "").TrimStart(Path.DirectorySeparatorChar)}\"";
-                            writer.WriteLine(relativePath.Replace(@"\", "/"));
-                            Main.LogDebugInfo($"Archive Creation: Processing item {i + 1}: Logging file path for archive manifest: {relativePath.Replace(@"\", "/")}");
-                        }
-
-                        writer.Close();
-                        Main.LogDebugInfo($"Archive Creation: Processing item {i + 1}: File list for archive manifest completed and file closed.");
-
-                        bararchive.AddFile(folderPath + @"/files.txt");
-                        Main.LogDebugInfo($"Archive Creation: Processing item {i + 1}: Added file list to archive: {folderPath}files.txt");
+                        // files.txt first, then every file (files.txt included) in name order, so the same files
+                        // always give the same archive and SHA1.
+                        AddFilesInNameOrder(bararchive, folderPath, i);
 
                         bararchive.CreateManifest();
                         Main.LogDebugInfo("Archive Creation: Manifest created for archive.");
@@ -650,13 +672,13 @@ namespace Nautilus2027
 
                         if (sdat && File.Exists(Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.SHARC"))
                         {
-                            RunUnBAR.RunEncrypt(Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.SHARC", Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.sdat");
+                            RunUnBAR.RunEncrypt(Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.SHARC", Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.sdat", ArchiveCreatorSdatVersion());
                             File.Delete(Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.SHARC");
                             Main.LogDebugInfo($"Archive Creation: SDAT encryption completed and original SHARC file deleted for: {filename}.SHARC");
                         }
                         else if (sdat && File.Exists(Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.BAR"))
                         {
-                            RunUnBAR.RunEncrypt(Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.BAR", Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.sdat");
+                            RunUnBAR.RunEncrypt(Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.BAR", Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.sdat", ArchiveCreatorSdatVersion());
                             File.Delete(Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.BAR");
                             Main.LogDebugInfo($"Archive Creation: SDAT encryption completed and original BAR file deleted for: {filename}.BAR");
                         }
@@ -947,6 +969,43 @@ namespace Nautilus2027
                 TemporaryMessageHelper.ShowTemporaryMessage(ArchiveUnpackerDragAreaText, message, 2000);
 
                 Main.LogDebugInfo($"Archive Unpacker: Result - {message}");
+
+                // Archives found inside what was just unpacked and mapped (object SHARCs inside CORE_OBJECTS.SHARC, BARs inside
+                // a scene...): once the whole operation is done, offer to unpack and map them too, each round as its own
+                // operation, exactly as if they had been dragged in. Asked again for archives inside those, and so on.
+                var handled = new HashSet<string>(filePaths.Select(f => Path.GetFullPath(f.Trim())), StringComparer.OrdinalIgnoreCase);
+                int round = 1;
+                while (unpackingSuccess)
+                {
+                    var inner = FindInnerArchives(_lastMappedFolders).Where(f => handled.Add(Path.GetFullPath(f))).ToList();
+                    if (inner.Count == 0) break;
+                    Main.LogDebugInfo($"Archive Unpacker: {inner.Count} inner archive(s) found after round {round}");
+                    var shown = inner.Take(12).Select(f => "  " + Path.GetFileName(f)).ToList();
+                    if (inner.Count > shown.Count) shown.Add($"  ... and {inner.Count - shown.Count} more");
+                    var answer = MessageBox.Show(Main,
+                        $"Mapping is complete. The archive(s) just unpacked contain {inner.Count} inner archive(s):{Environment.NewLine}{Environment.NewLine}" +
+                        string.Join(Environment.NewLine, shown) + Environment.NewLine + Environment.NewLine +
+                        "Unpack and map them too? Each one is handled as its own archive, as if you had dragged it in.",
+                        "Archive Unpacker – Inner archives found", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.Yes);
+                    if (answer != MessageBoxResult.Yes)
+                    {
+                        Main.LogDebugInfo("Archive Unpacker: Inner archives left as they are (user chose No)");
+                        await Dispatcher.InvokeAsync(() => LogBox.Append(ArchiveUnpackerTextBox, $"{Environment.NewLine}Archive Unpacker: {inner.Count} inner archive(s) left unmapped."));
+                        break;
+                    }
+                    round++;
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        LogBox.Append(ArchiveUnpackerTextBox, $"{Environment.NewLine}Archive Unpacker: Inner archives (round {round}): unpacking and mapping {inner.Count} archive(s)");
+                        foreach (var f in inner) LogBox.Append(ArchiveUnpackerTextBox, $"{Environment.NewLine}{f}");
+                        ArchiveUnpackerTextBox.ScrollToEnd();
+                    });
+                    TemporaryMessageHelper.ShowTemporaryMessage(ArchiveUnpackerDragAreaText, $"Processing {inner.Count} inner archive(s)....", 2000);
+                    unpackingSuccess = await UnpackFilesAsync(inner.ToArray());
+                    string innerMessage = unpackingSuccess ? $"Success: {inner.Count} Inner Archives Unpacked" : "Unpacking Failed";
+                    TemporaryMessageHelper.ShowTemporaryMessage(ArchiveUnpackerDragAreaText, innerMessage, 2000);
+                    Main.LogDebugInfo($"Archive Unpacker: Inner archives round {round} - {innerMessage}");
+                }
             }
             else
             {
@@ -959,9 +1018,9 @@ namespace Nautilus2027
 
        private void ArchiveUnpackerDragDropHandler(object sender, DragEventArgs e)
 {
-    if (e.Data.GetDataPresent(DataFormats.FileDrop))
+    if (DropData.HasFiles(e.Data))
     {
-        string[] droppedItems = (string[])e.Data.GetData(DataFormats.FileDrop);
+        string[] droppedItems = DropData.GetFiles(e.Data);
         List<string> validFiles = new List<string>();
         var validExtensions = new HashSet<string>(new[] { ".bar", ".sdat", ".sharc", ".dat" }, StringComparer.OrdinalIgnoreCase);
 
@@ -1081,9 +1140,50 @@ namespace Nautilus2027
         private string SceneFolderAkaID = string.Empty;
         private string GuessedUUID = string.Empty;
 
+        // the folders the last unpack operation mapped (searched afterwards for archives inside them)
+        private readonly List<string> _lastMappedFolders = new List<string>();
+
+        private static readonly HashSet<string> InnerArchiveExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".bar", ".sharc", ".sdat" };
+
+        /// <summary>
+        /// Archives inside the given mapped folders: files named .bar / .sharc / .sdat, or any file that starts like one
+        /// (a BAR / SHARC in either byte order, or an SDAT) whatever its name, for entries the mapper couldn't name.
+        /// </summary>
+        private static List<string> FindInnerArchives(IEnumerable<string> folders)
+        {
+            var found = new List<string>();
+            foreach (string folder in folders.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (!Directory.Exists(folder)) continue;
+                foreach (string f in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        if (InnerArchiveExtensions.Contains(Path.GetExtension(f))) { found.Add(f); continue; }
+                        var head = new byte[4];
+                        using (var fs = File.OpenRead(f))
+                            if (fs.Read(head, 0, 4) < 4) continue;
+                        bool bar = (head[0] == 0xAD && head[1] == 0xEF && head[2] == 0x17 && head[3] == 0xE1) ||
+                                   (head[0] == 0xE1 && head[1] == 0x17 && head[2] == 0xEF && head[3] == 0xAD);
+                        bool sdat = head[0] == 0x4E && head[1] == 0x50 && head[2] == 0x44 && head[3] == 0x00;
+                        if (bar || sdat)
+                        {
+                            // the unpacker goes by extension: give an unnamed archive a copy with the right one
+                            string named = f + (sdat ? ".sdat" : ".sharc");
+                            if (!File.Exists(named)) File.Copy(f, named);
+                            found.Add(named);
+                        }
+                    }
+                    catch (Exception ex) { Main.LogDebugInfo($"Archive Unpacker: could not check {f} for an inner archive: {ex.Message}"); }
+                }
+            }
+            return found;
+        }
+
         private async Task<bool> UnpackFilesAsync(string[] filePaths)
         {
             Stopwatch TotalJobStopwatch = Stopwatch.StartNew();
+            _lastMappedFolders.Clear();
             Main.LogDebugInfo($"Archive Unpacker: Beginning unpacking process for {filePaths.Length} files");
 
             string ogfilename = string.Empty;
@@ -1177,6 +1277,9 @@ namespace Nautilus2027
                     // Determine if the directory exists and has files for mapping
                     string directoryToMap = Directory.Exists(Outputpath + $"/{filename}") ? Outputpath + $"/{filename}" : Outputpath;
                     CurrentWorkFolder = directoryToMap;
+                    // only an archive's own folder is searched for inner archives (never the whole output folder)
+                    if (!string.Equals(Path.GetFullPath(directoryToMap), Path.GetFullPath(Outputpath), StringComparison.OrdinalIgnoreCase))
+                        _lastMappedFolders.Add(directoryToMap);
                     int fileCount = Directory.GetFiles(directoryToMap).Length;
 
                     if (fileCount > 0)

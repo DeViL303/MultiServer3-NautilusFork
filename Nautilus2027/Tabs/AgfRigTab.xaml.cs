@@ -36,8 +36,8 @@ namespace Nautilus2027
 
         private void AgfDragDropHandler(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
-                FileListTools.AddFilesOrObjects((string[])e.Data.GetData(DataFormats.FileDrop), AgfExtensions, AGFToolTextBox, AGFToolDragAreaText, "AGF Converter");
+            if (DropData.HasFiles(e.Data))
+                FileListTools.AddFilesOrObjects(DropData.GetFiles(e.Data), AgfExtensions, AGFToolTextBox, AGFToolDragAreaText, "AGF Converter");
         }
 
         private void ClickToBrowseAgfHandler(object sender, MouseButtonEventArgs e) =>
@@ -69,8 +69,8 @@ namespace Nautilus2027
 
         private void RigDragDropHandler(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
-                FileListTools.AddFilesOrObjects((string[])e.Data.GetData(DataFormats.FileDrop), RigExtensions, RIGToolTextBox, RIGToolDragAreaText, "RIG Converter");
+            if (DropData.HasFiles(e.Data))
+                FileListTools.AddFilesOrObjects(DropData.GetFiles(e.Data), RigExtensions, RIGToolTextBox, RIGToolDragAreaText, "RIG Converter");
         }
 
         private void ClickToBrowseRigHandler(object sender, MouseButtonEventArgs e) =>

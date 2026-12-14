@@ -992,7 +992,7 @@ namespace Nautilus2027.Formats.Home
             Reserved = new byte[16],
         };
 
-        private const string Generic = "\\generic_shared_textures\\";
+        private const string Generic = "\\tools\\generic_shared_textures\\";   // as Home's own models reference them
 
         public static readonly Dictionary<string, HmPreset> Presets = new Dictionary<string, HmPreset>
         {

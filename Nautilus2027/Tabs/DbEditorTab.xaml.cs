@@ -149,9 +149,9 @@ namespace Nautilus2027
 
         private void Border_DragSQLEnter(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
-                string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
+                string[] files = DropData.GetFiles(e.Data);
                 if (files != null && files.Length > 0)
                 {
                     string fileExtension = Path.GetExtension(files[0]).ToLower();
@@ -174,9 +174,9 @@ namespace Nautilus2027
 
         private void Border_SQLDrop(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
-                string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
+                string[] files = DropData.GetFiles(e.Data);
                 if (files != null && files.Length > 0)
                 {
                     string filePath = files[0];
@@ -2276,7 +2276,7 @@ VALUES (@objectIndex, @keyName, @value)";
         private void Border_DragEnter(object sender, DragEventArgs e)
         {
             Main.LogDebugInfo("Border_DragEnter invoked.");
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
                 e.Effects = DragDropEffects.Copy;
                 Main.LogDebugInfo("FileDrop detected. Copy effect set.");
@@ -2291,9 +2291,9 @@ VALUES (@objectIndex, @keyName, @value)";
         private void Border_Drop(object sender, DragEventArgs e)
         {
             Main.LogDebugInfo("Border_Drop invoked.");
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
-                string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
+                string[] files = DropData.GetFiles(e.Data);
                 if (files != null && files.Length > 0)
                 {
                     string filePath = files[0];
@@ -2529,24 +2529,23 @@ VALUES (@objectIndex, @keyName, @value)";
         private async Task<bool> ConvertSqlToHcdbAsync_Unique(string[] filePaths)
         {
             bool allFilesProcessed = true;
-            string lzmaPath = @"dependencies\lzma_segs.exe";
 
             foreach (var filePath in filePaths)
             {
                 string filename = Path.GetFileName(filePath);
-                string expectedOutputPath = filePath + ".segs";  // Expecting LZMA to append ".segs" to the input file's name
+                string expectedOutputPath = filePath + ".segs";
 
                 try
                 {
-                    // Process the file with LZMA without explicitly specifying the output path
-                    if (!ExecuteLzmaProcess_Unique(lzmaPath, filePath))
+                    // Built-in replacement for lzma_segs.exe: same .segs bytes, written next to the input.
+                    if (!await Task.Run(() => CompressLzmaSegs_Unique(filePath)))
                     {
                         Main.LogDebugInfo($"Conversion failed for {filename}.");
                         allFilesProcessed = false;
                     }
                     else
                     {
-                        Main.LogDebugInfo($"Conversion successful for {filename}, output likely written to {expectedOutputPath}.");
+                        Main.LogDebugInfo($"Conversion successful for {filename}, output written to {expectedOutputPath}.");
                     }
                 }
                 catch (Exception ex)
@@ -2559,38 +2558,17 @@ VALUES (@objectIndex, @keyName, @value)";
             return allFilesProcessed;
         }
 
-        private bool ExecuteLzmaProcess_Unique(string lzmaPath, string inputFilePath)
+        private bool CompressLzmaSegs_Unique(string inputFilePath)
         {
             try
             {
-                using (Process process = new Process())
+                if (CompressionLibrary.Edge.LzmaSegs.TryCompressFile(inputFilePath, inputFilePath + ".segs", out string error))
                 {
-                    process.StartInfo.FileName = lzmaPath;
-                    process.StartInfo.Arguments = $"\"{inputFilePath}\"";
-                    process.StartInfo.UseShellExecute = false;
-                    process.StartInfo.RedirectStandardOutput = true;
-                    process.StartInfo.RedirectStandardError = true;
-                    process.StartInfo.CreateNoWindow = true;
-                    process.Start();
-
-                    // To log output or errors (optional but useful for debugging)
-                    string output = process.StandardOutput.ReadToEnd();
-                    string errors = process.StandardError.ReadToEnd();
-
-                    process.WaitForExit();
-
-                    // Check if the process exited successfully and the expected output file was created
-                    if (process.ExitCode == 0 && File.Exists(inputFilePath + ".segs"))
-                    {
-                        Main.LogDebugInfo($"LZMA compression successful for {Path.GetFileName(inputFilePath)}");
-                        return true;
-                    }
-                    else
-                    {
-                        Main.LogDebugInfo($"LZMA compression failed for {Path.GetFileName(inputFilePath)}: {errors}");
-                        return false;
-                    }
+                    Main.LogDebugInfo($"LZMA compression successful for {Path.GetFileName(inputFilePath)}");
+                    return true;
                 }
+                Main.LogDebugInfo($"LZMA compression failed for {Path.GetFileName(inputFilePath)}: {error}");
+                return false;
             }
             catch (Exception ex)
             {

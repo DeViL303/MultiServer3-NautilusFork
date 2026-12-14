@@ -1,5 +1,5 @@
 <h1 align="center">
-   Nautilus Toolset v1.30
+   Nautilus Toolset v1.32
 </h1>
 
 <h2 align="center">
@@ -14,7 +14,7 @@ This repository contains the source code for Nautilus. For the full Multiserver 
 
 This application is the product of the PlayStation Home research and testing done by Home Laboratory team members over the last few years. 
 
-Massive Credits to the developers of Horizon and Multiserver, UnluacNET, Unluac jar's, Metaworm, ffmpeg, HomeLuac, :). Special credits to AgentDark447 and Jumpsuit for their work on Home.
+Massive Credits to the developers of Horizon and Multiserver, unluac (tehtmi, built in as a C# port), unluac-rs, make_npdata (Hykem), ffmpeg, HomeLuac :). Special credits to AgentDark447 and Jumpsuit for their work on Home.
 
 <h1 align="center">
    What is Nautilus?
@@ -74,6 +74,15 @@ For inputs into the Archive Creator, it is recommended to use the drag-and-drop 
    - If the field is empty or not valid hex, FFFFFFFF is used (and noted in the debug log).
    - If a timestamp.txt file is present in your input folder, this GUI field will normally be disregarded.
 
+##### SDAT Version:
+   - The NPD version of the SDAT: **4.0.0**, **3.3.0** or **2.4.0** (the SDAT's footer reads "SDATA 4.0.0.W" and so on). It is remembered separately for each type: SDAT defaults to 2.4.0 and SDAT SHARC to 4.0.0. It is greyed out for the types that make no SDAT.
+   - 4.0.0 and 2.4.0 are laid out exactly like Sony's own retail SDATs: 4.0.0 with 16 KB blocks, 2.4.0 with 32 KB blocks. Header, block and footer layout and the file size match the retail files; only the keys and hashes differ.
+   - All three versions give exactly the same SDAT every time for the same files and output name.
+
+##### Same files, same archive:
+   - Files are always packed in order of their path name, files.txt lists them in that order (including itself), and the archive's manifest lists folders and files by name. So a BAR or SDAT made again from the same files, timestamp and name has the same SHA1.
+   - BAR Secure and the SHARC types use random encryption IVs, so those differ each time.
+
 
 
 ##### Types of Archives:
@@ -132,6 +141,8 @@ For the Archive Unpacker, utilizing the drag-and-drop functionality from Windows
 - The tool generates a timestamp.txt in the output folder containing the original timestamp of the archive, which should be retained for future repacking of that folder if you dont want to have to edit timestamps field in SDC.
 - The default output path for the Archive Unpacker tool is next to the exe in Output/Mapped/. This setting can be modified in the preferences.
 - When unpacking objects, if the input archive includes the string "object," then the output folder name will replace this with the UUID (e.g., 00000000-00000000-00000000-0000000B/object_T037.sdat will be extracted to the 00000000-00000000-00000000-0000000B_T037 folder).
+- Archives inside archives: when an unpack and map finishes and the mapped files contain archives of their own (.bar / .sharc / .sdat, or unnamed files that start like one), a popup asks whether to unpack and map those too. Each round runs as its own operation, as if the inner archives had been dragged in, and it asks again if those contain further archives. An unnamed inner archive gets a copy with the right extension so it can be unpacked.
+- Newer SHARCs such as 1.86's CORE_OBJECTS.SHARC extract fully, including the object SHARCs inside it: entries encrypted despite their flag, big-endian SHARCs (the key and IV byte order is worked out per entry) and encrypted entries stored without compression are all handled. Each object .SHARC inside CORE_OBJECTS holds a normal object.
 
 #### Options for Archive Unpacker:
 
@@ -144,7 +155,7 @@ For the Archive Unpacker, utilizing the drag-and-drop functionality from Windows
 - This feature is enabled by default. Disabling this option can speed up the mapping process for bulk tasks, although it is not recommended.
 - If enabled, this feature will attempt to ensure that all files have been correctly dumped. It employs a combination of header/string byte-level checks and specific libraries to check media files such as mp3, wav, png, jpg.
 - It also analyzes xml, json, scene, sdc, odc, etc., searching for indications of corruption, encryption, or compression.
-- HomeLuac.exe is used to verify Lua files for syntax errors, which may occasionally result in false flags, as developers sometimes wrote non-standard Lua. However, this check is generally beneficial.
+- Lua files are checked for syntax errors with the built-in Home Lua compiler (the same one the LUA tab uses), which may occasionally result in false flags, as developers sometimes wrote non-standard Lua. However, this check is generally beneficial. An empty LUA file is a valid script and is not flagged (several official ones are empty on purpose).
 - The tool will also record any 0-byte files for additional inspection. Although this sometimes results in false flags, as developers occasionally used 0-byte files, it is advantageous to flag these for further review.
 - Lastly, any items with unmapped files will be logged. This check occurs regardless of whether the validate files feature is enabled. If unmapped files are detected, a _CHECK suffix will be added to the output folder name.
 - Should any warnings or file validation failures occur during the validation process, a JobReport.txt will be generated in your output folder.
@@ -274,6 +285,7 @@ This tab handles all the smaller xml files that are encrypted with their SHA1. 9
 ### Notes:
 - Playstation Home HCDB object catalogues are natively SQL files that are LMZA compressed to a segs file which reduces the filesize by about 80%.
 - Then that segs file (compressed SQL) is encrypted in a similar way to SDC/ODC with the first 16 bytes of the segs SHA1 used as the encryption IV.
+- The segs compression is built in (no external exe) and writes exactly the bytes Sony's own lzma_segs tool does, so an HCDB made here has the same SHA1 as one made with Sony's tool.
 - Currently you DO need to supply the segs files SHA1 to decrypt. In later versions it will be able to brute force the IV as most bytes of the segs file header are known.
 
 
@@ -304,11 +316,12 @@ This tab handles all the smaller xml files that are encrypted with their SHA1. 9
 - Adding items - By default it will autofill next index, If you override this with existing UUID or index, if it does exist already it will ask if you want to replace the item.
 - Verifies all fields are correct format, that UUID is 8-8-8-8, SHA1 is 20bytes etc 
 - Easy add option, Drag in ODC, plaintext or encrypted and it will autofill out UUID, Timestamp, Version, SHA1 fields.
-- v1.10: Deleting items now renumbers every table that uses the Object Index, so items and their metadata always stay lined up.
-- v1.10: Edits are saved per metadata row, so editing one row no longer changes another row with the same keyname.
-- v1.10: Add / Replace runs as one transaction and checks for UUID clashes first, so a failed add can't leave a half-written item.
-- v1.10: Timestamps show as 8 hex digits (e.g. FFFFFFFF) however they are stored in the SQL. This also applies to the CSV export.
-- v1.10: Dragging in an ODC that has no timestamp fills in FFFFFFFF.
+- Deleting items renumbers every table that uses the Object Index, so items and their metadata always stay lined up.
+- Edits are saved per metadata row, so editing one row never changes another row with the same keyname.
+- Add / Replace runs as one transaction and checks for UUID clashes first, so a failed add can't leave a half-written item.
+- Timestamps show as 8 hex digits (e.g. FFFFFFFF) however they are stored in the SQL. This also applies to the CSV export.
+- Dragging in an ODC that has no timestamp fills in FFFFFFFF.
+- Export HCDB uses the built-in segs compression (see the HCDB tab).
   
 </div>
 
@@ -450,18 +463,18 @@ Scene IDs, also known as Channel IDs, are critical for instancing in PlayStation
 
 </div>
 
-This Tool uses HomeLuaC.exe to parse and/or compile LUA to LUAC for Playstation Home. Generally not much point in compiling LUA to LUAC for home but parsing it to check for syntax errors can be useful.
+This Tool parses and/or compiles LUA to LUAC for Playstation Home with a built-in copy of Home's own Lua compiler (Lua 5.1.1 with Home's settings, no exe needed). Its output is byte for byte the same as Home's compiler, with and without debug info, and scripts that don't compile fail with the same error message. Generally not much point in compiling LUA to LUAC for home but parsing it to check for syntax errors can be useful.
 
 ### Note: 
-If you have the "Validate Files" option enabled in TAB 1 mapper tool it will automatically use HomeLuaC.exe to check all mapped LUA files for errors.
+If you have the "Validate Files" option enabled in TAB 1 mapper tool it will automatically check all mapped LUA files for errors with the same built-in compiler.
 
 ### Usage:
 - Drag LUA files or folders containing LUA files into the tools drag area.
 - It will scan all sub folders recursively for LUA files and add all to the current task
 
 ### Options:
-- Parse Only: This will just run all LUA files through the compiler but with the argument -p enabled. Nothing will be compiled. This will log any syntax errors found in the gui text area.
-- Strip Debug Info: When compiling LUA to LUAC this option adds the argument -s which will remove extra debug information - stripping this information potentially makes future modification more difficult and adds a small bit of security. 
+- Parse Only: This will just run all LUA files through the compiler without writing anything. This will log any syntax errors found in the gui text area. An empty LUA file is a valid script.
+- Strip Debug Info: When compiling LUA to LUAC this option removes the extra debug information (like luac -s) - stripping this information potentially makes future modification more difficult and adds a small bit of security. 
 
 <h2 align="center">
    Home LUAC Decompiler
@@ -473,24 +486,20 @@ If you have the "Validate Files" option enabled in TAB 1 mapper tool it will aut
 
 </div>
 
-### Warning: 
-Decompiling LUAC back to LUA is hit and miss so dont expect too much. In some cases you might be able to use the decompiled output in place of the original LUAC but most often not. 
-This tool is meant more to be used as an aid to try gain insight into how some LUAC is working. In some cases it might even be preferable to hex edit the LUAC file directly
-for example if changing https to http.
+### How it works:
+Home ships its scripts stripped (no local names or line numbers). The decompiler works out each function's local variables from the bytecode, gives them readable names from how they are used (`self`, `i`, `k, v`, a field or function name such as `local position = self:GetPosition()`), and decompiles with its built-in C# port of unluac (no Java needed).
+
+### Proof:
+Every decompiled script is recompiled with Home's compiler and compared with the original, function by function. Scripts where every function recompiles to identical bytecode are written to the output folder as NAME.LUA; any script with a function that does not goes to the CHECK subfolder, and the log names the functions to look at. On a run over 22,356 Home scripts (371,573 functions), 99.917% of functions were proven identical.
 
 ### Usage:
 - Drag LUAC files or folders containing LUAC files into the tools drag area.
 - It will scan all sub folders recursively for LUAC files and add all to the current task
 
-### Options:
-- UnLuac.NET: Default option - This seems to be best decompilation we have. 
-- UnLuac JAR v1.22: Added this before I knew about the .NET version. Limited use now, might remove them at some point. 
-- UnLuac JAR Dec 2023: Added this before I knew about the .NET version. Limited use now, might remove them at some point.
-
-### Note: 
-In rare cases Java based UnLuac might give better results but its unlikely. I'm leaving these options in for now as theyre not doing any harm really. 
-You could also switch out the JAR files for others if you find better solutions. See Dependencies folder.
-
+### Decompiler:
+- Custom (built in) is the only engine.
+- A function unluac can't turn into code that compiles is replaced by a marked placeholder (`NAUTILUS_UNDECOMPILED`, with unluac's attempt kept above it as a comment), so the rest of the file is still decompiled and proven.
+- Optional unluac-rs fallback: put `unluac-cli.exe` (from https://github.com/x3zvawq/unluac-rs/releases, MIT) in the dependencies folder. For any function unluac gets wrong but unluac-rs gets right, its version of just that function is used, with the same restored names, and kept only if everything still verifies.
 
 <div align="center">
 
@@ -513,14 +522,14 @@ You could also switch out the JAR files for others if you find better solutions.
 </div>
 
 ### Notes for the MDL / ANI / ATMOS / EFX / AGF tabs:
-- Debug log: with **Enable Debug Logs** on in Settings, these tabs and the BNK side of the Media tab write detailed information to logs\debug.log next to the exe:
+- Debug log: with **Enable Debug Logs** on in Settings, these tabs and the Soundbank tab write detailed information to logs\debug.log next to the exe:
   - each run's settings (format, scale, speed, encoding, output folder, overwrite rule) and the app / OS / .NET / culture;
   - for every file: size, date, SHA-1 and first bytes, its full Inspect text, the time taken, the result and every detail line;
   - every output file (and the files written beside it) with its own Inspect text;
   - errors in full, with the exception type and stack trace;
   - Inspect reports, and Preview loads (time taken, layers, meshes, triangles, playback info).
   - Nothing is written while the setting is off.
-  - The logs folder is now created when needed. Before, the debug log was lost if the folder didn't exist.
+  - The logs folder is created when needed.
 - Every tool on these tabs takes Object or Scene zips, folders or single files. Folders are scanned recursively for files the tool can use.
 - If a dropped object has more than one usable file (several LODs, clips, skeletons etc.), a picker opens so you can tick the ones to add. It has Select All / None / Best LODs only.
 - Every converter works both ways: convert out to an open format, edit it in Blender / a text editor / an image editor, then convert it back.
@@ -540,8 +549,8 @@ You could also switch out the JAR files for others if you find better solutions.
 
 #### Options for Model Converter:
 ##### Output Format:
-   - **MDL (HM)**, **MDL (MR04-GDC)**, GLB, FBX or OBJ.
-   - **MDL (HM)** is the current Home model type; **MDL (MR04-GDC)** is the older HDK's model type (the one THE_HUB.MDL uses). Either can be made from GLB / FBX / OBJ, and MDL -> MDL converts between them: an MR04 model to HM, or an HM model to MR04.
+   - **MDL (HM)**, **MDL (MR04 GDC)**, GLB, FBX or OBJ.
+   - **MDL (HM)** is the current Home model type; **MDL (MR04 GDC)** is the older HDK's model type (the one THE_HUB.MDL uses). Either can be made from GLB / FBX / OBJ, and MDL -> MDL converts between them: an MR04 model to HM, or an HM model to MR04.
 ##### HM Version:
    - For MDL (HM) output, choose the version to write: 1.01, 1.02, 1.03 or 1.04 (the default). It doesn't apply to MR04 or to files exported to GLB / FBX / OBJ.
 ##### MR04 notes:
@@ -554,6 +563,9 @@ You could also switch out the JAR files for others if you find better solutions.
 ##### Max Texture Size:
    - Sets the maximum texture dimension used when converting to or building an MDL. Larger textures are resized while keeping their aspect ratio.
    - **As is** keeps the original texture dimensions and does not resize them.
+##### Specular (shine):
+   - Building an MDL from GLB / FBX / OBJ, a surface's specular map is used as it is. A surface without one points at Home's own `\tools\generic_shared_textures\placeholder_s.dds`, which is black (no shine): the same thing Home's own models do. Roughness and metallic maps are not specular maps and are left out.
+   - MDL -> GLB / FBX -> MDL keeps every material setting, texture path and texture exactly as it was.
 
 #### Buttons:
 - Convert: Convert all listed models.
@@ -573,11 +585,11 @@ You could also switch out the JAR files for others if you find better solutions.
 
 #### Options for Collision Converter:
 ##### Output Format:
-   - **HKX (5.0)**, **HKX (3.3-GDC)**, GLB, FBX, OBJ or JSON.
-   - **HKX (5.0)** is Home's Havok 5.0.0 collision; **HKX (3.3-GDC)** is the older Havok 3.3.0 collision (the one THE_HUB.HKX uses). Both directions work for HKX files, collision JSON and models:
+   - **HKX (5.0)**, **HKX (3.3 GDC)**, GLB, FBX, OBJ or JSON.
+   - **HKX (5.0)** is Home's Havok 5.0.0 collision; **HKX (3.3 GDC)** is the older Havok 3.3.0 collision (the one THE_HUB.HKX uses). Both directions work for HKX files, collision JSON and models:
      - 3.3 -> 5.0: MOPP mesh bodies become 5.0 mesh bodies with the same vertices and triangles; MOPP code is regenerated.
      - 5.0 -> 3.3: written as native 3.3 MOPP / simple-mesh bodies with the same triangles, laid out like THE_HUB.HKX (MOPP code generated and checked against every triangle). Convex and primitive shapes become closed triangle meshes, since the 3.3 output uses mesh bodies only. A file of convex bodies only is still written as 3.3 convex bodies.
-     - Model -> HKX (3.3-GDC): the collision is generated as for 5.0, then written as 3.3.
+     - Model -> HKX (3.3 GDC): the collision is generated as for 5.0, then written as 3.3.
      - Every body is written static; physics materials, collision filters and dynamic motion are not carried over. Round trips of THE_HUB.HKX and SODIUM_MAIN.HKX (3.3 -> 5.0 -> 3.3 and 5.0 -> 3.3 -> 5.0) keep every triangle.
      - The 3.3 writer has been checked by reading its output back, not yet in an old Home build.
    - A collision JSON converted back with the HKX version it came from is restored byte-for-byte.
@@ -590,7 +602,7 @@ You could also switch out the JAR files for others if you find better solutions.
    - Controls the detail used when generating HKX collision from a model. It does not change the detail of an HKX being exported to OBJ / GLB / FBX.
    - 1 = fewest, biggest boxes (smallest file).
    - 2 = verified working in Home (recommended for a simpler collision).
-   - **As is** = preset 5, the highest-detail / closest-fit generated collision. This is now the default; it can be slower and produce larger files.
+   - **As is** = preset 5, the highest-detail / closest-fit generated collision. This is the default; it can be slower and produce larger files.
    - **As is** means use the highest-detail generation preset, not copy the source render mesh or preserve the original HKX physics data verbatim.
 
 #### Buttons:
@@ -599,8 +611,9 @@ You could also switch out the JAR files for others if you find better solutions.
 - Preview: Show collisions as shapes. For models, it shows the collision this converter would make at the chosen complexity, and the scene's original collision too when it is found.
 
 ### 3D Preview Window
-- Left-drag: orbit, Right / Middle-drag: pan, Wheel: zoom.
+- Left-drag: look around (the camera turns where it stands), Right / Middle-drag: pan, Wheel: zoom.
 - W/S: forward / back, A/D or Left/Right: strafe, Up/Down or E/Q: up / down, J/L and I/K: turn.
+- Moving starts slowly and builds to full speed over 1.5 seconds of holding the key.
 - Shift: faster, Ctrl: slower, F or R: reset view.
 - T: textures on / off, B: back faces, G: floor grid.
 - Each layer (model, collision, emitters, lights etc.) can be shown or hidden from the layer bar at the top.
@@ -840,7 +853,7 @@ EFX files are Home's particle effects (smoke, fire, sparkles, water etc.). Each 
     - 4: colour.
     - 5: the part of the texture used.
   - Attractor nodes pull particles towards their own point. Wind, Vortex / Twister are roughly shown. Cone emitters fed by other nodes play as a cone.
-  - Each group's own particle count, max emission and textures are used. Before, numbers from an .EFX opened directly were dropped, so later groups could show another group's texture.
+  - Each group's own particle count, max emission and textures are used.
   - Checked on 20 Home effects (SPARKS, SMOKE, FOG_MACHINE, DRY_ICE_MACHINE, HOVERBLAST, PORTALDEVICE, JETTHRUST and others): all read, convert to JSON and back byte-for-byte, and play.
 
 #### Options for EFX Converter:
@@ -876,7 +889,7 @@ PROBE files hold a scene's lights and its baked lighting grid.
 
 #### Options for PROBE Converter:
 ##### Output Format:
-   - **PROBE (PR 1.0)**, **PROBE (PR 2.1)**, **PROBE (BORP-GDC)**, GLB, FBX or JSON.
+   - **PROBE (PR 1.0)**, **PROBE (PR 2.1)**, **PROBE (BORP GDC)**, GLB, FBX or JSON.
 ##### PROBE Versions:
    - The three PROBE buttons choose the binary generation to write: **BORP** (legacy), **PR 1.0** or **PR 2.1**; each converts to and from the others.
    - BORP and PR 1.0 use a dense baked grid. PR 2.1 can also store sparse grids using subvolumes.
@@ -1060,7 +1073,6 @@ Identify Home EBOOTs and view their details. This tab is information only, nothi
 
 ### Note:
 - Encrypted EBOOT.BIN / SELF files are recognised and their plain SCE header is shown, but they are not decrypted. Decrypt them first, for example in RPCS3: Utilities > Decrypt PS3 Binaries, then drop the .elf here.
-- scetool is no longer included.
 
 <div align="center">
 
@@ -1135,7 +1147,7 @@ Use this tab to check a live CDN for missing or broken files.
 </div>
 
 <h1 align="center">
-   Tab 19: Content Catalogue
+   Tab 19: Catalog
 </h1>
 
 <div align="center">
@@ -1150,43 +1162,71 @@ Use this tab to check a live CDN for missing or broken files.
 - This tab is a web browser for the online Home object catalogue (psho.me). Browse, search and view items as you would on the website.
 - Use Online Catalogue in Settings is on by default. Advanced users can turn it off to use a local copy in dependencies/psho.me/ instead.
 - Files you download from the catalogue are saved to Output/Catalogue/Downloads/ next to the exe, and the folder opens when the download finishes.
-- v1.10: The managed lists and their options (Push Direct to PS3 / RPCS3, Save List as PKG / SQL, Upload SQL/XML/TXT) have been removed, along with the PS3 / RPCS3 settings they used.
 
 
 <h1 align="center">
-   Tab 20: Media Tool
+   Tab 20: Soundbank Tool
 </h1>
 
 <div align="center">
 
-![image](https://github.com/user-attachments/assets/593fa44e-961f-428c-beb6-edf1f14bdd72)
-
-
-
+<!-- screenshot -->
 
 </div>
 
-### Video Converter Usage:
-- Local Videos: Drag and drop videos into drag area, or Click to browse and choose files.  
-- Youtube conversion: Enter URL, or multiple URLs (comma, space, line or pipe separated)
-- Choose settings and click convert. Find output in Output/Video when its finished
-- Video Quality: 576p recommended for Home for best balance between filesize and quality.
-- Recommended to choose 4:3 when converting 4:3 videos as it will result in higher quality in the end, the defult setting is 16:9.
-- If you ignore this aspect ratio setting it will still work ok in home as Home stretches/squashes videos to fit the screen they are shown on anyway.
-- Audio bitrate, 160kbps recommended for best balance between filesize and quality. 
-- For situations where the input video has low audio levels, you can choose +3DB or +6DB audio boost. Toggle on both for a +9DB boost in extreme cases.
+Many Home assets store their sound effects in Sony's SCREAM soundbank format (.BNK). This tab unpacks them to WAV, FLAC or MP3, packs them back and makes new banks from your own sounds, natively (no external tools needed). PS-ADPCM and PCM16 sounds are decoded and encoded in the app; MPEG sounds are kept as they are. Like the Archive tab, the packer is on the left and the unpacker on the right.
 
+<h2 align="center">
+   Soundbank Packer
+</h2>
 
-### BNK Audio Packer / Unpacker
-- Many Home assets used Sonys SCREAM BNK format to store sound effects. This tool unpacks them to WAV and packs them back, natively (no external tools needed). PS-ADPCM and PCM16 are decoded / encoded in the app.
-- Drag in folders, BNK files or unpacked .bnk.json files.
+#### Usage:
+- **New bank from WAV / FLAC / MP3:** drag in WAV, FLAC or MP3 files (or a folder of them). A window opens where you choose:
+  - **All in one bank** (give it a name) or **one bank per file** (each named after its file).
+  - Each sound's name: what the game or a script plays it by. Up to 15 letters, digits or _, filled in from the file names.
+  - Whether each sound loops. A WAV's (smpl) or FLAC's (LOOPSTART / LOOPLENGTH tags) own loop points are kept; otherwise a looping sound loops whole.
+  - **Make an editable copy (.bnk.json):** on by default. The new bank is also unpacked to Output/Soundbank/Unpacked/, so it can be edited and packed again later.
+  - The bank is made in Output/Soundbank/Packed/.
+  - New banks are laid out exactly like Home's own banks, and the format was checked against Home's sound code (SCREAM) in both the old GDC build and 1.8x: both load the same bank format and play PS-ADPCM and PCM16 sounds, so one bank works in both.
+- **Repack:** drag in unpacked soundbank folders or their NAME.bnk.json files (made by the unpacker), then click Pack.
+  - Replace or edit any of the WAV / FLAC / MP3 files first. Any sample rate, bit depth (WAV: 8 / 16 / 24 / 32-bit, 32 / 64-bit float) or channel count is accepted (channels are mixed to mono).
+  - Each bank is rebuilt to NAME.BNK in Output/Soundbank/Packed/. Everything you didn't change is kept byte for byte, and a bank with no changes comes out identical to the original.
+- Compressed or RF64 WAVs and empty files are refused with a clear message. A bank holds up to 65,000 sounds.
+
+#### Options:
+- **Sample rate:** one setting for packing and for new banks.
+  - **Keep** (the default): a replaced sound keeps the rate of the sound it replaces (the new file is resampled to it, so the bank keeps its rates and doesn't grow), and a new bank's sounds keep each file's own rate (above 48000 Hz is brought down to 48000).
+  - **A rate** (48000 down to 11025): every replaced or new sound is resampled to it, and the bank's rate for it is set to match so it plays at the right pitch. 22050 Hz is what most of Home's banks use; 44100 or 48000 for music.
+  - Sounds you didn't change are never touched, whatever the setting.
+- **Codec:** for new banks (a repacked sound keeps the codec of the sound it replaces).
+  - **PS-ADPCM** (the default): about a quarter of the size, what most of Home's sounds use.
+  - **PCM16:** uncompressed, best quality, four times the size. A PCM16 sound always loops from its start.
 
 #### Buttons:
-- Unpack and Map: Each listed .BNK is unpacked to its own folder in Output/Media/Audio/, with one WAV per wave (named from the bank), a copy of the bank and NAME.bnk.json.
-- Repack: Each listed NAME.bnk.json (from Unpack) is rebuilt to NAME.BNK in Output/Media/Audio/Repacked/.
-  - Replace or edit any of the WAVs first. Any sample rate or channel count is accepted (a new rate changes the pitch to match).
-  - Everything you didn't change is kept byte for byte.
-- Inspect: List the waves of each bank: name, codec, rate, length, looping.
+- Pack: rebuild each listed bank.
+- Clear: empty the list.
+
+<h2 align="center">
+   Soundbank Unpacker
+</h2>
+
+#### Usage:
+- Drag in folders, BNK files or SBlk-compatible SMT files, then click Unpack and Map.
+- Each bank is unpacked to its own folder in Output/Soundbank/Unpacked/: one file per sound (named from the bank), a copy of the bank and NAME.bnk.json, which the packer rebuilds the bank from.
+
+#### Options:
+- **WAV / MP3 / FLAC:**
+  - **WAV** keeps loop points and is best for editing.
+  - **FLAC** is lossless like WAV (exactly the same sound, loop points kept as LOOPSTART / LOOPLENGTH tags) at about half the size, and repacks the same way.
+  - **MP3** is for listening: sounds already stored as MP3 are copied out as they are, and the rest are encoded with ffmpeg.exe if it is in the dependencies folder, otherwise with Windows' own MP3 encoder. MP3s can be repacked too, but use WAV or FLAC for looping sounds.
+- **Combine all:** join all of a bank's sounds, in bank order, into one listening file instead of one file per sound. The bank and its .bnk.json are still saved.
+- The options are remembered between sessions.
+
+#### Buttons:
+- Unpack and Map: unpack each listed bank.
+- Inspect: list each bank's sounds (name, codec, rate, length, looping).
+- Preview: open a window with a Play button for every sound.
+- Clear: empty the list.
 
 <div align="center">
 
@@ -1217,7 +1257,6 @@ Output Folders:
 - There is one output folder per tab, and each tool on that tab writes into its own folder inside it.
 - eg: Output/MDL_HKX/MDL/ for the Model Converter and Output/MDL_HKX/HKX/ for the Collision Converter.
 - Tabs that don't write files (SceneIDs, Path2Hash etc.) have no output folder.
-- Note: Output folders from older versions are not carried over, set them again here if you changed them.
 
 Interface Size:
 - Auto (default) makes the window smaller on high-DPI screens such as 4K at 200% or more, where Windows would otherwise show it very large.
@@ -1225,56 +1264,24 @@ Interface Size:
 
 Debug Logs: If this is enabled you will find detailed logs of all operations performed in logs/debug.log next to the exe. 
 
+Tooltips:
+- Hover over any setting (radio button, toggle, drop-down or text box), or its label, for a short explanation of what it does.
+- Tooltips use the app's dark style, wrap onto several lines and stay up for up to a minute. Tooltips on the file lists wait 1.5 seconds so they don't get in the way.
+
+Log Box Layout:
+- Every tab's log box ends at the same place, and tabs with two tools have their two log boxes the same width. The spacing scales with the Interface Size.
+
 Log Boxes:
 - To keep big bulk tasks fast, the log box on each tab only keeps the last 500 lines. Everything is still written to the debug log.
 - When a task starts, the file list is taken from the text box so you can still add 100k+ files.
 
 For the catalogue:
 - Use Online Catalogue: On by default. Advanced users can disable this to use offline files. 
-- The RPCS3 dev_hdd0, PS3 IP and Title ID settings have been removed, as the catalogue no longer sends files anywhere.
 
 ### Integration between tabs 
-- v1.02 brings more advanced features to try reduce the steps involved in working on CDN files
+- The tabs work together to reduce the steps involved in working on CDN files
 - Some examples of this are:
   - Create an ODC and its SHA1 and UUID get auto added to DB editor ready for the next step which is usually adding that item to the SQL.
   - Create an SDC and its SHA1 gets auto added to scenelist editor and a new SceneID is created ready for the next step which is usually adding that item to the SceneList.xml
   - Edit the Scenelist or the HCDB and their SHA1s are auto added to TSS editor, with the files held in a temporary folder until ready to be deployed.
   - When ready all changed files and the new TSS files can be deployed to the live CDN with one click. This avoids timing issues in cases where someone is connecting just as you swap the files manually.
-
-### New in v1.30
-- **Old and new types on every new tab**, picked with radio buttons, converting both ways:
-  - MDL (HM) and MDL (MR04-GDC), the older HDK's model type, as THE_HUB.MDL uses.
-  - HKX (5.0) and HKX (3.3-GDC), with a native Havok 3.3 MOPP mesh writer.
-  - SKN (legacy) and SKN (extended) face rigs.
-  - PROBE (PR 1.0), PROBE (PR 2.1) and PROBE (BORP-GDC).
-- **Scale %** (0.10 to 10000.00, two decimals) on MDL, HKX, ANI, SKN, ATMOS, CDATA and PROBE.
-  - Everything scales about the origin, so a scene's model, collision, skeleton, clips, sky and probe stay together at the same %.
-  - Skinned models can be scaled, with their SKN and ANI.
-- **Speed %** (1 to 400) on the ANI tool: export a clip faster or slower with the same poses.
-- **EFX:**
-  - Preview shows sprite-sheet (flipbook) frames instead of the whole sheet tiled on every particle.
-  - It also draws every render stage of a group, flat quad cards, stretched velocity trails and attractor points, and removes black backgrounds from additive textures.
-  - Each group gets its own particle count and textures in the preview (they were mixed up before).
-  - Versions 9 and 10 (which Home 1.82 also loads) are read and shown.
-  - Checked on 20 game effects.
-- **Collision:** model to collision for SODIUM_MAIN and THE_HUB type models, with triangle limits. PROBE and HKX handling fixed, and BNK extraction and repacking checked.
-- **ANI:** real game clips (packed, with root motion and extra channels) read and written, plus a Packed writer and Blender round-trip fixes.
-- **Debug log:** with Enable Debug Logs on, the new tabs and the BNK tool write very detailed information to logs\debug.log. The logs folder is now created when missing; before, debug lines were lost if it didn't exist.
-- **Interface:**
-  - Settings row (radio buttons / options / buttons) layout on the tool tabs, with log boxes kept the same height.
-  - Output formats in the same order everywhere (GLB, FBX, OBJ, JSON).
-  - Media tab log boxes now line up, with Combine all on its own row.
-  - The CDN Audit row has been removed from Settings.
-- Whole numbers in JSON made in memory (EFX, ATMOS, PROBE, BNK, RIG) are no longer dropped.
-
-### New in v1.10
-- Six new tabs: MDL / HKX, ANI / SKN, ATMOS / CDATA, EFX / PROBE, AGF / RIG and CDN Audit.
-- 3D Preview window for models, collisions, skies, clouds, effects, probes and animations, with a play bar for anything that moves.
-- Native BNK packing and unpacking in the Media tab.
-- Popups and pickers now match the app theme (title bar and buttons take the theme colour).
-- One output folder per tab in Settings, with one folder per tool inside it.
-- Interface Size setting for 4K / high-DPI screens.
-- Log boxes are kept to 500 lines so bulk tasks don't slow down.
-- DB Editor fixes for delete / reorder, metadata editing and timestamps.
-- EBOOT tab is now information only (identifies decrypted ELFs). Patching and scetool have been removed.
-- Catalogue tab is now just a web browser. The list push / PKG / SQL features and the PS3 / RPCS3 settings have been removed (create_pkg is no longer included).

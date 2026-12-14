@@ -29,25 +29,18 @@ namespace HomeTools.UnBAR
             GC.Collect(); // We have no choice and it's not possible to remove them, HomeTools create a BUNCH of necessary objects.
         }
 #if MAKE_NP_DATA_MODE
+        // make_npdata-style SDAT (NPD version 'version', compression flag, 4 KB blocks), made by the built-in port
+        // of make_npdata v1.3.4 (it used to run "make_npdata -e in out 0 1 version 1 4 3 00 \"\" 0").
         public static void RunEncrypt(string converterPath, string filePath, string sdatfilePath, ushort version)
         {
-            using (Process process = Process.Start(new ProcessStartInfo()
+            try
             {
-                FileName = converterPath + "/make_npdata",
-                Arguments = $"-e \"{filePath}\" \"{sdatfilePath}\" 0 1 {version} 1 4 3 00 \"\" 0",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                WorkingDirectory = converterPath, // Can load various config files.
-                CreateNoWindow = true
-            }))
+                if (!MakeNpData.EncryptSdatFile(filePath, sdatfilePath, version, out string error))
+                    LoggerAccessor.LogError($"[RunUnBAR] - RunEncrypt failed : {error}");
+            }
+            catch (Exception ex)
             {
-                process?.WaitForExit();
-
-                int? ExitCode = process?.ExitCode;
-
-                if (ExitCode != 0)
-                    LoggerAccessor.LogError($"[RunUnBAR] - RunEncrypt failed with status code : {ExitCode}");
+                LoggerAccessor.LogError($"[RunUnBAR] - RunEncrypt failed with assertion : {ex}");
             }
         }
 #else
@@ -66,31 +59,53 @@ namespace HomeTools.UnBAR
             }
         }
 #endif
+        /// <summary>
+        /// Encrypts a BAR/SHARC into an SDAT of the chosen NPD version: 3 ("SDATA 3.3.0.W", what Nautilus has always
+        /// made, unchanged), 4 ("SDATA 4.0.0.W") or 2 ("SDATA 2.4.0.W"). All three give the same file every time for
+        /// the same input and name.
+        /// </summary>
+        public static void RunEncrypt(string filePath, string sdatfilePath, int sdatVersion)
+        {
+            try
+            {
+                if (sdatVersion != 2 && sdatVersion != 4)
+                {
+                    int ExitCode = EDAT.EncryptFile(filePath, sdatfilePath);
+                    if (ExitCode != 0)
+                        LoggerAccessor.LogError($"[RunUnBAR] - RunEncrypt failed with status code : {ExitCode}");
+                    return;
+                }
+                byte[] output = MakeNpData.EncryptSdatReproducible(File.ReadAllBytes(filePath), sdatfilePath, sdatVersion, out string error);
+                if (output == null)
+                    LoggerAccessor.LogError($"[RunUnBAR] - RunEncrypt failed : {error}");
+                else
+                    File.WriteAllBytes(sdatfilePath, output);
+            }
+            catch (Exception ex)
+            {
+                LoggerAccessor.LogError($"[RunUnBAR] - RunEncrypt failed with assertion : {ex}");
+            }
+        }
+
         private static async Task RunDecrypt(string converterPath, string sdatfilePath, string outDir, ushort cdnMode)
         {
             string datfilePath = Path.Combine(outDir, Path.GetFileNameWithoutExtension(sdatfilePath) + ".dat");
 
 #if MAKE_NP_DATA_MODE
-            using (Process process = Process.Start(new ProcessStartInfo()
+            // Built-in port of make_npdata v1.3.4 (it used to run "make_npdata -d in out 0").
+            bool decrypted = false;
+            try
             {
-                FileName = converterPath + "/make_npdata",
-                Arguments = $"-d \"{sdatfilePath}\" \"{datfilePath}\" 0",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                WorkingDirectory = converterPath, // Can load various config files.
-                CreateNoWindow = true
-            }))
-            {
-                process?.WaitForExit();
-
-                int? ExitCode = process?.ExitCode;
-
-                if (ExitCode != 0)
-                    LoggerAccessor.LogError($"[RunUnBAR] - RunDecrypt failed with status code : {ExitCode}");
-                else
-                    await RunExtract(datfilePath, outDir, cdnMode);
+                decrypted = MakeNpData.DecryptFile(sdatfilePath, datfilePath, out string error);
+                if (!decrypted)
+                    LoggerAccessor.LogError($"[RunUnBAR] - RunDecrypt failed : {error}");
             }
+            catch (Exception ex)
+            {
+                LoggerAccessor.LogError($"[RunUnBAR] - RunDecrypt failed with assertion : {ex}");
+            }
+            if (decrypted)
+                await RunExtract(datfilePath, outDir, cdnMode);
 #else
             try
             {
@@ -510,6 +525,125 @@ namespace HomeTools.UnBAR
             tableOfContent = null;
         }
 
+        /// <summary>
+        /// Whether XTEA-decrypted bytes are a real file rather than noise: a BAR / SHARC archive (either byte order), an SDAT,
+        /// a type the analyser recognises, or exactly the entry's stated size.
+        /// </summary>
+        private static bool LooksDecrypted(byte[] bytes, TOCEntry entry)
+        {
+            if (bytes == null || bytes.Length < 4) return false;
+            if ((bytes[0] == 0xAD && bytes[1] == 0xEF && bytes[2] == 0x17 && bytes[3] == 0xE1) ||
+                (bytes[0] == 0xE1 && bytes[1] == 0x17 && bytes[2] == 0xEF && bytes[3] == 0xAD) ||
+                (bytes[0] == 0x4E && bytes[1] == 0x50 && bytes[2] == 0x44 && bytes[3] == 0x00))
+                return true;
+            try
+            {
+                using (MemoryStream ms = new MemoryStream(bytes))
+                {
+                    string ext = FileTypeAnalyser.Instance.GetRegisteredExtension(FileTypeAnalyser.Instance.Analyse(ms));
+                    if (!string.IsNullOrEmpty(ext) && !ext.Equals(".unknown", StringComparison.OrdinalIgnoreCase)) return true;
+                }
+            }
+            catch { }
+            return entry != null && entry.Size == entry.CompressedSize && bytes.Length == entry.Size;
+        }
+
+        /// <summary>The first bytes of a known container or file type (not just "anything the analyser accepts").</summary>
+        private static bool HasKnownHeader(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length < 4) return false;
+            if ((bytes[0] == 0xAD && bytes[1] == 0xEF && bytes[2] == 0x17 && bytes[3] == 0xE1) ||
+                (bytes[0] == 0xE1 && bytes[1] == 0x17 && bytes[2] == 0xEF && bytes[3] == 0xAD) ||
+                (bytes[0] == 0x4E && bytes[1] == 0x50 && bytes[2] == 0x44 && bytes[3] == 0x00))
+                return true;
+            try
+            {
+                using (MemoryStream ms = new MemoryStream(bytes))
+                {
+                    string ext = FileTypeAnalyser.Instance.GetRegisteredExtension(FileTypeAnalyser.Instance.Analyse(ms));
+                    return !string.IsNullOrEmpty(ext) && !ext.Equals(".unknown", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch { return false; }
+        }
+
+        private static async Task<byte[]> TryEdgeZlibAsync(byte[] bytes)
+        {
+            try { return await Zlib.EdgeZlibDecompress(bytes).ConfigureAwait(false); }
+            catch
+            {
+                try { return await Zlib.EdgeZlibDecompress(bytes, true).ConfigureAwait(false); }
+                catch { return null; }
+            }
+        }
+
+        /// <summary>
+        /// The real content of a SHARC entry. Besides the plain case it handles what newer archives (1.86's CORE_OBJECTS.SHARC
+        /// and the object SHARCs inside it) do:
+        /// - entries that are XTEA-encrypted although their flag says edge-zlib / stored (the flag is the compression under
+        ///   the encryption; CORE_OBJECTS stores its object SHARCs that way);
+        /// - big-endian archives whose key and IV must be used as stored, not byte-swapped as the reader does for big
+        ///   endian. Both byte orders are tried and the one that gives a valid file wins.
+        /// </summary>
+        private static async Task<byte[]> DecodeSharcEntryAsync(byte[] key, TOCEntry entry, byte[] data)
+        {
+            byte[] iv = entry.IV;
+            if (key == null || key.Length != 16 || iv == null || iv.Length != 8) return data;
+            var orders = new (byte[] Key, byte[] IV, string Name)[]
+            {
+                (key, iv, "as read"),
+                (EndianUtils.EndianSwap(key), EndianUtils.EndianSwap(iv), "byte-swapped key and IV"),
+            };
+
+            if (entry.Compression == CompressionMethod.Encrypted)
+            {
+                byte[] fallback = null;
+                foreach (var (k, v, name) in orders)
+                {
+                    byte[] dec = await ToolsImplementation.ProcessXTEAProxyAsync(data, k, (byte[])v.Clone()).ConfigureAwait(false);
+                    byte[] inflated = await TryEdgeZlibAsync(dec).ConfigureAwait(false);
+                    if (inflated != null && inflated.Length == entry.Size)
+                    {
+                        if (name != "as read") LoggerAccessor.LogInfo($"[RunUnBar] - Entry {entry.FileName.Value:X8} decrypted with the {name}.");
+                        return inflated;
+                    }
+                    // encrypted but stored (an archive inside an archive): the decrypted bytes are the file
+                    if (fallback == null && LooksDecrypted(dec, entry) && HasKnownHeader(dec)) fallback = dec;
+                }
+                if (fallback != null) return fallback;
+                LoggerAccessor.LogError($"[RunUnBar] - Entry {entry.FileName.Value:X8} could not be decrypted; writing it as stored.");
+                return data;
+            }
+
+            // flagged as not encrypted: keep it when it reads as a real file or decompressed fine. Retry with decryption only
+            // when decompression failed, when an edge-zlib entry is no bigger than its "compressed" size (a real edge-zlib
+            // stream has chunk headers, so it can't be), or when a stored entry isn't a recognisable file.
+            if (HasKnownHeader(data)) return data;
+            bool decompressFailed = entry.Compression != CompressionMethod.Uncompressed && ReferenceEquals(data, entry.RawData);
+            bool sizesImpossible = entry.Compression == CompressionMethod.EdgeZLib && entry.Size <= entry.CompressedSize;
+            if (!decompressFailed && !sizesImpossible && entry.Compression != CompressionMethod.Uncompressed) return data;
+            byte[] raw = entry.RawData ?? data;
+            foreach (var (k, v, name) in orders)
+            {
+                byte[] dec = await ToolsImplementation.ProcessXTEAProxyAsync(raw, k, (byte[])v.Clone()).ConfigureAwait(false);
+                if (entry.Compression == CompressionMethod.EdgeZLib && entry.Size > entry.CompressedSize)
+                {
+                    byte[] inflated = await TryEdgeZlibAsync(dec).ConfigureAwait(false);
+                    if (inflated != null && inflated.Length == entry.Size)
+                    {
+                        LoggerAccessor.LogInfo($"[RunUnBar] - Entry {entry.FileName.Value:X8} is encrypted although flagged {entry.Compression}; decrypted ({name}) and inflated.");
+                        return inflated;
+                    }
+                }
+                if (HasKnownHeader(dec))
+                {
+                    LoggerAccessor.LogInfo($"[RunUnBar] - Entry {entry.FileName.Value:X8} is encrypted although flagged {entry.Compression}; decrypted ({name}).");
+                    return dec;
+                }
+            }
+            return data;
+        }
+
         private static async void ExtractToFileBarVersion2(byte[] Key, BARArchive archive, HashedFileName FileName, string outDir)
         {
             TOCEntry tableOfContent = archive.TableOfContents[FileName];
@@ -517,6 +651,7 @@ namespace HomeTools.UnBAR
             if (!string.IsNullOrEmpty(tableOfContent.Path))
                 path = string.Format("{0}{1}{2}", outDir, Path.DirectorySeparatorChar, tableOfContent.Path.Replace('/', Path.DirectorySeparatorChar)).ToUpper();
             byte[] data = tableOfContent.GetData(archive.GetHeader().Flags);
+            byte[] decoded = await DecodeSharcEntryAsync(Key, tableOfContent, data).ConfigureAwait(false);
             if (tableOfContent.Compression == CompressionMethod.Encrypted)
             {
 #if DEBUG
@@ -525,29 +660,7 @@ namespace HomeTools.UnBAR
                 LoggerAccessor.LogInfo($"IV - {OtherExtensions.ByteArrayToHexString(tableOfContent.IV)}");
 #endif
 
-                byte[] FileBytes = await ToolsImplementation.ProcessXTEAProxyAsync(data, Key, tableOfContent.IV).ConfigureAwait(false);
-
-                try
-                {
-                    FileBytes = await Zlib.EdgeZlibDecompress(FileBytes).ConfigureAwait(false);
-                }
-                catch
-                {
-                    // Explanation, some files requires ICSharp handling for decompression, this is an expected behaviour.
-
-                    LoggerAccessor.LogDebug($"[RunUnBar] - ComponentAce failed to decompress file, switching to ICSharp engine...");
-
-                    try
-                    {
-                        FileBytes = await Zlib.EdgeZlibDecompress(FileBytes, true).ConfigureAwait(false);
-                    }
-                    catch (Exception ex)
-                    {
-                        LoggerAccessor.LogError($"[RunUnBar] - Errored out when processing XTEA Proxy encrypted content - {ex}");
-
-                        FileBytes = data;
-                    }
-                }
+                byte[] FileBytes = decoded;
 
                 using (MemoryStream memoryStream = new MemoryStream(FileBytes))
                 {
@@ -583,7 +696,7 @@ namespace HomeTools.UnBAR
             }
             else
             {
-                using (MemoryStream memoryStream = new MemoryStream(data))
+                using (MemoryStream memoryStream = new MemoryStream(decoded))
                 {
                     string registeredExtension = string.Empty;
 
@@ -606,7 +719,7 @@ namespace HomeTools.UnBAR
 
                         using (FileStream fileStream = File.Open(path, (FileMode)2))
                         {
-                            fileStream.Write(data, 0, data.Length);
+                            fileStream.Write(decoded, 0, decoded.Length);
                             fileStream.Close();
                         }
                     }

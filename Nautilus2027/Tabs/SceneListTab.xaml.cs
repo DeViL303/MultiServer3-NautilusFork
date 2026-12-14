@@ -483,9 +483,9 @@ namespace Nautilus2027
 
         private void Border_DragSDCEnter(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
-                string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
+                string[] files = DropData.GetFiles(e.Data);
                 if (files != null && files.Length > 0)
                 {
                     string fileExtension = Path.GetExtension(files[0]).ToLower();
@@ -500,9 +500,9 @@ namespace Nautilus2027
 
         private void Border_SDCDrop(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
-                string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
+                string[] files = DropData.GetFiles(e.Data);
                 if (files != null && files.Length > 0)
                 {
                     string filePath = files[0];

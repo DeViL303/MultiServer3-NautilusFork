@@ -13,11 +13,11 @@
         </ResourceDictionary>
     </UserControl.Resources>
 
-    <StackPanel Background="#242424" HorizontalAlignment="Center"  >
+    <StackPanel Background="#242424">
         <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="700"/>
-                <ColumnDefinition Width="700"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
             <!-- Left Side: Home Archive Creator -->
@@ -28,31 +28,39 @@
                 </Border>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <TextBlock Text="Timestamp:" Style="{StaticResource Sha1TextBlockStyle}"/>
-                    <TextBox x:Name="ArchiveCreatorTimestampTextBox" Text="FFFFFFFF" Style="{StaticResource Sha1TextBoxStyle}" MaxLength="8" Width="70"/>
+                    <TextBox x:Name="ArchiveCreatorTimestampTextBox" ToolTip="Timestamp written into each archive (up to 8 hex digits, default FFFFFFFF). Match it to the timestamp in the scene&#x27;s SDC or object&#x27;s ODC. A timestamp.txt in the input folder is used instead, unless Ignore timestamp.txt is on." Text="FFFFFFFF" Style="{StaticResource Sha1TextBoxStyle}" MaxLength="8" Width="70"/>
+                    <TextBlock Text="SDAT Version:" Style="{StaticResource Sha1TextBlockStyle}" Margin="14,10,4,10" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="ArchiveCreatorSdatVersionComboBox" ToolTipService.ShowOnDisabled="True" Width="70" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center" SelectedIndex="2"
+                              SelectionChanged="ArchiveCreatorSdatVersion_SelectionChanged"
+                              ToolTip="NPD version of the SDAT (its footer reads SDATA 4.0.0.W, 3.3.0.W or 2.4.0.W). Remembered separately for the SDAT type (default 2.4.0) and the SDAT SHARC type (default 4.0.0, as Sony's own SHARC-era SDATs). The same files and name always give the same SDAT.">
+                        <ComboBoxItem Content="4.0.0" Tag="4"/>
+                        <ComboBoxItem Content="3.3.0" Tag="3"/>
+                        <ComboBoxItem Content="2.4.0" Tag="2"/>
+                    </ComboBox>
                    
                 </StackPanel>
                 <!-- Radio Buttons -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="10,7,0,5">
                     <TextBlock Text="BAR:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="RadioButtonArchiveCreatorBAR" GroupName="ArchiveType" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="RadioButtonArchiveCreatorBAR_Checked"/>
+                    <RadioButton x:Name="RadioButtonArchiveCreatorBAR" ToolTip="BAR: plain zlib-compressed Home archive with no encryption. Quickest to create and read; used by early retail builds and developer (HDK) builds." GroupName="ArchiveType" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="RadioButtonArchiveCreatorBAR_Checked"/>
                     <TextBlock Text="BAR (Secure):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="RadioButtonArchiveCreatorBAR_S" GroupName="ArchiveType" Style="{StaticResource ModernRadioButtonStyle}" Checked="RadioButtonArchiveCreatorBAR_S_Checked"/>
+                    <RadioButton x:Name="RadioButtonArchiveCreatorBAR_S" ToolTip="BAR (Secure): an encrypted BAR, used with a SHA1 in the TSS by some pre-SHARC Home versions." GroupName="ArchiveType" Style="{StaticResource ModernRadioButtonStyle}" Checked="RadioButtonArchiveCreatorBAR_S_Checked"/>
                     <TextBlock Text="SDAT:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="5,5,5,5" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="RadioButtonArchiveCreatorSDAT" GroupName="ArchiveType" Style="{StaticResource ModernRadioButtonStyle}" Checked="RadioButtonArchiveCreatorSDAT_Checked"/>
+                    <RadioButton x:Name="RadioButtonArchiveCreatorSDAT" ToolTip="SDAT: a BAR inside an NPD encryption layer, the usual online format for scenes and objects before SHARC. Pick the SDAT version beside the timestamp." GroupName="ArchiveType" Style="{StaticResource ModernRadioButtonStyle}" Checked="RadioButtonArchiveCreatorSDAT_Checked"/>
                     <TextBlock Text="SDAT SHARC:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="5,5,5,5" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="RadioButtonArchiveCreatorSDAT_SHARC" GroupName="ArchiveType" Style="{StaticResource ModernRadioButtonStyle}" Checked="RadioButtonArchiveCreatorSDAT_SHARC_Checked"/>
+                    <RadioButton x:Name="RadioButtonArchiveCreatorSDAT_SHARC" ToolTip="SDAT SHARC: a SHARC encrypted with the content server key, inside an NPD layer (1.82+). Pick the SDAT version beside the timestamp." GroupName="ArchiveType" Style="{StaticResource ModernRadioButtonStyle}" Checked="RadioButtonArchiveCreatorSDAT_SHARC_Checked"/>
                     <TextBlock Text="CORE SHARC:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="5,5,5,5" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="RadioButtonArchiveCreatorCORE_SHARC" GroupName="ArchiveType" Style="{StaticResource ModernRadioButtonStyle}" Checked="RadioButtonArchiveCreatorCORE_SHARC_Checked"/>
+                    <RadioButton x:Name="RadioButtonArchiveCreatorCORE_SHARC" ToolTip="CORE SHARC: secures local COREDATA archives inside the client (1.82+), encrypted with the key built into 1.82+ retail and QA EBOOTs." GroupName="ArchiveType" Style="{StaticResource ModernRadioButtonStyle}" Checked="RadioButtonArchiveCreatorCORE_SHARC_Checked"/>
                     <TextBlock Text="Config SHARC:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="5,5,5,5" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="RadioButtonArchiveCreatorCONFIG_SHARC" GroupName="ArchiveType" Style="{StaticResource ModernRadioButtonStyle}" Checked="RadioButtonArchiveCreatorCONFIG_SHARC_Checked"/>
+                    <RadioButton x:Name="RadioButtonArchiveCreatorCONFIG_SHARC" ToolTip="Config SHARC: online configuration files sent to clients when they connect. Encrypted with the content server key, no NPD layer." GroupName="ArchiveType" Style="{StaticResource ModernRadioButtonStyle}" Checked="RadioButtonArchiveCreatorCONFIG_SHARC_Checked"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,7,0,5" Width="461">
                     <TextBlock Text="Rename for CDN:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="0,5,0,5" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="CheckBoxArchiveCreatorRenameCDN" Style="{StaticResource ModernToggleSwitchStyle}" Checked="CheckBoxArchiveCreatorRenameCDN_Checked" Unchecked="CheckBoxArchiveCreatorRenameCDN_Unchecked"/>
+                    <CheckBox x:Name="CheckBoxArchiveCreatorRenameCDN" ToolTip="Rename outputs to the CDN layout: folders named UUID_T035 become Objects/UUID/object_T035.sdat, and folders named Scene$name_T037 become Scenes/Scene/name_T037.sdat. Only for BAR, SDAT and SDAT SHARC." Style="{StaticResource ModernToggleSwitchStyle}" Checked="CheckBoxArchiveCreatorRenameCDN_Checked" Unchecked="CheckBoxArchiveCreatorRenameCDN_Unchecked"/>
                     <TextBlock Text="Rename For Local:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="10,5,0,5" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="CheckBoxArchiveCreatorRenameLocal" Style="{StaticResource ModernToggleSwitchStyle}" Checked="CheckBoxArchiveCreatorRenameLocal_Checked" Unchecked="CheckBoxArchiveCreatorRenameLocal_Unchecked"/>
+                    <CheckBox x:Name="CheckBoxArchiveCreatorRenameLocal" ToolTip="Rename object outputs for local USRDIR use: folders named UUID_T035 become OBJECTS/UUID/UUID.BAR (or .SHARC). Only for BAR and CORE SHARC; scenes are left as they are." Style="{StaticResource ModernToggleSwitchStyle}" Checked="CheckBoxArchiveCreatorRenameLocal_Checked" Unchecked="CheckBoxArchiveCreatorRenameLocal_Unchecked"/>
                     <TextBlock Text="Ignore timestamp.txt:"  Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="10,5,0,5" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="CheckBoxArchiveCreatorDeleteTimestamp" Style="{StaticResource ModernToggleSwitchStyle}" />
+                    <CheckBox x:Name="CheckBoxArchiveCreatorDeleteTimestamp" ToolTip="Ignore any timestamp.txt in the input folders (they are deleted) so every archive in this run uses the Timestamp field." Style="{StaticResource ModernToggleSwitchStyle}" />
                 </StackPanel>
                 <!-- Buttons -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
@@ -61,16 +69,7 @@
                 </StackPanel>
 
                 <!-- Text Area -->
-                <Border BorderBrush="Transparent"
-BorderThickness="1"
-AllowDrop="True"
-Drop="ArchiveCreatorDragDropHandler">
-                    <TextBox x:Name="ArchiveCreatorTextBox" local:FileDrop.Handler="ArchiveCreatorDragDropHandler"
-                             Width="650"
-     Height="420"
-     Style="{StaticResource FileListTextBoxStyle}"
-     MouseDoubleClick="ArchiveCreatorTextBox_MouseDoubleClick"/>
-                </Border>
+                <TextBox x:Name="ArchiveCreatorTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The folders and zips to pack: drag them onto the drop area above or here. Progress is logged here too. Double-click to open the output folder." local:FileDrop.Handler="ArchiveCreatorDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ArchiveCreatorTextBox_MouseDoubleClick"/>
             </StackPanel>
 
             <!-- Right Side: Home Archive Unpacker -->
@@ -81,29 +80,29 @@ Drop="ArchiveCreatorDragDropHandler">
                 </Border>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <TextBlock Text="UUID or Path Prefix:" Style="{StaticResource Sha1TextBlockStyle}"/>
-                    <TextBox x:Name="ArchiveUnpackerPathTextBox" Style="{StaticResource Sha1TextBoxStyle}" MaxLength="500" Width="331"/>
+                    <TextBox x:Name="ArchiveUnpackerPathTextBox" ToolTip="Optional UUID or path prefix added to the paths found while mapping. A UUID is detected and handled as an object; UUIDs anywhere in the input path are also picked up automatically." Style="{StaticResource Sha1TextBoxStyle}" MaxLength="500" Width="331"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,7,0,5" Width="740">
                     <TextBlock Text="AFS Mapper:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Width="0" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="CheckBoxArchiveMapperFAST" Style="{StaticResource ModernToggleSwitchStyle}"  Width="0"  Unchecked="CheckBoxArchiveMapperFAST_Unchecked" Checked="CheckBoxArchiveMapperFAST_Checked"/>
+                    <CheckBox x:Name="CheckBoxArchiveMapperFAST" ToolTip="AFS Mapper: name the unpacked files with the AFS mapper (the fast mapping method) instead of the legacy mapper. Turns off the Experimental Mapper." Style="{StaticResource ModernToggleSwitchStyle}"  Width="0"  Unchecked="CheckBoxArchiveMapperFAST_Unchecked" Checked="CheckBoxArchiveMapperFAST_Checked"/>
                     <TextBlock Text="ExperiMENTAL Mapper:" Style="{StaticResource ArchiveFormatTextBlockStyle}"  Width="0" Foreground="White" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="CheckBoxArchiveMapperEXP" Style="{StaticResource ModernToggleSwitchStyle}"  Width="0" Unchecked="CheckBoxArchiveMapperEXP_Unchecked" Checked="CheckBoxArchiveMapperEXP_Checked"/>
+                    <CheckBox x:Name="CheckBoxArchiveMapperEXP" ToolTip="Experimental Mapper: name the unpacked files with the experimental mapper (the default). Turns off the AFS Mapper." Style="{StaticResource ModernToggleSwitchStyle}"  Width="0" Unchecked="CheckBoxArchiveMapperEXP_Unchecked" Checked="CheckBoxArchiveMapperEXP_Checked"/>
                     <TextBlock Text="Validate Output:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="0,5,0,5" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="CheckBoxArchiveMapperVerify" Style="{StaticResource ModernToggleSwitchStyle}" IsChecked="True" />
+                    <CheckBox x:Name="CheckBoxArchiveMapperVerify" ToolTip="Check every unpacked file for damage: header and string checks, media files, XML / JSON / SCENE / SDC / ODC, and Lua scripts with Home&#x27;s compiler. Problems are listed in JobReport.txt. Slower, but recommended." Style="{StaticResource ModernToggleSwitchStyle}" IsChecked="True" />
                     <TextBlock Text="Coredata Mode:"  Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="10,5,0,5" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="CheckBoxArchiveMapperCoredata" Style="{StaticResource ModernToggleSwitchStyle}" Checked="CheckBoxArchiveMapperCoredata_Checked"/>
+                    <CheckBox x:Name="CheckBoxArchiveMapperCoredata" ToolTip="Coredata Mode: name files from a list of known COREDATA file names instead of normal mapping. Use it for COREDATA, CORE_OBJECTS, SHADERS, LOCAL_CORE_OBJECTS and CONFIG archives (and old GDC-era scenes)." Style="{StaticResource ModernToggleSwitchStyle}" Checked="CheckBoxArchiveMapperCoredata_Checked"/>
                     <TextBlock Text="Raw Cache / Guess UUID Mode:"  Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="10,5,0,5" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="CheckBoxArchiveMapperUUIDGuesser" Style="{StaticResource ModernToggleSwitchStyle}" />
+                    <CheckBox x:Name="CheckBoxArchiveMapperUUIDGuesser" ToolTip="Raw cache / guess UUID: work out an object&#x27;s UUID by brute force when it isn&#x27;t in the file path, e.g. SDATs straight from a CACHE folder. Rarely needed and slower; hash clashes can give the wrong UUID." Style="{StaticResource ModernToggleSwitchStyle}" />
                     <TextBlock Text="Extract for Offline:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="10,5,0,5" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="CheckBoxArchiveMapperOfflineMode" Style="{StaticResource ModernToggleSwitchStyle}" Checked="CheckBoxArchiveMapperOfflineMode_Checked"/>
+                    <CheckBox x:Name="CheckBoxArchiveMapperOfflineMode" ToolTip="Extract objects in the flat &#x27;offline&#x27; layout (everything at the root), for running extracted on HDK builds. That layout can&#x27;t be repacked into archives. Not remembered between sessions." Style="{StaticResource ModernToggleSwitchStyle}" Checked="CheckBoxArchiveMapperOfflineMode_Checked"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,7,0,5" Width="465">
                     <TextBlock Text="Compatibility Patches:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="0,5,0,5" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="CheckBoxArchiveMapperPatchMDLs" Style="{StaticResource ModernToggleSwitchStyle}" />
+                    <CheckBox x:Name="CheckBoxArchiveMapperPatchMDLs" ToolTip="Compatibility patches for older clients: MDL files are patched so 1.00-era builds load them, and SCENE files use file:// links instead of file:///." Style="{StaticResource ModernToggleSwitchStyle}" />
                     <TextBlock Text="Delete Files.txt/Manifest:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="10,5,0,5" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="CheckBoxArchiveMapperDeleteFilestxt" IsChecked="True" Style="{StaticResource ModernToggleSwitchStyle}" />
+                    <CheckBox x:Name="CheckBoxArchiveMapperDeleteFilestxt" ToolTip="Delete the files.txt and manifest helper files after mapping. They are only used for mapping and are recreated when the folder is packed again." IsChecked="True" Style="{StaticResource ModernToggleSwitchStyle}" />
                     <TextBlock Text="Repack All:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="10,5,0,5" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="CheckBoxArchiveMapperRepackAll" Style="{StaticResource ModernToggleSwitchStyle}" Checked="CheckBoxArchiveMapperRepackAll_Checked" />
+                    <CheckBox x:Name="CheckBoxArchiveMapperRepackAll" ToolTip="Repack every unpacked folder straight away with the Archive Creator&#x27;s settings, e.g. to convert SDATs to BARs in bulk. Pick the archive type first." Style="{StaticResource ModernToggleSwitchStyle}" Checked="CheckBoxArchiveMapperRepackAll_Checked" />
                 </StackPanel>
                 <!-- Buttons -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
@@ -111,7 +110,7 @@ Drop="ArchiveCreatorDragDropHandler">
                     <Button x:Name="ArchiveUnpackerClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearListHandler"/>
                 </StackPanel>
                 <!-- Text Area -->
-                <TextBox x:Name="ArchiveUnpackerTextBox" local:FileDrop.Handler="ArchiveUnpackerDragDropHandler" Width="650" Height="420" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ArchiveUnpackerTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="ArchiveUnpackerTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The archives to unpack: drag archives or folders (searched for archives) onto the drop area above or here. Progress is logged here too. Double-click to open the output folder." local:FileDrop.Handler="ArchiveUnpackerDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ArchiveUnpackerTextBox_MouseDoubleClick"/>
             </StackPanel>
         </Grid>
     </StackPanel>

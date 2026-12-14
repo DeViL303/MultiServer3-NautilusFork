@@ -35,8 +35,8 @@ namespace Nautilus2027
 
         private async void EbootDragDropHandler(object sender, DragEventArgs e)
         {
-            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
-            var items = (string[])e.Data.GetData(DataFormats.FileDrop);
+            if (!DropData.HasFiles(e.Data)) return;
+            var items = DropData.GetFiles(e.Data);
             if (items == null || items.Length == 0) return;
             if (!File.Exists(items[0]))
             {

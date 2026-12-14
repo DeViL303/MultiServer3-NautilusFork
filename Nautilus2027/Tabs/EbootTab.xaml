@@ -11,7 +11,7 @@
 
     <!-- Info only: identifies a decrypted Home EBOOT (ELF) and shows what's in it. Nothing is written. -->
     <StackPanel Background="#242424" HorizontalAlignment="Center" Width="1140">
-        <TextBlock Text="Home EBOOT Information" Foreground="White" FontWeight="Bold" FontSize="16" Margin="0,10,0,15" HorizontalAlignment="Center"/>
+        <TextBlock Text="Home EBOOT Information" Foreground="White" FontWeight="Bold" FontSize="12" Margin="0,10,0,15" HorizontalAlignment="Center"/>
         <Border x:Name="EbootDragArea" Style="{StaticResource DragAreaStyle}" Drop="EbootDragDropHandler" MouseLeftButtonUp="ClickToBrowseHandlerEboot" Height="81" Margin="0,0,0,15" Width="713">
             <TextBlock x:Name="EbootDragAreaText" Text="Drag a decrypted EBOOT (ELF) here / Click to browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
         </Border>

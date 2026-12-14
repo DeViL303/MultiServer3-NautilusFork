@@ -508,7 +508,7 @@ namespace Nautilus2027
 
         private void Grid_DragEnter(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
                 e.Effects = DragDropEffects.Copy; // Allows the drop
             }
@@ -522,11 +522,11 @@ namespace Nautilus2027
 
         private void Grid_Drop(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
                 // This handler is attached to nested panels too; handle each drop once.
                 e.Handled = true;
-                string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
+                string[] files = DropData.GetFiles(e.Data);
                 // Left half of the tab = SDC, right half = ODC (measured on the whole tab, so it works
                 // whichever panel or text box the files were dropped on)
                 Point dropPosition = e.GetPosition(this);

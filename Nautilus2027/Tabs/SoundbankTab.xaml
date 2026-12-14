@@ -1,0 +1,118 @@
+<UserControl x:Class="Nautilus2027.SoundbankTab"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Nautilus2027">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Nautilus2027;component/Themes/Styles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <StackPanel Background="#242424">
+        <!-- Settings above, logs below: both logs start on the same line and are the same size -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Left Side: Soundbank Packer -->
+            <DockPanel Grid.Column="0" Grid.Row="0" HorizontalAlignment="Center" LastChildFill="False">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Text="Soundbank Packer" Style="{StaticResource ToolTitleTextBlockStyle}" />
+                    <Border x:Name="SoundbankPackerDragArea" Style="{StaticResource DragAreaStyle2}" Drop="SoundbankPackerDragDropHandler" MouseLeftButtonUp="ClickToBrowseHandlerSoundbankPacker">
+                        <TextBlock x:Name="SoundbankPackerDragAreaText" Text="Drag WAV / FLAC / MP3 Files (New Bank), Unpacked Soundbank Folders or .bnk.json Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}" />
+                    </Border>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,4">
+                        <TextBlock Text="Sample rate:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="4,4" VerticalAlignment="Center" />
+                        <ComboBox x:Name="SoundbankNewRateComboBox" Width="80" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center"
+                                  SelectionChanged="SoundbankOption_Changed"
+                                  ToolTip="The sample rate of the sounds you pack. Keep (the default): a replaced sound keeps the rate of the sound it replaces (the new file is resampled to it), and a new bank's sounds keep each file's own rate (above 48000 Hz is brought down to 48000). A rate: every replaced or new sound is resampled to it, and the bank plays it at the right pitch. 22050 Hz is what most of Home's banks use (smaller, fine for effects); 44100 or 48000 for music. Sounds you didn't change are never touched.">
+                            <ComboBoxItem Content="Keep" Tag="0"/>
+                            <ComboBoxItem Content="48000" Tag="48000"/>
+                            <ComboBoxItem Content="44100" Tag="44100"/>
+                            <ComboBoxItem Content="32000" Tag="32000"/>
+                            <ComboBoxItem Content="24000" Tag="24000"/>
+                            <ComboBoxItem Content="22050" Tag="22050"/>
+                            <ComboBoxItem Content="16000" Tag="16000"/>
+                            <ComboBoxItem Content="11025" Tag="11025"/>
+                        </ComboBox>
+                        <TextBlock Text="Codec:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="14,4,4,4" VerticalAlignment="Center" />
+                        <ComboBox x:Name="SoundbankNewCodecComboBox" Width="96" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center"
+                                  SelectionChanged="SoundbankOption_Changed"
+                                  ToolTip="For new banks made from WAV / FLAC / MP3 files (a repacked sound keeps the codec of the sound it replaces). PS-ADPCM: about a quarter of the size, what most of Home's sounds use. PCM16: uncompressed, best quality, four times the size. Both play in old (GDC) and current Home builds.">
+                            <ComboBoxItem Content="PS-ADPCM" Tag="adpcm"/>
+                            <ComboBoxItem Content="PCM16" Tag="pcm16"/>
+                        </ComboBox>
+                    </StackPanel>
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Bottom">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <Button Content="Pack" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="SoundbankPackButtonClick"
+                                ToolTip="Rebuild each listed bank (NAME.bnk.json from the unpacker) to NAME.BNK in the Packed folder. (WAV / FLAC / MP3 files dropped above make new banks straight away.) Replaced or edited WAV / FLAC / MP3 files are encoded to the sound's original codec, at the Sample rate chosen above; everything unchanged is kept byte for byte."/>
+                        <Button x:Name="SoundbankPackerClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearSoundbankPackerListHandler" />
+                    </StackPanel>
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Right Side: Soundbank Unpacker -->
+            <DockPanel Grid.Column="1" Grid.Row="0" HorizontalAlignment="Center" LastChildFill="False">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Text="Soundbank Unpacker" Style="{StaticResource ToolTitleTextBlockStyle}" />
+                    <Border x:Name="SoundbankUnpackerDragArea" Style="{StaticResource DragAreaStyle2}" Drop="SoundbankUnpackerDragDropHandler" MouseLeftButtonUp="ClickToBrowseHandlerSoundbankUnpacker">
+                        <TextBlock x:Name="SoundbankUnpackerDragAreaText" Text="Drag Folders, BNK or SBlk-compatible SMT Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}" />
+                    </Border>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0">
+                        <TextBlock Text="WAV:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="4,4" VerticalAlignment="Center" />
+                        <RadioButton x:Name="SoundbankUnpackWavRadioButton" GroupName="SoundbankOutputFormat" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}"
+                                     Checked="SoundbankOption_Changed"
+                                     ToolTip="Unpack each sound as a WAV file (with its loop points). Best for editing and repacking." />
+                        <TextBlock Text="MP3:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="10,4,4,4" VerticalAlignment="Center" />
+                        <RadioButton x:Name="SoundbankUnpackMp3RadioButton" GroupName="SoundbankOutputFormat" Style="{StaticResource ModernRadioButtonStyle}"
+                                     Checked="SoundbankOption_Changed"
+                                     ToolTip="Unpack each sound as an MP3 file, for listening. Sounds already stored as MP3 are copied out as they are; others are encoded with ffmpeg.exe if it is in the dependencies folder, otherwise with Windows' own MP3 encoder. MP3s can be repacked too, but use WAV for looping sounds." />
+                        <TextBlock Text="FLAC:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="10,4,4,4" VerticalAlignment="Center" />
+                        <RadioButton x:Name="SoundbankUnpackFlacRadioButton" GroupName="SoundbankOutputFormat" Style="{StaticResource ModernRadioButtonStyle}"
+                                     Checked="SoundbankOption_Changed"
+                                     ToolTip="Unpack each sound as a FLAC file: lossless like WAV (exactly the same sound, loop points kept as LOOPSTART / LOOPLENGTH tags) but about half the size. Edit and repack like WAV." />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4,0,4">
+                        <TextBlock Text="Combine all:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="4,4" VerticalAlignment="Center" />
+                        <CheckBox x:Name="SoundbankCombineAllCheckBox" Style="{StaticResource ModernToggleSwitchStyle}" VerticalAlignment="Center"
+                                  Checked="SoundbankOption_Changed" Unchecked="SoundbankOption_Changed"
+                                  ToolTip="Instead of one file per sound, join all of a bank's sounds, in bank order, into one WAV or MP3 for listening. The bank and its .bnk.json are still saved, so it can be repacked unchanged." />
+                    </StackPanel>
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Bottom">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <Button Content="Unpack and Map" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="SoundbankUnpackButtonClick"
+                                ToolTip="Unpack each listed bank to its own folder in the Unpacked folder: one file per sound (named from the bank), a copy of the bank and NAME.bnk.json, which the packer rebuilds the bank from."/>
+                        <Button Content="Inspect" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="SoundbankInspectButtonClick"
+                                ToolTip="List the sounds of each listed bank: name, codec, sample rate, length and looping."/>
+                        <Button Content="Preview" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="SoundbankPreviewButtonClick"
+                                ToolTip="Open a window listing every sound in the listed banks, with a Play button for each."/>
+                        <Button x:Name="SoundbankUnpackerClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearSoundbankUnpackerListHandler" />
+                    </StackPanel>
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Logs -->
+            <StackPanel Grid.Column="0" Grid.Row="1" HorizontalAlignment="Center">
+                <TextBox x:Name="SoundbankPackerTextBox" ToolTipService.InitialShowDelay="1500"
+                         ToolTip="The unpacked banks (.bnk.json) to pack: drag them, or the folders they are in, onto the drop area above or here. Progress is logged here too. Double-click to open the Packed folder."
+                         local:FileDrop.Handler="SoundbankPackerDragDropHandler" Height="420" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="SoundbankPackerTextBox_MouseDoubleClick" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Grid.Row="1" HorizontalAlignment="Center">
+                <TextBox x:Name="SoundbankUnpackerTextBox" ToolTipService.InitialShowDelay="1500"
+                         ToolTip="The banks (BNK / compatible SMT) to unpack: drag them, or folders, onto the drop area above or here. Progress is logged here too. Double-click to open the Unpacked folder."
+                         local:FileDrop.Handler="SoundbankUnpackerDragDropHandler" Height="420" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="SoundbankUnpackerTextBox_MouseDoubleClick" />
+            </StackPanel>
+        </Grid>
+    </StackPanel>
+</UserControl>

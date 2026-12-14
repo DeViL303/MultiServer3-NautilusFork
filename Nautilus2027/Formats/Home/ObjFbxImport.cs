@@ -405,11 +405,17 @@ namespace Nautilus2027.Formats.Home
             return new[] { r[0], r[4], r[8], 0, r[1], r[5], r[9], 0, r[2], r[6], r[10], 0, 0, 0, 0, 1 };
         }
 
-        private static string SlotOf(string p)
+        /// <summary>
+        /// Slot for an FBX material texture property. Roughness and metallic maps are not specular maps (bright roughness
+        /// means dull), so they are left out; a material without a real specular map gets Home's placeholder (no shine).
+        /// Blender writes roughness on ShininessExponent and metallic on ReflectionFactor.
+        /// </summary>
+        private static string SlotOf(string p, bool blender)
         {
             string s = (p ?? "").ToLowerInvariant();
             if (Regex.IsMatch(s, "normal|bump")) return "normalMap";
-            if (Regex.IsMatch(s, "specular|reflection|metal|rough|gloss")) return "specularMap";
+            if (Regex.IsMatch(s, "rough|metal|reflection") || (blender && s == "shininessexponent")) return null;
+            if (Regex.IsMatch(s, "specular|gloss|shininess")) return "specularMap";
             if (Regex.IsMatch(s, "emissive|emission|incandescence")) return "emissiveMap";
             if (Regex.IsMatch(s, "transparen|opacity")) return "alpha";
             if (Regex.IsMatch(s, "diffuse|base|albedo|color|colour")) return "colourMap";
@@ -435,6 +441,10 @@ namespace Nautilus2027.Formats.Home
             top.TryGetValue("Objects", out var objects);
             top.TryGetValue("Connections", out var conns);
             if (objects == null || conns == null) throw new InvalidDataException("FBX has no Objects/Connections (FBX before 6.0?)");
+            top.TryGetValue("FBXHeaderExtension", out var hdr0);
+            string creator0 = Text(ChildVal(hdr0, "Creator", ""));
+            if (creator0.Length == 0) creator0 = Text(ChildVal(new FbxNode { Children = topList }, "Creator", ""));
+            bool fromBlender = creator0.IndexOf("Blender", StringComparison.OrdinalIgnoreCase) >= 0;
 
             // axis system + units -> Y-up metres
             top.TryGetValue("GlobalSettings", out var globalSettings);
@@ -557,7 +567,7 @@ namespace Nautilus2027.Formats.Home
                 bool alpha = false;
                 foreach (var (node, prop) in Kids(mnode.Props[0], "Texture"))
                 {
-                    string slot = SlotOf(string.IsNullOrEmpty(prop) ? "DiffuseColor" : prop);
+                    string slot = SlotOf(string.IsNullOrEmpty(prop) ? "DiffuseColor" : prop, fromBlender);
                     if (slot == "alpha") { alpha = true; continue; }
                     if (slot == null || textures.ContainsKey(slot)) continue;
                     var i = TexImage(node);

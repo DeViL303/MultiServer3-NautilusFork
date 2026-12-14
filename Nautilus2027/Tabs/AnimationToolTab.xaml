@@ -27,11 +27,11 @@
                 <!-- Output format -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="10,7,0,5">
                     <TextBlock Text="ANI:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="AnimationTargetANI" GroupName="AnimationTarget" Tag="ANI" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="AnimationTargetRadio_Checked"/>
+                    <RadioButton x:Name="AnimationTargetANI" ToolTip="Convert to ANI, Home&#x27;s animation clip. Choose the encoding and key reduction on the right." GroupName="AnimationTarget" Tag="ANI" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="AnimationTargetRadio_Checked"/>
                     <TextBlock Text="GLB:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="AnimationTargetGLB" GroupName="AnimationTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="AnimationTargetRadio_Checked"/>
+                    <RadioButton x:Name="AnimationTargetGLB" ToolTip="Convert to GLB: an exact copy of the clip with its skeleton and a skinned model if one is found, for Blender." GroupName="AnimationTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="AnimationTargetRadio_Checked"/>
                     <TextBlock Text="FBX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="AnimationTargetFBX" GroupName="AnimationTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="AnimationTargetRadio_Checked"/>
+                    <RadioButton x:Name="AnimationTargetFBX" ToolTip="Convert to FBX: the clip baked at 30 fps, skinned to its skeleton." GroupName="AnimationTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="AnimationTargetRadio_Checked"/>
                 </StackPanel>
                 <!-- Animation options -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,2">
@@ -69,7 +69,7 @@
                 </StackPanel>
 
                 <!-- Text Area: one row shorter, so its bottom stays where it was -->
-                <TextBox x:Name="ANIToolTextBox" local:FileDrop.Handler="AniDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="ANIToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="AniDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
             <!-- Right Side: skeleton conversion -->
@@ -83,17 +83,17 @@
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="10,7,0,5">
                     <TextBlock Text="SKN:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"
                                ToolTip="SKN with the source's face rig kept as it is"/>
-                    <RadioButton x:Name="SkeletonTargetSKN" GroupName="SkeletonTarget" Tag="SKN" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="SkeletonTargetRadio_Checked"/>
+                    <RadioButton x:Name="SkeletonTargetSKN" ToolTip="Convert to SKN, Home&#x27;s skeleton, leaving the face rig as it is." GroupName="SkeletonTarget" Tag="SKN" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="SkeletonTargetRadio_Checked"/>
                     <TextBlock Text="SKN (legacy):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"
                                ToolTip="SKN with the older face rig (the supplied female / male face rigs convert both ways; body skeletons are the same in both generations)"/>
-                    <RadioButton x:Name="SkeletonTargetSKNLegacy" GroupName="SkeletonTarget" Tag="SKN_LEGACY" Style="{StaticResource ModernRadioButtonStyle}" Checked="SkeletonTargetRadio_Checked"/>
+                    <RadioButton x:Name="SkeletonTargetSKNLegacy" ToolTip="Convert to SKN with the legacy face rig: a standard extended face skeleton is converted (15 joints are removed)." GroupName="SkeletonTarget" Tag="SKN_LEGACY" Style="{StaticResource ModernRadioButtonStyle}" Checked="SkeletonTargetRadio_Checked"/>
                     <TextBlock Text="SKN (extended):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"
                                ToolTip="SKN with the newer, extended face rig (the supplied female / male face rigs convert both ways)"/>
-                    <RadioButton x:Name="SkeletonTargetSKNExtended" GroupName="SkeletonTarget" Tag="SKN_EXTENDED" Style="{StaticResource ModernRadioButtonStyle}" Checked="SkeletonTargetRadio_Checked"/>
+                    <RadioButton x:Name="SkeletonTargetSKNExtended" ToolTip="Convert to SKN with the extended face rig: a standard legacy face skeleton is converted (15 joints are added)." GroupName="SkeletonTarget" Tag="SKN_EXTENDED" Style="{StaticResource ModernRadioButtonStyle}" Checked="SkeletonTargetRadio_Checked"/>
                     <TextBlock Text="GLB:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="SkeletonTargetGLB" GroupName="SkeletonTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="SkeletonTargetRadio_Checked"/>
+                    <RadioButton x:Name="SkeletonTargetGLB" ToolTip="Export the skeleton to GLB, with a skinned model that uses it if one is found." GroupName="SkeletonTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="SkeletonTargetRadio_Checked"/>
                     <TextBlock Text="FBX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="SkeletonTargetFBX" GroupName="SkeletonTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="SkeletonTargetRadio_Checked"/>
+                    <RadioButton x:Name="SkeletonTargetFBX" ToolTip="Export the skeleton to FBX, with a skinned model that uses it if one is found." GroupName="SkeletonTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="SkeletonTargetRadio_Checked"/>
                 </StackPanel>
                 <!-- Skeleton options -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,2">
@@ -112,7 +112,7 @@
                 </StackPanel>
 
                 <!-- Text Area -->
-                <TextBox x:Name="SKNToolTextBox" local:FileDrop.Handler="SknDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="SKNToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="SknDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
         </Grid>
     </StackPanel>

@@ -60,9 +60,9 @@ namespace Nautilus2027
 
         private async void Sha1DragArea_Drop(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
-                string[] droppedItems = (string[])e.Data.GetData(DataFormats.FileDrop);
+                string[] droppedItems = DropData.GetFiles(e.Data);
 
                 int fileCount = droppedItems.Select(item =>
                     Directory.Exists(item) ? Directory.GetFiles(item, "*", SearchOption.AllDirectories).Length : 1)
@@ -277,9 +277,9 @@ namespace Nautilus2027
 
         private async void VerifyDragArea_Drop(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
-                string[] droppedItems = (string[])e.Data.GetData(DataFormats.FileDrop);
+                string[] droppedItems = DropData.GetFiles(e.Data);
                 if (droppedItems.Length > 0)
                 {
                     string firstItem = droppedItems[0];

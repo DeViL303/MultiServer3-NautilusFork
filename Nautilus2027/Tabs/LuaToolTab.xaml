@@ -30,9 +30,9 @@
                 <!-- Toggle and Button -->
                 <StackPanel Orientation="Horizontal"  Margin="5" HorizontalAlignment="Center">
                     <TextBlock Text="Parse Only:" Style="{StaticResource Sha1TextBlockStyle}" />
-                    <CheckBox x:Name="CheckBoxParseOnly" Style="{StaticResource ModernToggleSwitchStyle}" Background="Gray" Unchecked="CheckBoxLUACParseOnly_Unchecked" Checked="CheckBoxLUACParseOnly_Checked"/>
+                    <CheckBox x:Name="CheckBoxParseOnly" ToolTip="Only check the scripts for syntax errors with Home&#x27;s compiler; nothing is written. Errors are listed below." Style="{StaticResource ModernToggleSwitchStyle}" Background="Gray" Unchecked="CheckBoxLUACParseOnly_Unchecked" Checked="CheckBoxLUACParseOnly_Checked"/>
                     <TextBlock Text="Strip Debug Info:" Style="{StaticResource Sha1TextBlockStyle}" />
-                    <CheckBox x:Name="CheckBoxStripDebug" Style="{StaticResource ModernToggleSwitchStyle}" Background="Gray" Unchecked="CheckBoxLUACStripDebug_Unchecked" Checked="CheckBoxLUACStripDebug_Checked"/>
+                    <CheckBox x:Name="CheckBoxStripDebug" ToolTip="Leave the debug information (local names, line numbers) out of the compiled LUAC, as Home&#x27;s shipped scripts are. Smaller, and harder to modify later." Style="{StaticResource ModernToggleSwitchStyle}" Background="Gray" Unchecked="CheckBoxLUACStripDebug_Unchecked" Checked="CheckBoxLUACStripDebug_Checked"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Content="Compile" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="LUACompilerExecuteButtonClick"/>
@@ -40,7 +40,7 @@
                 </StackPanel>
 
                 <!-- Text Area -->
-                <TextBox x:Name="LUACompilerTextBox" local:FileDrop.Handler="LuaDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="LUACompilerTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="LUACompilerTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The LUA files to compile or check: drag files or folders onto the drop area above or here. Progress and errors are logged here. Double-click to open the output folder." local:FileDrop.Handler="LuaDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="LUACompilerTextBox_MouseDoubleClick"/>
             </StackPanel>
 
             <!-- Right Side: LUAC Decompiler -->
@@ -52,15 +52,9 @@
 
 
                 <!-- Radio Buttons -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="25,5,0,5" Width="461">
-                    <TextBlock Text="Metaworm (Best):" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="7,10" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="LUACDecompilerRadioButtonMetaworm" GroupName="UnluacVersion" Style="{StaticResource ModernRadioButtonStyle}" IsChecked="True" Checked="LUACDecompilerRadioButtonMetaworm_Checked" />
-                    <TextBlock Text=".NET:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="7,10" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="LUACDecompilerRadioButtonUnluacNET" GroupName="UnluacVersion" Style="{StaticResource ModernRadioButtonStyle}" Checked="LUACDecompilerRadioButtonUnluacNET_Checked" />
-                    <TextBlock Text="JAR v1.22:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="7,10" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="LUACDecompilerRadioButtonUnluac122" GroupName="UnluacVersion" Style="{StaticResource ModernRadioButtonStyle}" Checked="LUACDecompilerRadioButtonUnluac122_Checked" />
-                    <TextBlock Text="Dec 2023 JAR:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="7,10" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="LUACDecompilerRadioButtonUnluac2023" GroupName="UnluacVersion" Style="{StaticResource ModernRadioButtonStyle}" Checked="LUACDecompilerRadioButtonUnluac2023_Checked" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,5,0,5">
+                    <TextBlock Text="Decompiler: Custom (built-in)" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="7,10" VerticalAlignment="Center" ToolTip="Nautilus's own Home decompiler (best): rebuilds the local variables stripped .luac files lack, decompiles with Nautilus's built-in C# port of unluac (no Java needed; unluac-cli is used too if present) and recompiles the result with Home's compiler to prove it matches"/>
+                    <RadioButton x:Name="LUACDecompilerRadioButtonUnluac2023" GroupName="UnluacVersion" Style="{StaticResource ModernRadioButtonStyle}" IsChecked="True" Checked="LUACDecompilerRadioButtonUnluac2023_Checked" ToolTip="Nautilus's own Home decompiler (best): rebuilds the local variables stripped .luac files lack, decompiles with Nautilus's built-in C# port of unluac (no Java needed; unluac-cli is used too if present) and recompiles the result with Home's compiler to prove it matches"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Content="Decompile" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="LUACDecompilerExecuteButtonClick"/>
@@ -68,7 +62,7 @@
                 </StackPanel>
 
                 <!-- Text Area -->
-                <TextBox x:Name="LUACDecompilerTextBox" local:FileDrop.Handler="LuacDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="LUACDecompilerTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="LUACDecompilerTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The LUAC files to decompile: drag files or folders onto the drop area above or here. Progress and results are logged here. Double-click to open the output folder." local:FileDrop.Handler="LuacDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="LUACDecompilerTextBox_MouseDoubleClick"/>
             </StackPanel>
         </Grid>
     </StackPanel>

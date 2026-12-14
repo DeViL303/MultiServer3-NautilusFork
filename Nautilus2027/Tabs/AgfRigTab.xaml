@@ -27,9 +27,9 @@
                 <!-- Output format -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="10,7,0,5">
                     <TextBlock Text="AGF:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="AgfTargetAGF" GroupName="AgfTarget" Tag="AGF" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="AgfTargetRadio_Checked"/>
+                    <RadioButton x:Name="AgfTargetAGF" ToolTip="Convert to AGF, the 256-colour image layer used for avatar faces. Images are matched to the original AGF&#x27;s palette." GroupName="AgfTarget" Tag="AGF" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="AgfTargetRadio_Checked"/>
                     <TextBlock Text="PNG:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="AgfTargetPNG" GroupName="AgfTarget" Tag="PNG" Style="{StaticResource ModernRadioButtonStyle}" Checked="AgfTargetRadio_Checked"/>
+                    <RadioButton x:Name="AgfTargetPNG" ToolTip="Convert to an indexed (256-colour) PNG with the AGF&#x27;s palette. The original AGF is kept inside the PNG for converting back." GroupName="AgfTarget" Tag="PNG" Style="{StaticResource ModernRadioButtonStyle}" Checked="AgfTargetRadio_Checked"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="AgfConvertButton_Click"
@@ -42,7 +42,7 @@
                 </StackPanel>
 
                 <!-- Text Area -->
-                <TextBox x:Name="AGFToolTextBox" local:FileDrop.Handler="AgfDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="AGFToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="AgfDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
             <!-- Right Side: face rigs -->
@@ -55,9 +55,9 @@
                 <!-- Output format -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="10,7,0,5">
                     <TextBlock Text="RIG:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="RigTargetRIG" GroupName="RigTarget" Tag="RIG" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="RigTargetRadio_Checked"/>
+                    <RadioButton x:Name="RigTargetRIG" ToolTip="Convert to RIG, a face rig of the controls Home&#x27;s face sliders move." GroupName="RigTarget" Tag="RIG" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="RigTargetRadio_Checked"/>
                     <TextBlock Text="JSON:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="RigTargetJSON" GroupName="RigTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="RigTargetRadio_Checked"/>
+                    <RadioButton x:Name="RigTargetJSON" ToolTip="Export every face control by name, with its four values, to JSON." GroupName="RigTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="RigTargetRadio_Checked"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Content="Convert" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="RigConvertButton_Click"
@@ -68,7 +68,7 @@
                 </StackPanel>
 
                 <!-- Text Area -->
-                <TextBox x:Name="RIGToolTextBox" local:FileDrop.Handler="RigDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="RIGToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="RigDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
         </Grid>

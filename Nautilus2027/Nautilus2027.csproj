@@ -7,9 +7,9 @@
     <UseWPF>true</UseWPF>
     <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
     <ApplicationIcon>icon.ico</ApplicationIcon>
-    <Version>1.30.0</Version>
-    <AssemblyVersion>1.30.0.0</AssemblyVersion>
-    <FileVersion>1.30.0.0</FileVersion>
+    <Version>1.32.0</Version>
+    <AssemblyVersion>1.32.0.0</AssemblyVersion>
+    <FileVersion>1.32.0.0</FileVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -53,7 +53,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\BackendProcess\HomeTools\HomeTools.csproj" />
-    <ProjectReference Include="..\BackendProcess\LuaDecompiler\LuaDecompiler.csproj" />
     <ProjectReference Include="..\BackendProcess\Mdl2Hkx\Mdl2Hkx.csproj" />
   </ItemGroup>
 

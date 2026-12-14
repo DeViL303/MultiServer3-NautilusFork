@@ -1,5 +1,6 @@
 ﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="clr-namespace:Nautilus2027">
     <!-- Shared styles for MainWindow. Moved out of MainWindow.xaml unchanged. -->
     <!-- ... Other styles ... -->
     <Style TargetType="TabControl">
@@ -613,7 +614,7 @@
 
     <Style TargetType="TabItem">
         <!-- Sized so all tabs fit on one row of the 1480px window -->
-        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="FontSize" Value="11.5"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Foreground" Value="White"/>
         <Setter Property="Padding" Value="0,0,0,0"/>
@@ -667,7 +668,7 @@
         </Setter>
     </Style>
     <Style x:Key="ToolTitleTextBlockStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="16"/>
+        <Setter Property="FontSize" Value="12"/>
         <Setter Property="FontWeight" Value="Bold"/>
         <Setter Property="Margin" Value="2"/>
         <Setter Property="Foreground" Value="White"/>
@@ -745,6 +746,8 @@
         <Setter Property="AllowDrop" Value="True"/>
         <Setter Property="Height" Value="495"/>
         <Setter Property="Width" Value="650"/>
+        <!-- the height is set at run time so every tab's log box ends at the same place (see LogBoxLayout) -->
+        <Setter Property="local:LogBoxLayout.FillToBottom" Value="True"/>
         <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
         <Setter Property="HorizontalScrollBarVisibility" Value="Auto"/>
         <Setter Property="AcceptsReturn" Value="True"/>
@@ -760,6 +763,7 @@
         <Setter Property="IsReadOnly" Value="False"/>
         <Setter Property="Height" Value="290"/>
         <Setter Property="Width" Value="540"/>
+        <Setter Property="local:LogBoxLayout.FillToBottom" Value="True"/>
         <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
         <Setter Property="HorizontalScrollBarVisibility" Value="Auto"/>
         <Setter Property="AcceptsReturn" Value="True"/>

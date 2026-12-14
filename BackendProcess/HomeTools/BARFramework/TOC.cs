@@ -98,13 +98,15 @@ namespace HomeTools.BARFramework
 
         public TOCEntry GetLastEntry()
         {
-            int num = -1;
+            // Nautilus: was compared against (uint)-1, so it never found an entry. Entries whose offset is not
+            // set yet (0xFFFFFFFF) are skipped.
+            long num = -1;
             TOCEntry result = null;
             foreach (TOCEntry tocentry in m_entries.Values)
             {
-                if (tocentry.DataOffset > (uint)num)
+                if (tocentry.DataOffset != uint.MaxValue && tocentry.DataOffset > num)
                 {
-                    num = (int)tocentry.DataOffset;
+                    num = tocentry.DataOffset;
                     result = tocentry;
                 }
             }

@@ -17,10 +17,6 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "HomeTools", "BackendProcess
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "NetworkLibrary", "BackendProcess\NetworkLibrary\NetworkLibrary.csproj", "{CCEEC4FD-55EC-4AFA-A95D-01B5ECCEFF91}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LuaDecompiler", "BackendProcess\LuaDecompiler\LuaDecompiler.csproj", "{5B0B3E9A-7C1D-4E52-9F0A-2D6C8E4A1B71}"
-EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LuaDecompiler.Tests", "BackendProcess\LuaDecompiler.Tests\LuaDecompiler.Tests.csproj", "{8E2F6A41-3B7C-4D19-A5E8-6F1C2B9D3E04}"
-EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Mdl2Hkx", "BackendProcess\Mdl2Hkx\Mdl2Hkx.csproj", "{3F7A2C1E-8B4D-4E6A-9C2B-5D1E7F0A6B93}"
 EndProject
 Global
@@ -57,14 +53,6 @@ Global
 		{CCEEC4FD-55EC-4AFA-A95D-01B5ECCEFF91}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{CCEEC4FD-55EC-4AFA-A95D-01B5ECCEFF91}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{CCEEC4FD-55EC-4AFA-A95D-01B5ECCEFF91}.Release|Any CPU.Build.0 = Release|Any CPU
-		{5B0B3E9A-7C1D-4E52-9F0A-2D6C8E4A1B71}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{5B0B3E9A-7C1D-4E52-9F0A-2D6C8E4A1B71}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{5B0B3E9A-7C1D-4E52-9F0A-2D6C8E4A1B71}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{5B0B3E9A-7C1D-4E52-9F0A-2D6C8E4A1B71}.Release|Any CPU.Build.0 = Release|Any CPU
-		{8E2F6A41-3B7C-4D19-A5E8-6F1C2B9D3E04}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{8E2F6A41-3B7C-4D19-A5E8-6F1C2B9D3E04}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{8E2F6A41-3B7C-4D19-A5E8-6F1C2B9D3E04}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{8E2F6A41-3B7C-4D19-A5E8-6F1C2B9D3E04}.Release|Any CPU.Build.0 = Release|Any CPU
 		{3F7A2C1E-8B4D-4E6A-9C2B-5D1E7F0A6B93}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{3F7A2C1E-8B4D-4E6A-9C2B-5D1E7F0A6B93}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{3F7A2C1E-8B4D-4E6A-9C2B-5D1E7F0A6B93}.Release|Any CPU.ActiveCfg = Release|Any CPU

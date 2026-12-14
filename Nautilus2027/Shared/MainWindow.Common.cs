@@ -86,6 +86,7 @@ namespace Nautilus2027
             SceneListTabView.ApplySettings(_settings);
             TssTabView.ApplySettings(_settings);
             ArchiveToolTabView.ApplySettings(_settings);
+            SoundbankTabView.ApplySettings(_settings);
 
             SelectLastUsedTab(_settings.LastTabUsed);
         }

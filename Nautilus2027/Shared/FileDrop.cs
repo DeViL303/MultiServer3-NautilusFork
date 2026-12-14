@@ -49,7 +49,7 @@ namespace Nautilus2027
 
         private static void OnPreviewDragOver(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
                 e.Effects = DragDropEffects.Copy;
                 e.Handled = true;
@@ -58,7 +58,7 @@ namespace Nautilus2027
 
         private static void OnPreviewDrop(object sender, DragEventArgs e)
         {
-            if (!e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (!DropData.HasFiles(e.Data))
                 return; // not files: let the TextBox handle it as normal
 
             // Handled here so the drop isn't processed again by parents with their own Drop handler.

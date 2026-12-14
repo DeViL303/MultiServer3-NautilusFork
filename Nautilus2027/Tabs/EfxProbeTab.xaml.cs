@@ -36,8 +36,8 @@ namespace Nautilus2027
 
         private void EfxDragDropHandler(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
-                FileListTools.AddFilesOrObjects((string[])e.Data.GetData(DataFormats.FileDrop), EfxExtensions, EFXToolTextBox, EFXToolDragAreaText, "EFX Converter", AtmosEfxConverter.AcceptsEfx);
+            if (DropData.HasFiles(e.Data))
+                FileListTools.AddFilesOrObjects(DropData.GetFiles(e.Data), EfxExtensions, EFXToolTextBox, EFXToolDragAreaText, "EFX Converter", AtmosEfxConverter.AcceptsEfx);
         }
 
         private void ClickToBrowseEfxHandler(object sender, MouseButtonEventArgs e) =>
@@ -69,8 +69,8 @@ namespace Nautilus2027
 
         private void ProbeDragDropHandler(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
-                FileListTools.AddFilesOrObjects((string[])e.Data.GetData(DataFormats.FileDrop), ProbeExtensions, PROBEToolTextBox, PROBEToolDragAreaText, "PROBE Converter", AtmosEfxConverter.AcceptsProbe);
+            if (DropData.HasFiles(e.Data))
+                FileListTools.AddFilesOrObjects(DropData.GetFiles(e.Data), ProbeExtensions, PROBEToolTextBox, PROBEToolDragAreaText, "PROBE Converter", AtmosEfxConverter.AcceptsProbe);
         }
 
         private void ClickToBrowseProbeHandler(object sender, MouseButtonEventArgs e) =>

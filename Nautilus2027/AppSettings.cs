@@ -24,7 +24,7 @@ namespace Nautilus2027
         public string AtmosOutputRoot { get; set; }
         public string EfxOutputRoot { get; set; }
         public string AgfRigOutputRoot { get; set; }
-        public string MediaOutputRoot { get; set; }
+        public string SoundbankOutputRoot { get; set; }
         public string CatalogueOutputRoot { get; set; }
         public string CdnAuditOutputRoot { get; set; }
         public string SceneListOutputRoot { get; set; }
@@ -49,8 +49,8 @@ namespace Nautilus2027
         public string ProbeToolDirectory => Under(EfxOutputRoot, "EFX_PROBE", "PROBE");
         public string AgfToolDirectory => Under(AgfRigOutputRoot, "AGF_RIG", "AGF");
         public string RigToolDirectory => Under(AgfRigOutputRoot, "AGF_RIG", "RIG");
-        public string VideoOutputDirectory => Under(MediaOutputRoot, "Media", "Video");
-        public string AudioOutputDirectory => Under(MediaOutputRoot, "Media", "Audio");
+        public string SoundbankPackedDirectory => Under(SoundbankOutputRoot, "Soundbank", "Packed");
+        public string SoundbankUnpackedDirectory => Under(SoundbankOutputRoot, "Soundbank", "Unpacked");
         public string CatalogueDownloadsDirectory => Under(CatalogueOutputRoot, "Catalogue", "Downloads");
         public string CdnAuditDirectory => Under(CdnAuditOutputRoot, "CDN_Audit", "Audit");
         public string SceneListDeployDirectory => Under(SceneListOutputRoot, "SceneList", "ToDeploy");
@@ -70,6 +70,25 @@ namespace Nautilus2027
         public bool LiteCatalogueEnabled { get; set; }
         public ArchiveTypeSetting ArchiveTypeSettingRem { get; set; }
         public ArchiveMapperSetting ArchiveMapperSettingRem { get; set; }
+        /// <summary>NPD version of SDATs made by the Archive Creator's SDAT type: 2 ("2.4.0", the default), 3 ("3.3.0") or 4 ("4.0.0").</summary>
+        public int SdatVersionBar { get; set; }
+        /// <summary>NPD version of SDATs made by the Archive Creator's SDAT SHARC type: 4 ("4.0.0", the default), 3 or 2.</summary>
+        public int SdatVersionSharc { get; set; }
+        /// <summary>Soundbank unpacker: export MP3 instead of WAV.</summary>
+        public bool SoundbankUnpackMp3 { get; set; }
+        /// <summary>Soundbank unpacker: export FLAC (lossless) instead of WAV.</summary>
+        public bool SoundbankUnpackFlac { get; set; }
+        /// <summary>Soundbank unpacker: also join all of a bank's sounds into one listening file.</summary>
+        public bool SoundbankCombineAll { get; set; }
+        /// <summary>
+        /// Soundbank packer sample rate: 0 = keep (a replaced sound keeps the rate of the one it replaces; a new bank's sounds keep
+        /// each file's own rate), otherwise the rate in Hz that replaced and new sounds are resampled to.
+        /// </summary>
+        public int SoundbankSampleRate { get; set; }
+        /// <summary>New banks from WAV / MP3: PCM16 instead of PS-ADPCM.</summary>
+        public bool SoundbankNewPcm16 { get; set; }
+        /// <summary>New banks from WAV / MP3: also unpack them to the Unpacked folder (.bnk.json) for editing.</summary>
+        public bool SoundbankNewEditableCopy { get; set; } = true;
         public RememberLastTabUsed LastTabUsed { get; set; }
         /// <summary>Show the online psho.me catalogue (true) or the local copy in dependencies/psho.me (false).
         /// Saved under a new name so it starts on for everyone, as the old IsOfflineMode setting defaulted to off.</summary>
@@ -92,7 +111,7 @@ namespace Nautilus2027
             AtmosOutputRoot = DefaultRoot("ATMOS_CDATA");
             EfxOutputRoot = DefaultRoot("EFX_PROBE");
             AgfRigOutputRoot = DefaultRoot("AGF_RIG");
-            MediaOutputRoot = DefaultRoot("Media");
+            SoundbankOutputRoot = DefaultRoot("Soundbank");
             CatalogueOutputRoot = DefaultRoot("Catalogue");
             CdnAuditOutputRoot = DefaultRoot("CDN_Audit");
             SceneListOutputRoot = DefaultRoot("SceneList");
@@ -105,6 +124,8 @@ namespace Nautilus2027
             LiteCatalogueEnabled = true;
             ArchiveTypeSettingRem = ArchiveTypeSetting.SDAT;
             ArchiveMapperSettingRem = ArchiveMapperSetting.EXP;
+            SdatVersionBar = 2;
+            SdatVersionSharc = 4;
             LastTabUsed = RememberLastTabUsed.ArchiveTool;
             UseOnlineCatalogue = true; // on by default
         }

@@ -104,24 +104,23 @@ namespace Nautilus2027
         private async Task<bool> ConvertSqlToHcdbAsync(string[] filePaths)
         {
             bool allFilesProcessed = true;
-            string lzmaPath = @"dependencies\lzma_segs.exe";
 
             foreach (var filePath in filePaths)
             {
                 string filename = Path.GetFileName(filePath);
-                string expectedOutputPath = filePath + ".segs";  // Expecting LZMA to append ".segs" to the input file's name
+                string expectedOutputPath = filePath + ".segs";
 
                 try
                 {
-                    // Process the file with LZMA without explicitly specifying the output path
-                    if (!ExecuteLzmaProcess(lzmaPath, filePath))
+                    // Built-in replacement for lzma_segs.exe: same .segs bytes, written next to the input.
+                    if (!await Task.Run(() => CompressLzmaSegs(filePath)))
                     {
                         Main.LogDebugInfo($"Conversion failed for {filename}.");
                         allFilesProcessed = false;
                     }
                     else
                     {
-                        Main.LogDebugInfo($"Conversion successful for {filename}, output likely written to {expectedOutputPath}.");
+                        Main.LogDebugInfo($"Conversion successful for {filename}, output written to {expectedOutputPath}.");
                     }
                 }
                 catch (Exception ex)
@@ -134,38 +133,17 @@ namespace Nautilus2027
             return allFilesProcessed;
         }
 
-        private bool ExecuteLzmaProcess(string lzmaPath, string inputFilePath)
+        private bool CompressLzmaSegs(string inputFilePath)
         {
             try
             {
-                using (Process process = new Process())
+                if (CompressionLibrary.Edge.LzmaSegs.TryCompressFile(inputFilePath, inputFilePath + ".segs", out string error))
                 {
-                    process.StartInfo.FileName = lzmaPath;
-                    process.StartInfo.Arguments = $"\"{inputFilePath}\"";
-                    process.StartInfo.UseShellExecute = false;
-                    process.StartInfo.RedirectStandardOutput = true;
-                    process.StartInfo.RedirectStandardError = true;
-                    process.StartInfo.CreateNoWindow = true;
-                    process.Start();
-
-                    // To log output or errors (optional but useful for debugging)
-                    string output = process.StandardOutput.ReadToEnd();
-                    string errors = process.StandardError.ReadToEnd();
-
-                    process.WaitForExit();
-
-                    // Check if the process exited successfully and the expected output file was created
-                    if (process.ExitCode == 0 && File.Exists(inputFilePath + ".segs"))
-                    {
-                        Main.LogDebugInfo($"LZMA compression successful for {Path.GetFileName(inputFilePath)}");
-                        return true;
-                    }
-                    else
-                    {
-                        Main.LogDebugInfo($"LZMA compression failed for {Path.GetFileName(inputFilePath)}: {errors}");
-                        return false;
-                    }
+                    Main.LogDebugInfo($"LZMA compression successful for {Path.GetFileName(inputFilePath)}");
+                    return true;
                 }
+                Main.LogDebugInfo($"LZMA compression failed for {Path.GetFileName(inputFilePath)}: {error}");
+                return false;
             }
             catch (Exception ex)
             {
@@ -239,9 +217,9 @@ namespace Nautilus2027
             Main.LogDebugInfo("HCDB Conversion: Drag and Drop Initiated");
             TemporaryMessageHelper.ShowTemporaryMessage(HCDBEncrypterDragAreaText, "Processing....", 1000000);
 
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
-                string[] droppedItems = (string[])e.Data.GetData(DataFormats.FileDrop);
+                string[] droppedItems = DropData.GetFiles(e.Data);
                 List<string> validFiles = new List<string>();
                 string message = string.Empty;
                 int displayTime = 2000; // Default to 2 seconds
@@ -485,9 +463,9 @@ namespace Nautilus2027
             Main.LogDebugInfo("HCDB to SQL Conversion: Drag and Drop Initiated");
             TemporaryMessageHelper.ShowTemporaryMessage(HCDBDecrypterDragAreaText, "Processing....", 1000000);
 
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
-                string[] droppedItems = (string[])e.Data.GetData(DataFormats.FileDrop);
+                string[] droppedItems = DropData.GetFiles(e.Data);
                 List<string> validFiles = new List<string>();
                 string message = string.Empty;
                 int displayTime = 2000; // Default to 2 seconds

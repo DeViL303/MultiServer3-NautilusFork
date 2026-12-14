@@ -872,8 +872,11 @@ namespace HomeTools.BARFramework
             TOCEntry tocEntryFromFilepath = GetTocEntryFromFilepath(filePath, (uint)inStream.Length);
             bool compress = ShouldCompress(filePath, options);
             CompressAndAddFile(compress, inStream, tocEntryFromFilepath);
-            m_toc.Add(tocEntryFromFilepath);
+            // Nautilus: look for the last entry before adding the new one (whose offset is still unset, 0xFFFFFFFF),
+            // so files are laid out in the order they are added. Before, every new file got offset 0 and the data
+            // ended up in hash order, or in a mixed order once a file had been replaced.
             TOCEntry lastEntry = m_toc.GetLastEntry();
+            m_toc.Add(tocEntryFromFilepath);
             if (lastEntry == null)
                 tocEntryFromFilepath.DataOffset = 0U;
             else
@@ -1249,12 +1252,18 @@ namespace HomeTools.BARFramework
             });
             xmlWriter.WriteStartDocument();
             xmlWriter.WriteStartElement("manifest");
+            // Nautilus: folders and files in name order. A Hashtable's key order changes from run to run (.NET
+            // randomises string hashes per process), so the same files could give a different manifest and SHA1.
+            List<string> dirs = new List<string>();
             foreach (object obj in fileTree.Keys)
+                dirs.Add((string)obj);
+            dirs.Sort(StringComparer.Ordinal);
+            foreach (string text in dirs)
             {
-                string text = (string)obj;
                 xmlWriter.WriteStartElement("dir");
                 xmlWriter.WriteAttributeString("name", text);
-                List<string> list = (List<string>)fileTree[text];
+                List<string> list = new List<string>((List<string>)fileTree[text]);
+                list.Sort(StringComparer.Ordinal);
                 foreach (string value in list)
                 {
                     xmlWriter.WriteStartElement("file");

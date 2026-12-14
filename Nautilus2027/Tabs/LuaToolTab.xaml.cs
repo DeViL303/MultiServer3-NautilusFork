@@ -90,10 +90,6 @@ namespace Nautilus2027
                 int totalSuccessCount = 0;
                 int totalFailureCount = 0;
 
-                string compilerPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dependencies", "HomeLuaC.exe");
-
-
-
                 if (!isParseOnly && !Directory.Exists(Main._settings.LuacOutputDirectory))
                 {
                     Directory.CreateDirectory(Main._settings.LuacOutputDirectory);
@@ -116,7 +112,7 @@ namespace Nautilus2027
                         {
                             TemporaryMessageHelper.ShowTemporaryMessage(LUACompilerDragAreaText, $"Parsing {Path.GetFileName(file)}...", 1000);
 
-                            var (successCount, failureCount, parseResult) = await LUACompilerParseOnlyAsync(compilerPath, file, cancellationToken);
+                            var (successCount, failureCount, parseResult) = await LUACompilerParseOnlyAsync(file, cancellationToken);
                             totalSuccessCount += successCount;
                             totalFailureCount += failureCount;
                             AppendTextToLUATextBox(parseResult);
@@ -204,15 +200,6 @@ namespace Nautilus2027
                 Directory.CreateDirectory(outputDirectory);
             }
 
-            string compilerPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dependencies", "HomeLuaC.exe");
-
-
-            if (!File.Exists(compilerPath))
-            {
-                compileResult.AppendLine("Error: Compiler executable not found at " + compilerPath);
-                return compileResult.ToString();
-            }
-
             if (string.IsNullOrWhiteSpace(file) || file.TrimStart().StartsWith("--") || file.TrimStart().StartsWith("##"))
             {
                 return "";
@@ -253,51 +240,37 @@ namespace Nautilus2027
                     break;
             }
 
-            string arguments = $"-o \"{outputFileName}\" \"{file}\"";
-            if (stripDebug)
-            {
-                arguments = "-s " + arguments;
-            }
-
             compileResult.AppendLine($"-- Compiling: {Path.GetFileName(file)}...");
 
-            ProcessStartInfo startInfo = new ProcessStartInfo()
+            // Home's compiler is built in (Formats\HomeLuaCompiler.cs): byte for byte what HomeLuaC.exe writes
+            // a syntax error comes back as a result, not an exception (no exception crosses the task boundary)
+            try
             {
-                FileName = compilerPath,
-                Arguments = arguments,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-
-            using (Process process = new Process { StartInfo = startInfo })
-            {
-                process.Start();
-                await process.WaitForExitAsync();
-
-                if (cancellationToken.IsCancellationRequested)
+                var (compiled, error) = await Task.Run(() =>
                 {
-                    return ""; // Exit if cancellation is requested
-                }
-
-                string output = await process.StandardOutput.ReadToEndAsync();
-                string error = await process.StandardError.ReadToEndAsync();
-
-                if (File.Exists(outputFileName))
+                    Nautilus2027.Formats.HomeLuaCompiler.TryCompileFile(file, stripDebug, out byte[] bytes, out var err);
+                    return (bytes, err);
+                }, cancellationToken);
+                if (cancellationToken.IsCancellationRequested) return "";
+                if (compiled == null)
                 {
-                    string successMessage = $"-- Compile Success: '{outputFileName}' Created.";
-                    if (wasRenamed)
-                    {
-                        successMessage += " (Renamed)";
-                    }
-                    compileResult.AppendLine(successMessage);
+                    compileResult.AppendLine($"--- ERROR: Compiling '{Path.GetFileName(file)}' failed. at {error?.Short}");
                 }
                 else
                 {
-                    string formattedError = ProcessCompileLUAErrorMessage(error);
-                    compileResult.AppendLine($"--- ERROR: Compiling '{Path.GetFileName(file)}' failed. {formattedError}");
+                    File.WriteAllBytes(outputFileName, compiled);
+                    string successMessage = $"-- Compile Success: '{outputFileName}' Created.";
+                    if (wasRenamed) successMessage += " (Renamed)";
+                    compileResult.AppendLine(successMessage);
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                return "";
+            }
+            catch (Exception ex)
+            {
+                compileResult.AppendLine($"--- ERROR: Compiling '{Path.GetFileName(file)}' failed. {ex.Message}");
             }
 
             return compileResult.ToString();
@@ -321,64 +294,27 @@ namespace Nautilus2027
 
 
 
-        private async Task<(int successCount, int failureCount, string resultText)> LUACompilerParseOnlyAsync(string compilerPath, string file, CancellationToken cancellationToken)
+        private async Task<(int successCount, int failureCount, string resultText)> LUACompilerParseOnlyAsync(string file, CancellationToken cancellationToken)
         {
             Main.LogDebugInfo($"LUA Compilation to LUAC (Parse Only): Processing {file}");
 
-            int successCount = 0;
-            int failureCount = 0;
-            StringBuilder compileResults = new StringBuilder();
-
-            ProcessStartInfo startInfo = new ProcessStartInfo()
+            // parsed with the built-in copy of Home's compiler (an empty file is a valid, empty script)
+            string error;
+            try
             {
-                FileName = compilerPath,
-                Arguments = $"-p \"{file}\"",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-
-            using (Process process = new Process { StartInfo = startInfo })
-            {
-                process.Start();
-                await process.WaitForExitAsync();
-
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    return (0, 0, ""); // Exit if cancellation is requested
-                }
-
-                string output = await process.StandardOutput.ReadToEndAsync();
-                string error = await process.StandardError.ReadToEndAsync();
-
-                // Log the full error message for debugging purposes
-                if (!string.IsNullOrWhiteSpace(error))
-                {
-                    Main.LogDebugInfo($"LUA Compilation to LUAC (Parse Only): Error while parsing {file}: {error}");
-                }
-
-                string standardVersionMessage = "Playstation Home version of luac compiled at 14:36:10 on Jan 26 2009.";
-                string[] outputLines = output.Split(new[] { Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries);
-
-                if (outputLines.Length == 1 && outputLines[0].Trim() == standardVersionMessage && string.IsNullOrWhiteSpace(error))
-                {
-                    // Successful parsing
-                    successCount++;
-                    compileResults.AppendLine($"-- Parse Success: {Path.GetFileName(file)} No syntax errors found.");
-                }
-                else
-                {
-                    // Failure detected
-                    failureCount++;
-
-                    // Process error message to remove the full file path and shorten the message
-                    string shortErrorMessage = ProcessLUAPARSEErrorMessage(error);
-                    compileResults.AppendLine($"--- ERROR Parsing {Path.GetFileName(file)} {shortErrorMessage}");
-                }
+                error = await Task.Run(() =>
+                    Nautilus2027.Formats.HomeLuaCompiler.TryCompileFile(file, true, out _, out var err) ? null : err.Short, cancellationToken);
             }
+            catch (OperationCanceledException) { return (0, 0, ""); }
+            catch (Exception ex) { error = ex.Message; }
 
-            return (successCount, failureCount, compileResults.ToString());
+            if (cancellationToken.IsCancellationRequested) return (0, 0, "");
+
+            if (error == null)
+                return (1, 0, $"-- Parse Success: {Path.GetFileName(file)} No syntax errors found.{Environment.NewLine}");
+
+            Main.LogDebugInfo($"LUA Compilation to LUAC (Parse Only): Error while parsing {file}: {error}");
+            return (0, 1, $"--- ERROR Parsing {Path.GetFileName(file)} at {error}{Environment.NewLine}");
         }
 
 
@@ -411,9 +347,9 @@ namespace Nautilus2027
 
         private void LuaDragDropHandler(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
-                string[] droppedItems = (string[])e.Data.GetData(DataFormats.FileDrop);
+                string[] droppedItems = DropData.GetFiles(e.Data);
                 List<string> validFiles = new List<string>();
                 string message = string.Empty;
                 int displayTime = 2000; // Default to 2 seconds
@@ -613,54 +549,21 @@ namespace Nautilus2027
 
 
         // TAB 6: Logic for Decompiling LUAC to LUA
+        // Custom: Nautilus's own Home decompiler (Formats\HomeLuaRestore) on the built-in C# port of unluac (Formats\Unluac).
+        // Output is NAME.LUA; files where any function does not recompile to identical bytecode go to the CHECK subfolder.
 
         private bool isNewTask = true; // Flag to check if a new task has started
-        private string unluac122Path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dependencies", "unluac122.jar");
-        private string unluac2023Path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dependencies", "unluac_2023_12_24.jar");
-        private string unluacNETPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dependencies", "unluac.exe");
-        // Built-in decompiler (BackendProcess\LuaDecompiler); no external program needed.
-        private const string MetawormEngine = "builtin:metaworm";
-
-
-        private string currentUnluacJarPath = "";
-
-
-        // Event handlers for the radio buttons
-        private void LUACDecompilerRadioButtonMetaworm_Checked(object sender, RoutedEventArgs e)
-        {
-            currentUnluacJarPath = MetawormEngine;
-        }
-
-        private void LUACDecompilerRadioButtonUnluac122_Checked(object sender, RoutedEventArgs e)
-        {
-            currentUnluacJarPath = unluac122Path;
-        }
 
         private void LUACDecompilerRadioButtonUnluac2023_Checked(object sender, RoutedEventArgs e)
         {
-            currentUnluacJarPath = unluac2023Path;
+            // the only engine; kept so older layouts that still raise the event compile
         }
 
-        private void LUACDecompilerRadioButtonUnluacNET_Checked(object sender, RoutedEventArgs e)
-        {
-            currentUnluacJarPath = unluacNETPath;
-        }
-
-        // Modified LUACDecompilerExecuteButtonClick method
         private async void LUACDecompilerExecuteButtonClick(object sender, RoutedEventArgs e)
         {
             isNewTask = true;
             Main.LogDebugInfo("LUAC Decompilation to LUA: Process Started");
             TemporaryMessageHelper.ShowTemporaryMessage(LUACDecompilerDragAreaText, "Initializing...", 3000);
-
-            string unluacJarPath = currentUnluacJarPath;
-            bool isMetaworm = unluacJarPath.Equals(MetawormEngine);
-            if (!isMetaworm && !File.Exists(unluacJarPath) && !unluacJarPath.Equals(unluacNETPath))
-            {
-                Main.LogDebugInfo($"LUAC Decompilation to LUA: Error: {unluacJarPath} was not found.");
-                TemporaryMessageHelper.ShowTemporaryMessage(LUACDecompilerDragAreaText, $"Error: {unluacJarPath} was not found.", 3000);
-                return;
-            }
 
             if (!Directory.Exists(Main._settings.LuaOutputDirectory))
             {
@@ -677,22 +580,20 @@ namespace Nautilus2027
                     .Where(line => !line.TrimStart().StartsWith("--") && !line.TrimStart().StartsWith("##") && line.EndsWith(".luac", StringComparison.OrdinalIgnoreCase))
                     .ToArray();
 
-                int successCount = 0, failureCount = 0;
+                int successCount = 0, failureCount = 0, checkCount = 0;
 
                 foreach (string file in filePaths)
                 {
                     TemporaryMessageHelper.ShowTemporaryMessage(LUACDecompilerDragAreaText, $"Decompiling {Path.GetFileName(file)}...", 10000);
 
-                    var (isSuccess, message) =
-                        isMetaworm ? await DecompileLuacFileWithMetawormAsync(file) :
-                        unluacJarPath.Equals(unluacNETPath) ? await DecompileLuacFileWithExeAsync(file, unluacJarPath) :
-                        await DecompileLuacFileAsync(file, unluacJarPath);
+                    var (isSuccess, toCheck, message) = await DecompileLuacFileAsync(file);
 
                     AppendTextToLUACDecompilerTextBox(message);
 
                     if (isSuccess)
                     {
                         successCount++;
+                        if (toCheck) checkCount++;
                     }
                     else
                     {
@@ -700,7 +601,7 @@ namespace Nautilus2027
                     }
                 }
 
-                string summaryMessage = $"-- {successCount} file(s) decompiled successfully, {failureCount} file(s) failed/skipped.";
+                string summaryMessage = $"-- {successCount} file(s) decompiled ({successCount - checkCount} recompile identically, {checkCount} in CHECK), {failureCount} file(s) failed/skipped.";
                 AppendTextToLUACDecompilerTextBox(summaryMessage);
                 Main.LogDebugInfo($"LUAC Decompilation to LUA: {summaryMessage}");
                 TemporaryMessageHelper.ShowTemporaryMessage(LUACDecompilerDragAreaText, summaryMessage, 6000);
@@ -712,224 +613,64 @@ namespace Nautilus2027
             }
         }
 
-
-        private async Task<(bool isSuccess, string message)> DecompileLuacFileWithMetawormAsync(string inputFile)
+        /// <summary>Output path NAME.LUA in <paramref name="dir"/>, following the overwrite setting; null = skip.</summary>
+        private static string LuaOutputPath(string dir, string inputFile, out bool renamed)
         {
-            Main.LogDebugInfo($"LUAC Decompilation (Metaworm): Starting decompilation for {inputFile}");
-
-            string outputFileName = Path.Combine(Main._settings.LuaOutputDirectory, Path.GetFileNameWithoutExtension(inputFile) + ".lua");
-            bool renamed = false;
-
+            renamed = false;
+            string name = Path.GetFileNameWithoutExtension(inputFile);
+            string outputFileName = Path.Combine(dir, name + ".LUA");
             switch (Main._settings.FileOverwriteBehavior)
             {
                 case OverwriteBehavior.Rename:
                     int counter = 1;
                     while (File.Exists(outputFileName))
                     {
-                        outputFileName = Path.Combine(Main._settings.LuaOutputDirectory, $"{Path.GetFileNameWithoutExtension(inputFile)}_{counter:D2}.lua");
+                        outputFileName = Path.Combine(dir, $"{name}_{counter:D2}.LUA");
                         counter++;
                         renamed = true;
                     }
                     break;
                 case OverwriteBehavior.Skip:
-                    if (File.Exists(outputFileName))
-                    {
-                        Main.LogDebugInfo($"LUAC Decompilation: SKIPPED '{inputFile}' because '{outputFileName}' already exists.");
-                        return (false, $"-- SKIPPED: {Path.GetFileName(inputFile)} output already exists - See settings to change");
-                    }
+                    if (File.Exists(outputFileName)) return null;
                     break;
             }
-
-            try
-            {
-                byte[] bytecode = await File.ReadAllBytesAsync(inputFile);
-                string source = await LuaDecompiler.Luadec.DecompileAsync(bytecode, TimeSpan.FromSeconds(15));
-                await File.WriteAllTextAsync(outputFileName, source);
-
-                bool partial = source.Contains("-- luadec: could not decompile");
-                Main.LogDebugInfo($"LUAC Decompilation (Metaworm): Decompiled {inputFile} to {outputFileName}" + (partial ? " (some functions could not be decompiled)" : ""));
-                return (true, $"-- Success: Decompiled '{Path.GetFileName(inputFile)}' to '{outputFileName}'"
-                    + (renamed ? " (Renamed)" : "")
-                    + (partial ? " - some functions could not be decompiled, see comments in the file." : "."));
-            }
-            catch (Exception ex)
-            {
-                Main.LogDebugInfo($"LUAC Decompilation (Metaworm): Failed for {inputFile}: {ex.Message}");
-                return (false, $"--- ERROR: Decompiling '{Path.GetFileName(inputFile)}' failed. Error: {ex.Message}");
-            }
+            return outputFileName;
         }
 
-        private async Task<(bool isSuccess, string message)> DecompileLuacFileWithExeAsync(string inputFile, string unluacExePath)
+        // Stripped .luac files get their local-variable table inferred from the bytecode before unluac runs (structured Lua
+        // instead of register-by-register code and goto); the result is recompiled with Home's compiler and compared
+        // function by function (Formats\HomeLuaRestore.cs).
+        private async Task<(bool isSuccess, bool toCheck, string message)> DecompileLuacFileAsync(string inputFile)
         {
-            Main.LogDebugInfo($"LUAC Decompilation: Starting decompilation for {inputFile}");
-
-            string baseOutputFileName = Path.Combine(Main._settings.LuaOutputDirectory, Path.GetFileNameWithoutExtension(inputFile) + ".lua");
-            string outputFileName = baseOutputFileName;
-            bool renamed = false;
-
-            switch (Main._settings.FileOverwriteBehavior)
+            Main.LogDebugInfo($"LUAC Decompilation (Custom): Starting {inputFile}");
+            string deps = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dependencies");
+            var options = new Nautilus2027.Formats.HomeLuaRestore.Options
             {
-                case OverwriteBehavior.Rename:
-                    int counter = 1;
-                    while (File.Exists(outputFileName))
-                    {
-                        outputFileName = Path.Combine(Main._settings.LuaOutputDirectory, $"{Path.GetFileNameWithoutExtension(inputFile)}_{counter:D2}.lua");
-                        counter++;
-                        renamed = true;
-                    }
-                    break;
-                case OverwriteBehavior.Skip:
-                    if (File.Exists(outputFileName))
-                    {
-                        Main.LogDebugInfo($"LUAC Decompilation: SKIPPED '{inputFile}' because '{outputFileName}' already exists.");
-                        return (false, $"-- SKIPPED: {Path.GetFileName(inputFile)} output already exists - See settings to change");
-                    }
-                    break;
-                case OverwriteBehavior.Overwrite:
-                default:
-                    break;
-            }
-
-            ProcessStartInfo startInfo = new ProcessStartInfo
-            {
-                FileName = unluacExePath,
-                Arguments = $"\"{inputFile}\" \"{outputFileName}\"",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
+                HomeLuac = null,   // proof uses the built-in copy of Home's compiler
+                // optional: unluac-cli.exe from https://github.com/x3zvawq/unluac-rs/releases, used for functions unluac gets wrong
+                UnluacRsCli = File.Exists(Path.Combine(deps, "unluac-cli.exe")) ? Path.Combine(deps, "unluac-cli.exe") : null,
+                Log = line => Main.LogDebugInfo("LUAC Decompilation (restore): " + line.Trim())
             };
-
-            try
+            var result = await Task.Run(() => Nautilus2027.Formats.HomeLuaRestore.Restore(inputFile, options));
+            if (!result.Success)
             {
-                using (Process process = new Process { StartInfo = startInfo })
-                {
-                    process.Start();
-                    bool exited = await Task.Run(() => process.WaitForExit(3000)); // 3-second timeout
-
-                    if (!exited)
-                    {
-                        process.Kill();
-                        Main.LogDebugInfo($"LUAC Decompilation: Timeout occurred for {inputFile}");
-                        return (false, $"--- ERROR: Decompilation timed out for '{Path.GetFileName(inputFile)}'.");
-                    }
-
-                    string output = await process.StandardOutput.ReadToEndAsync();
-                    string error = await process.StandardError.ReadToEndAsync();
-
-                    if (process.ExitCode == 0)
-                    {
-                        // Check if the output file exists
-                        if (File.Exists(outputFileName))
-                        {
-                            Main.LogDebugInfo($"LUAC Decompilation: Successfully decompiled {inputFile} to {outputFileName}");
-                            return (true, $"-- Success: Decompiled '{Path.GetFileName(inputFile)}' to '{outputFileName}'" + (renamed ? " (Renamed)." : "."));
-                        }
-                        else
-                        {
-                            Main.LogDebugInfo($"LUAC Decompilation: Output file '{outputFileName}' not found after decompilation for {inputFile}");
-                            return (false, $"--- ERROR: Output file '{outputFileName}' not found after decompilation.");
-                        }
-                    }
-                    else
-                    {
-                        Main.LogDebugInfo($"LUAC Decompilation: Decompilation failed for {inputFile}");
-                        return (false, $"--- ERROR: Decompiling '{Path.GetFileName(inputFile)}' failed. Error: {error}");
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Main.LogDebugInfo($"LUAC Decompilation: Exception occurred for {inputFile}: {ex.Message}");
-                return (false, $"--- ERROR: Exception while decompiling '{Path.GetFileName(inputFile)}'. Exception: {ex.Message}");
-            }
-        }
-
-
-
-        private async Task<(bool isSuccess, string message)> DecompileLuacFileAsync(string inputFile, string unluacJarPath)
-        {
-            Main.LogDebugInfo($"LUAC Decompilation: Starting decompilation for {inputFile}");
-
-            string baseOutputFileName = Path.Combine(Main._settings.LuaOutputDirectory, Path.GetFileNameWithoutExtension(inputFile) + ".lua");
-            string outputFileName = baseOutputFileName;
-            bool renamed = false;
-
-            switch (Main._settings.FileOverwriteBehavior)
-            {
-                case OverwriteBehavior.Rename:
-                    int counter = 1;
-                    while (File.Exists(outputFileName))
-                    {
-                        outputFileName = Path.Combine(Main._settings.LuaOutputDirectory, $"{Path.GetFileNameWithoutExtension(inputFile)}_{counter:D2}.lua");
-                        counter++;
-                        renamed = true;
-                    }
-                    break;
-                case OverwriteBehavior.Skip:
-                    if (File.Exists(outputFileName))
-                    {
-                        return (false, $"-- Decompiling: {Path.GetFileName(inputFile)}... Skipped '{outputFileName}' already exists.");
-                    }
-                    break;
-                case OverwriteBehavior.Overwrite:
-                default:
-                    break;
+                Main.LogDebugInfo($"LUAC Decompilation (Custom): Failed for {inputFile}: {result.Error}");
+                return (false, false, $"--- ERROR: Decompiling '{Path.GetFileName(inputFile)}' failed: {result.Error}");
             }
 
-            ProcessStartInfo startInfo = new ProcessStartInfo
-            {
-                FileName = "java",
-                Arguments = $"-jar \"{unluacJarPath}\" \"{inputFile}\"",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-
-            try
-            {
-                using (Process process = new Process { StartInfo = startInfo })
-                {
-                    process.Start();
-                    bool exited = await Task.Run(() => process.WaitForExit(2000)); // 1-second timeout
-
-                    if (!exited)
-                    {
-                        process.Kill();
-                        Main.LogDebugInfo($"LUAC Decompilation: Timeout occurred for {inputFile}");
-                        return (false, $"--- ERROR: Decompilation timed out for '{Path.GetFileName(inputFile)}'.");
-                    }
-
-                    string output = await process.StandardOutput.ReadToEndAsync();
-                    string error = await process.StandardError.ReadToEndAsync();
-
-                    if (process.ExitCode == 0 && !string.IsNullOrWhiteSpace(output))
-                    {
-                        await File.WriteAllTextAsync(outputFileName, output);
-                        if (File.Exists(outputFileName))
-                        {
-                            Main.LogDebugInfo($"LUAC Decompilation: Successfully decompiled {inputFile} to {outputFileName}");
-                            return (true, $"-- Success: Decompiled '{Path.GetFileName(inputFile)}' to '{outputFileName}'" + (renamed ? " (Renamed)." : "."));
-                        }
-                        else
-                        {
-                            Main.LogDebugInfo($"LUAC Decompilation: Output file not found after decompilation for {inputFile}");
-                            return (false, $"--- ERROR: Output file '{outputFileName}' not found after decompilation.");
-                        }
-                    }
-                    else
-                    {
-                        Main.LogDebugInfo($"LUAC Decompilation: Decompilation failed for {inputFile}");
-                        return (false, $"--- ERROR: Decompiling '{Path.GetFileName(inputFile)}' failed. Error: {error}");
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Main.LogDebugInfo($"LUAC Decompilation: Exception occurred for {inputFile}: {ex.Message}");
-                return (false, $"--- ERROR: Exception while decompiling '{Path.GetFileName(inputFile)}'. Exception: {ex.Message}");
-            }
+            // anything not proven identical (or not checked at all) goes to CHECK next to the proven files
+            bool toCheck = !result.Verified || result.Differing.Count > 0;
+            string dir = toCheck ? Path.Combine(Main._settings.LuaOutputDirectory, "CHECK") : Main._settings.LuaOutputDirectory;
+            Directory.CreateDirectory(dir);
+            string outputFileName = LuaOutputPath(dir, inputFile, out bool renamed);
+            if (outputFileName == null)
+                return (false, false, $"-- Decompiling: {Path.GetFileName(inputFile)}... Skipped, '{Path.GetFileNameWithoutExtension(inputFile)}.LUA' already exists.");
+            await File.WriteAllBytesAsync(outputFileName, result.Source);
+            Main.LogDebugInfo($"LUAC Decompilation (Custom): {inputFile} -> {outputFileName}: {result.Summary}");
+            string status = !result.Verified ? " Not verified (Home compiler not found)." : result.Differing.Count == 0 ? " Verified identical." : $" {result.Identical}/{result.Functions} functions verified identical.";
+            string detail = result.Differing.Count == 0 ? "" : Environment.NewLine + $"   check by hand: {string.Join(", ", result.Differing.Take(12))}{(result.Differing.Count > 12 ? ", ..." : "")}"
+                + (result.Unverified > 0 ? $" ({result.Unverified} unstructured jump(s) commented out, marked NAUTILUS-UNVERIFIED)" : "");
+            return (true, toCheck, $"-- Success: Decompiled '{Path.GetFileName(inputFile)}' to '{outputFileName}'" + (renamed ? " (Renamed)." : ".") + status + detail);
         }
 
 
@@ -962,9 +703,9 @@ namespace Nautilus2027
 
         private void LuacDragDropHandler(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
-                string[] droppedItems = (string[])e.Data.GetData(DataFormats.FileDrop);
+                string[] droppedItems = DropData.GetFiles(e.Data);
                 List<string> validFiles = new List<string>();
                 string message = string.Empty;
                 int displayTime = 2000; // Default to 2 seconds

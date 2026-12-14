@@ -254,7 +254,7 @@ namespace Nautilus2027
             new OutputFolderRow { Label = "EFX / PROBE:", Tab = "EFX_PROBE", Tools = "EFX (and EFX\\Scenes), PROBE", Get = s => s.EfxOutputRoot, Set = (s, v) => s.EfxOutputRoot = v },
             new OutputFolderRow { Label = "AGF / RIG:", Tab = "AGF_RIG", Tools = "AGF, RIG", Get = s => s.AgfRigOutputRoot, Set = (s, v) => s.AgfRigOutputRoot = v },
             new OutputFolderRow { Label = "Catalogue:", Tab = "Catalogue", Tools = "Downloads", Get = s => s.CatalogueOutputRoot, Set = (s, v) => s.CatalogueOutputRoot = v },
-            new OutputFolderRow { Label = "Media:", Tab = "Media", Tools = "Video, Audio", Get = s => s.MediaOutputRoot, Set = (s, v) => s.MediaOutputRoot = v },
+            new OutputFolderRow { Label = "Soundbank:", Tab = "Soundbank", Tools = "Packed, Unpacked", Get = s => s.SoundbankOutputRoot, Set = (s, v) => s.SoundbankOutputRoot = v },
         };
 
         private void BuildOutputFolderRows(AppSettings settings)

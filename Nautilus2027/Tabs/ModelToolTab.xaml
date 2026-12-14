@@ -28,16 +28,16 @@
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="10,7,0,5">
                     <TextBlock Text="MDL (HM):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"
                                ToolTip="The current Home model type (HM, versions 1.01 to 1.04). An old MR04 model as input is upgraded."/>
-                    <RadioButton x:Name="ModelTargetMDL" GroupName="ModelTarget" Tag="MDL" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="ModelTargetRadio_Checked"/>
-                    <TextBlock Text="MDL (MR04-GDC):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"
+                    <RadioButton x:Name="ModelTargetMDL" ToolTip="Convert to MDL (HM), the current Home model type. Choose the HM version on the right." GroupName="ModelTarget" Tag="MDL" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="ModelTargetRadio_Checked"/>
+                    <TextBlock Text="MDL (MR04 GDC):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"
                                ToolTip="The older HDK's model type (as THE_HUB.MDL), for static models. An HM model as input is written as MR04."/>
-                    <RadioButton x:Name="ModelTargetMDLMR04" GroupName="ModelTarget" Tag="MDL_MR04" Style="{StaticResource ModernRadioButtonStyle}" Checked="ModelTargetRadio_Checked"/>
+                    <RadioButton x:Name="ModelTargetMDLMR04" ToolTip="Convert to MDL (MR04 GDC), the older HDK model type used by THE_HUB.MDL. Static models only." GroupName="ModelTarget" Tag="MDL_MR04" Style="{StaticResource ModernRadioButtonStyle}" Checked="ModelTargetRadio_Checked"/>
                     <TextBlock Text="GLB:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="ModelTargetGLB" GroupName="ModelTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="ModelTargetRadio_Checked"/>
+                    <RadioButton x:Name="ModelTargetGLB" ToolTip="Convert to GLB (binary glTF) with meshes, materials and textures, for Blender and most 3D tools." GroupName="ModelTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="ModelTargetRadio_Checked"/>
                     <TextBlock Text="FBX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="ModelTargetFBX" GroupName="ModelTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="ModelTargetRadio_Checked"/>
+                    <RadioButton x:Name="ModelTargetFBX" ToolTip="Convert to FBX with meshes, materials and textures." GroupName="ModelTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="ModelTargetRadio_Checked"/>
                     <TextBlock Text="OBJ:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="ModelTargetOBJ" GroupName="ModelTarget" Tag="OBJ" Style="{StaticResource ModernRadioButtonStyle}" Checked="ModelTargetRadio_Checked"/>
+                    <RadioButton x:Name="ModelTargetOBJ" ToolTip="Convert to OBJ (with MTL and textures): geometry and materials only." GroupName="ModelTarget" Tag="OBJ" Style="{StaticResource ModernRadioButtonStyle}" Checked="ModelTargetRadio_Checked"/>
                 </StackPanel>
                 <!-- Model options -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,2">
@@ -68,7 +68,7 @@
                 </StackPanel>
 
                 <!-- Text Area: one row shorter, so its bottom stays where it was -->
-                <TextBox x:Name="MDLToolTextBox" local:FileDrop.Handler="MdlDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="447" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="MDLToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="MdlDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="447" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
             <!-- Right Side: collision conversion (collision files, or models to collision) -->
@@ -82,18 +82,18 @@
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="10,7,0,5">
                     <TextBlock Text="HKX (5.0):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"
                                ToolTip="Home's Havok 5.0.0 collision. A Havok 3.3 file or JSON as input is upgraded: MOPP mesh bodies stay meshes with the same triangles, MOPP code is regenerated."/>
-                    <RadioButton x:Name="CollisionTargetHKX" GroupName="CollisionTarget" Tag="HKX" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
-                    <TextBlock Text="HKX (3.3-GDC):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"
+                    <RadioButton x:Name="CollisionTargetHKX" ToolTip="Convert to HKX (5.0), Home&#x27;s Havok 5.0.0 collision. Models are turned into collision at the Complexity chosen." GroupName="CollisionTarget" Tag="HKX" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
+                    <TextBlock Text="HKX (3.3 GDC):" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"
                                ToolTip="The older Havok 3.3.0 collision (as THE_HUB.HKX). A 5.0 file, JSON or model as input is written as native 3.3 MOPP mesh bodies with the same triangles; convex and primitive shapes become closed meshes."/>
-                    <RadioButton x:Name="CollisionTargetHKX33" GroupName="CollisionTarget" Tag="HKX33" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
+                    <RadioButton x:Name="CollisionTargetHKX33" ToolTip="Convert to HKX (3.3 GDC), the older Havok 3.3.0 collision used by THE_HUB.HKX." GroupName="CollisionTarget" Tag="HKX33" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
                     <TextBlock Text="GLB:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="CollisionTargetGLB" GroupName="CollisionTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
+                    <RadioButton x:Name="CollisionTargetGLB" ToolTip="Export the collision geometry to GLB, to view or edit in Blender." GroupName="CollisionTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
                     <TextBlock Text="FBX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="CollisionTargetFBX" GroupName="CollisionTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
+                    <RadioButton x:Name="CollisionTargetFBX" ToolTip="Export the collision geometry to FBX." GroupName="CollisionTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
                     <TextBlock Text="OBJ:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="CollisionTargetOBJ" GroupName="CollisionTarget" Tag="OBJ" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
+                    <RadioButton x:Name="CollisionTargetOBJ" ToolTip="Export the collision geometry to OBJ." GroupName="CollisionTarget" Tag="OBJ" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
                     <TextBlock Text="JSON:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="CollisionTargetJSON" GroupName="CollisionTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
+                    <RadioButton x:Name="CollisionTargetJSON" ToolTip="Export the collision to JSON. Converting it back with the same HKX version gives the original file byte for byte." GroupName="CollisionTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="CollisionTargetRadio_Checked"/>
                 </StackPanel>
                 <!-- Collision options -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,2">
@@ -119,7 +119,7 @@
                 </StackPanel>
 
                 <!-- Text Area: one row shorter, so its bottom stays where it was -->
-                <TextBox x:Name="HKXToolTextBox" local:FileDrop.Handler="HkxDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="447" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="HKXToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="HkxDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="447" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
         </Grid>
     </StackPanel>

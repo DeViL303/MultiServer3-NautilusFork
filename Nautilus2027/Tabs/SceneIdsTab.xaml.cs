@@ -148,9 +148,9 @@ namespace Nautilus2027
             // Attached to nested elements and to the tab header too; handle each drop once.
             e.Handled = true;
 
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
-                string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
+                string[] files = DropData.GetFiles(e.Data);
                 StringBuilder inputText = new StringBuilder();
 
                 foreach (string file in files)

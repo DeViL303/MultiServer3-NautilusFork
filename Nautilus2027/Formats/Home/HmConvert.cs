@@ -31,7 +31,7 @@ namespace Nautilus2027.Formats.Home
         /// <summary>Largest texture side in pixels; 0 = keep the source size.</summary>
         public int MaxSize;
         public bool FlipNormalGreen;
-        /// <summary>generate (flat normal / spec maps) | placeholder (generic shared textures)</summary>
+        /// <summary>generate (flat normal map) | placeholder (generic shared textures). A missing specular map always uses Home's placeholder_s.dds.</summary>
         public string MissingMaps = "generate";
         public double SmoothAngle = 60;
         public bool DoubleSided = true;
@@ -298,10 +298,7 @@ namespace Nautilus2027.Formats.Home
                     {
                         m.Slots[slot] = Add(new PlannedTexture { Key = "flat_n", Kind = "solid", Colour = new byte[] { 128, 128, 255, 255 }, Role = slot, FileName = SafeFileName(s.ModelName + "_flat_n.dds") });
                     }
-                    else if (s.MissingMaps == "generate" && slot == "specularMap")
-                    {
-                        m.Slots[slot] = Add(new PlannedTexture { Key = "flat_s", Kind = "solid", Colour = new byte[] { 40, 40, 40, 255 }, Role = slot, FileName = SafeFileName(s.ModelName + "_flat_s.dds") });
-                    }
+                    // no specular map: Home's own placeholder_s.dds (black: no shine), as Home's own models do
                     else m.Slots[slot] = null;   // generic placeholder path
                 }
             }
@@ -453,6 +450,7 @@ namespace Nautilus2027.Formats.Home
                 {
                     img = RgbaImage.Solid(4, 4, t.Colour);
                 }
+
                 else
                 {
                     img = image(t.Image);

@@ -77,7 +77,9 @@ namespace Nautilus2027
 
             // Check for zero-byte files
             FileInfo fileInfo = new FileInfo(file);
-            if (fileInfo.Length == 0 && !allowedZeroByteFiles.Contains(fileInfo.Name.ToUpper()))
+            // an empty Lua script is valid (several official ones are empty on purpose)
+            if (fileInfo.Length == 0 && !allowedZeroByteFiles.Contains(fileInfo.Name.ToUpper())
+                && !fileInfo.Extension.Equals(".lua", StringComparison.OrdinalIgnoreCase))
             {
                 LogResult(file, $"WARNING: 0 Byte File");
                 return; // Skip further validation for this zero byte file unless it's allowed to be zero bytes
@@ -561,33 +563,13 @@ namespace Nautilus2027
 
         private (bool, string) VerifyLuaFile(string filePath)
         {
+            // parsed with the built-in copy of Home's compiler (Formats\HomeLuaCompiler.cs); an empty file is a valid script
             try
             {
-                string exePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dependencies", "homeluac.exe");
-                using (var process = new Process())
-                {
-                    process.StartInfo = new ProcessStartInfo(exePath, $"-p \"{filePath}\"")
-                    {
-                        RedirectStandardError = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    };
-                    process.Start();
-                    process.WaitForExit();
-
-                    var errorOutput = process.StandardError.ReadToEnd().Trim();
-                    bool isValid = string.IsNullOrEmpty(errorOutput);
-
-                    // Directly log within this method only if needed based on specific use case
-                    if (!isValid)
-                    {
-                        // Formatting the error to be more concise
-                        string formattedError = FormatLuaError(errorOutput);
-                        LogResult(filePath, $"WARNING: Lua Validation Failed: {formattedError}");
-                    }
-
-                    return (isValid, errorOutput);
-                }
+                if (Nautilus2027.Formats.HomeLuaCompiler.TryCompileFile(filePath, true, out _, out var err))
+                    return (true, "");
+                LogResult(filePath, $"WARNING: Lua Validation Failed: {err.Short}");
+                return (false, err.Message);
             }
             catch (Exception ex)
             {

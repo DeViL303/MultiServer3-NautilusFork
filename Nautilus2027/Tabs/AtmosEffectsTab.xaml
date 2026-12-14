@@ -27,13 +27,13 @@
                 <!-- Output format -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="10,7,0,5">
                     <TextBlock Text="ATMOS:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="AtmosTargetATMOS" GroupName="AtmosTarget" Tag="ATMOS" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="AtmosTargetRadio_Checked"/>
+                    <RadioButton x:Name="AtmosTargetATMOS" ToolTip="Convert to ATMOS (with its CDATA): a scene&#x27;s sky, sun, fog and clouds." GroupName="AtmosTarget" Tag="ATMOS" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="AtmosTargetRadio_Checked"/>
                     <TextBlock Text="GLB:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="AtmosTargetGLB" GroupName="AtmosTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="AtmosTargetRadio_Checked"/>
+                    <RadioButton x:Name="AtmosTargetGLB" ToolTip="Export the sky to GLB: sky dome, sun and every cloud sprite as a card, to edit in Blender. Keep the .atmos.json beside it to convert back." GroupName="AtmosTarget" Tag="GLB" Style="{StaticResource ModernRadioButtonStyle}" Checked="AtmosTargetRadio_Checked"/>
                     <TextBlock Text="FBX:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="AtmosTargetFBX" GroupName="AtmosTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="AtmosTargetRadio_Checked"/>
+                    <RadioButton x:Name="AtmosTargetFBX" ToolTip="Export the sky to FBX: sky dome, sun and every cloud sprite as a card. Keep the .atmos.json beside it to convert back." GroupName="AtmosTarget" Tag="FBX" Style="{StaticResource ModernRadioButtonStyle}" Checked="AtmosTargetRadio_Checked"/>
                     <TextBlock Text="JSON:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="AtmosTargetJSON" GroupName="AtmosTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="AtmosTargetRadio_Checked"/>
+                    <RadioButton x:Name="AtmosTargetJSON" ToolTip="Export every sky setting to JSON. Converts back exactly." GroupName="AtmosTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="AtmosTargetRadio_Checked"/>
                 </StackPanel>
                 <!-- Options -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,2">
@@ -52,7 +52,7 @@
                 </StackPanel>
 
                 <!-- Text Area: one row shorter, so its bottom stays where it was -->
-                <TextBox x:Name="ATMOSToolTextBox" local:FileDrop.Handler="AtmosDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="ATMOSToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="AtmosDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
             <!-- Right Side: cloud sprite data -->
@@ -65,13 +65,13 @@
                 <!-- Output format -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="10,7,0,5">
                     <TextBlock Text="CDATA:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="CdataTargetCDATA" GroupName="CdataTarget" Tag="CDATA" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="CdataTargetRadio_Checked"/>
+                    <RadioButton x:Name="CdataTargetCDATA" ToolTip="Convert to CDATA (and ATMOS): the cloud sprites of a sky. Keep the sky&#x27;s .ATMOS beside the file." GroupName="CdataTarget" Tag="CDATA" IsChecked="True" Style="{StaticResource ModernRadioButtonStyle}" Checked="CdataTargetRadio_Checked"/>
                     <TextBlock Text="JSON:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="CdataTargetJSON" GroupName="CdataTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="CdataTargetRadio_Checked"/>
+                    <RadioButton x:Name="CdataTargetJSON" ToolTip="Export the cloud sprites to JSON, one sprite per entry in world positions." GroupName="CdataTarget" Tag="JSON" Style="{StaticResource ModernRadioButtonStyle}" Checked="CdataTargetRadio_Checked"/>
                     <TextBlock Text="CSV:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="CdataTargetCSV" GroupName="CdataTarget" Tag="CSV" Style="{StaticResource ModernRadioButtonStyle}" Checked="CdataTargetRadio_Checked"/>
+                    <RadioButton x:Name="CdataTargetCSV" ToolTip="Export the cloud sprites to CSV (one row per sprite), to edit in a spreadsheet." GroupName="CdataTarget" Tag="CSV" Style="{StaticResource ModernRadioButtonStyle}" Checked="CdataTargetRadio_Checked"/>
                     <TextBlock Text="PLY:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Margin="5,5,5,5" Foreground="White" VerticalAlignment="Center"/>
-                    <RadioButton x:Name="CdataTargetPLY" GroupName="CdataTarget" Tag="PLY" Style="{StaticResource ModernRadioButtonStyle}" Checked="CdataTargetRadio_Checked"/>
+                    <RadioButton x:Name="CdataTargetPLY" ToolTip="Export the cloud sprites to PLY, a point cloud for Blender, MeshLab or CloudCompare." GroupName="CdataTarget" Tag="PLY" Style="{StaticResource ModernRadioButtonStyle}" Checked="CdataTargetRadio_Checked"/>
                 </StackPanel>
                 <!-- Options -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,2">
@@ -90,7 +90,7 @@
                 </StackPanel>
 
                 <!-- Text Area: one row shorter, so its bottom stays where it was -->
-                <TextBox x:Name="CDATAToolTextBox" local:FileDrop.Handler="CdataDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="CDATAToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="CdataDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
         </Grid>

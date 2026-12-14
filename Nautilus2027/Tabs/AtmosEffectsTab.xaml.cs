@@ -36,8 +36,8 @@ namespace Nautilus2027
 
         private void AtmosDragDropHandler(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
-                FileListTools.AddFilesOrObjects((string[])e.Data.GetData(DataFormats.FileDrop), AtmosExtensions, ATMOSToolTextBox, ATMOSToolDragAreaText, "ATMOS Converter", AtmosEfxConverter.AcceptsAtmos);
+            if (DropData.HasFiles(e.Data))
+                FileListTools.AddFilesOrObjects(DropData.GetFiles(e.Data), AtmosExtensions, ATMOSToolTextBox, ATMOSToolDragAreaText, "ATMOS Converter", AtmosEfxConverter.AcceptsAtmos);
         }
 
         private void ClickToBrowseAtmosHandler(object sender, MouseButtonEventArgs e) =>
@@ -72,8 +72,8 @@ namespace Nautilus2027
 
         private void CdataDragDropHandler(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
-                FileListTools.AddFilesOrObjects((string[])e.Data.GetData(DataFormats.FileDrop), CdataExtensions, CDATAToolTextBox, CDATAToolDragAreaText, "CDATA Converter", AtmosEfxConverter.AcceptsCdata);
+            if (DropData.HasFiles(e.Data))
+                FileListTools.AddFilesOrObjects(DropData.GetFiles(e.Data), CdataExtensions, CDATAToolTextBox, CDATAToolDragAreaText, "CDATA Converter", AtmosEfxConverter.AcceptsCdata);
         }
 
         private void ClickToBrowseCdataHandler(object sender, MouseButtonEventArgs e) =>

@@ -29,9 +29,9 @@
 
                 <StackPanel Orientation="Horizontal" Margin="5" HorizontalAlignment="Center">
                     <TextBlock Text="Append SHA1 to Filenames:" Style="{StaticResource SceneIdTextBlockStyle}"/>
-                    <CheckBox x:Name="CDSAddSHA1CheckBox" Style="{StaticResource ModernToggleSwitchStyle}"/>
+                    <CheckBox x:Name="CDSAddSHA1CheckBox" ToolTip="Add the original file&#x27;s SHA1 (the decryption key) to each output file name." Style="{StaticResource ModernToggleSwitchStyle}"/>
                     <TextBlock Text="Rename for CDN:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="0,5,0,5" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="CDSRenameForCDNCheckBox" Style="{StaticResource ModernToggleSwitchStyle}" />
+                    <CheckBox x:Name="CDSRenameForCDNCheckBox" ToolTip="Rename inputs named UUID.odc or UUID_T045.odc to the CDN layout, e.g. Objects/UUID/object_T045.odc." Style="{StaticResource ModernToggleSwitchStyle}" />
                 </StackPanel>
 
                 <!-- Buttons -->
@@ -41,7 +41,7 @@
                 </StackPanel>
 
                 <!-- Text Area -->
-                <TextBox x:Name="CDSEncrypterTextBox" local:FileDrop.Handler="CDSEncrypterDragDropHandler" Margin="0,15,0,0" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="CDSEncrypterTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="CDSEncrypterTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The SDC / ODC / XML files to encrypt: drag them onto the drop area above or here. Progress is logged here too. Double-click to open the output folder." local:FileDrop.Handler="CDSEncrypterDragDropHandler" Margin="0,15,0,0" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="CDSEncrypterTextBox_MouseDoubleClick"/>
             </StackPanel>
 
             <!-- Right Side: CDS Decrypter -->
@@ -54,7 +54,7 @@
                 <!-- SHA1 TextBox -->
                 <StackPanel Orientation="Horizontal" Margin="5" HorizontalAlignment="Center">
                     <TextBlock Text="Original SHA1 (Optional):" Style="{StaticResource Sha1TextBlockStyle}"/>
-                    <TextBox x:Name="CDSDecrypterSha1TextBox" Style="{StaticResource Sha1TextBoxStyle}" Width="330" MaxLength="40"/>
+                    <TextBox x:Name="CDSDecrypterSha1TextBox" ToolTip="Optional SHA1 of the original file. Only needed for the rare files whose header isn&#x27;t one of the usual ones; it overrides a SHA1 in the file name." Style="{StaticResource Sha1TextBoxStyle}" Width="330" MaxLength="40"/>
                 </StackPanel>
 
                 <!-- Buttons -->
@@ -64,7 +64,7 @@
                 </StackPanel>
 
                 <!-- Text Area -->
-                <TextBox x:Name="CDSDecrypterTextBox" local:FileDrop.Handler="CDSDecrypterDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="CDSDecrypterTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="CDSDecrypterTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The encrypted files to decrypt: drag them onto the drop area above or here. Progress is logged here too. Double-click to open the output folder." local:FileDrop.Handler="CDSDecrypterDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="CDSDecrypterTextBox_MouseDoubleClick"/>
             </StackPanel>
         </Grid>
     </StackPanel>

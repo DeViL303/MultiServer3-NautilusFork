@@ -186,9 +186,9 @@ namespace Nautilus2027
             // Attached to nested elements and to the tab header too; handle each drop once.
             e.Handled = true;
 
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (DropData.HasFiles(e.Data))
             {
-                string[] droppedObjects = (string[])e.Data.GetData(DataFormats.FileDrop);
+                string[] droppedObjects = DropData.GetFiles(e.Data);
                 StringBuilder outputText = new StringBuilder();
                 HashSet<string> uniquePaths = new HashSet<string>();
 

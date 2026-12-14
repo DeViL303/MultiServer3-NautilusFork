@@ -18,9 +18,9 @@ namespace Nautilus2027
 {
     /// <summary>
     /// 3D preview of models and collisions (WPF Viewport3D, no extra packages).
-    /// Mouse: left-drag orbit, right / middle-drag pan, wheel zoom. Keys: W/S forward / back, A/D strafe, arrows strafe
-    /// left / right and up / down, Q/E down / up, J/L and I/K turn, Shift faster, Ctrl slower, R or Home reset, T textures,
-    /// B back faces, G grid.
+    /// Mouse: left-drag looks around from where the camera stands, right / middle-drag pan, wheel zoom. Keys: W/S forward /
+    /// back, A/D strafe, arrows strafe left / right and up / down, Q/E down / up (moving starts slow and builds to full speed
+    /// over 1.5 s), J/L and I/K turn, Shift faster, Ctrl slower, R or Home reset, T textures, B back faces, G grid.
     /// </summary>
     internal sealed class PreviewWindow : ThemedWindow
     {
@@ -67,6 +67,9 @@ namespace Nautilus2027
         private readonly HashSet<Key> _held = new HashSet<Key>();
         private readonly Stopwatch _clock = Stopwatch.StartNew();
         private double _lastFrame;
+        // when the movement keys started being held (moving builds from slow to full speed over MoveRampSeconds); -1 = not moving
+        private double _moveSince = -1;
+        private const double MoveRampSeconds = 1.5, MoveStartFraction = 0.1, MoveFullSpeed = 0.3;
 
         // animation (particles, a skeleton playing a clip): redrawn when the time or the camera changes
         private PreviewAnimation _anim;
@@ -154,7 +157,7 @@ namespace Nautilus2027
 
             var help = new TextBlock
             {
-                Text = "Left-drag: orbit   Right / middle-drag: pan   Wheel: zoom   W/S: forward / back   A/D or Left/Right: strafe   Up/Down or E/Q: up / down   " +
+                Text = "Left-drag: look around   Right / middle-drag: pan   Wheel: zoom   W/S: forward / back   A/D or Left/Right: strafe   Up/Down or E/Q: up / down   " +
                        "J/L, I/K: turn   Shift: faster   Ctrl: slower   F or R: reset view   Space: play / pause",
                 Foreground = new SolidColorBrush(Color.FromRgb(0x90, 0x90, 0x90)),
                 FontSize = 11,
@@ -554,8 +557,11 @@ namespace Nautilus2027
             _lastMouse = p;
             if (_orbiting)
             {
+                // look around from where the camera stands: the eye stays put, the point it looks at moves with the view
+                var eye = _target - Forward * _dist;
                 _yaw -= dx * 0.008;
                 _pitch = Math.Clamp(_pitch - dy * 0.008, -1.55, 1.55);
+                _target = eye + Forward * _dist;
             }
             else
             {
@@ -792,12 +798,18 @@ namespace Nautilus2027
             double dt = Math.Min(0.1, now - _lastFrame);
             _lastFrame = now;
             if (_anim != null) TickAnimation(dt);
-            if (_held.Count == 0) return;
+            if (_held.Count == 0) { _moveSince = -1; return; }
             // Keyboard.IsKeyDown guards against a key-up lost while another window had focus
             _held.RemoveWhere(k => !Keyboard.IsKeyDown(k));
-            if (_held.Count == 0) return;
+            if (_held.Count == 0) { _moveSince = -1; return; }
 
-            double speed = Math.Max(_size, _dist) * 0.6;
+            // movement starts at a tenth of full speed and builds smoothly to full over 1.5 s of holding a move key
+            bool moving = _held.Any(k => k != Key.I && k != Key.J && k != Key.K && k != Key.L);
+            if (!moving) _moveSince = -1;
+            else if (_moveSince < 0) _moveSince = now;
+            double held = moving ? Math.Clamp((now - _moveSince) / MoveRampSeconds, 0, 1) : 0;
+            double ramp = MoveStartFraction + (1 - MoveStartFraction) * held * held * (3 - 2 * held);
+            double speed = Math.Max(_size, _dist) * MoveFullSpeed * ramp;
             if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) speed *= 4;
             if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) speed *= 0.25;
             double step = speed * dt;
