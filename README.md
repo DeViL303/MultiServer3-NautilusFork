@@ -5,7 +5,9 @@
    
 Download Latest Compiled Release [HERE](https://github.com/DeViL303/MultiServer3-NautilusFork/releases)
 
-<img width="1478" height="838" alt="image" src="https://github.com/user-attachments/assets/71d1b55c-d208-421a-b903-6ef5cfca4f3b" />
+<img width="1478" height="843" alt="image" src="https://github.com/user-attachments/assets/cf0fbb77-21b6-4853-968a-b96fe1024e5b" />
+
+<img width="1477" height="846" alt="image" src="https://github.com/user-attachments/assets/651e7211-4b02-483b-b3e5-66c32a91d57a" />
 
 
 <h1 align="center">
