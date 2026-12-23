@@ -76,6 +76,7 @@ namespace Nautilus2027
         private double _animTime, _animSpeed = 1;
         private bool _playing, _animDirty, _sliderSync;
         private readonly ModelVisual3D _animVisual = new ModelVisual3D();
+        private readonly List<(ImageBrush Brush, UvAnimation Animation)> _movingTextures = new List<(ImageBrush, UvAnimation)>();     // materials that scroll or play frames
         private readonly Dictionary<object, Brush> _animTextures = new Dictionary<object, Brush>();
         private readonly Dictionary<(object, uint, bool), Material> _animMaterials = new Dictionary<(object, uint, bool), Material>();
         private readonly DockPanel _transport = new DockPanel { Margin = new Thickness(0, 6, 0, 0), LastChildFill = true, Visibility = Visibility.Collapsed };
@@ -222,6 +223,7 @@ namespace Nautilus2027
 
         private sealed class Built
         {
+            public readonly Dictionary<MeshGeometry3D, (ImageBrush Picture, UvAnimation Animation, bool Emissive)> Moving = new Dictionary<MeshGeometry3D, (ImageBrush, UvAnimation, bool)>();
             public PreviewData Data;
             public List<(PreviewLayer Layer, List<(MeshGeometry3D Geo, Material Textured, Material Plain, Material Back)> Meshes)> Layers =
                 new List<(PreviewLayer, List<(MeshGeometry3D, Material, Material, Material)>)>();
@@ -314,6 +316,7 @@ namespace Nautilus2027
                                 texCache[key] = brush;
                             }
                             if (brush != null) textured = MakeMaterial(brush, m.Emissive);
+                            if (brush is ImageBrush picture && m.Animation != null) b.Moving[geo] = (picture, m.Animation, m.Emissive);
                         }
                     }
                     var back = MakeMaterial(new SolidColorBrush(Color.FromArgb(plainColour.A, (byte)(plainColour.R * 0.45), (byte)(plainColour.G * 0.45), (byte)(plainColour.B * 0.55))), false);
@@ -324,7 +327,7 @@ namespace Nautilus2027
             return b;
         }
 
-        private static Material MakeMaterial(Brush brush, bool emissive)
+        private static Material MakeMaterial(Brush brush, bool emissive, bool freeze = true)
         {
             Material mat;
             if (emissive)
@@ -335,7 +338,7 @@ namespace Nautilus2027
                 mat = g;
             }
             else mat = new DiffuseMaterial(brush);
-            mat.Freeze();
+            if (freeze) mat.Freeze();
             return mat;
         }
 
@@ -385,13 +388,22 @@ namespace Nautilus2027
         private void ShowBuilt(Built built)
         {
             _sceneRoot.Children.Clear();
+            _movingTextures.Clear();
             _layers.Clear();
             _layerBar.Children.Clear();
             foreach (var (layer, meshes) in built.Layers)
             {
                 var dl = new DrawLayer { Name = layer.Name, Visible = layer.Visible };
-                foreach (var (geo, textured, plain, back) in meshes)
+                foreach (var (geo, still, plain, back) in meshes)
                 {
+                    var textured = still;
+                    if (built.Moving.TryGetValue(geo, out var mv))
+                    {
+                        // its own brush, moved a little every frame (OnFrame)
+                        var brush = mv.Picture.Clone();
+                        textured = MakeMaterial(brush, mv.Emissive, false);
+                        _movingTextures.Add((brush, mv.Animation));
+                    }
                     var gm = new GeometryModel3D(geo, textured);
                     dl.Meshes.Add(new DrawMesh { Model = gm, Textured = textured, Plain = plain, Back = back });
                     var group = dl.Visual.Content as Model3DGroup ?? new Model3DGroup();
@@ -798,6 +810,12 @@ namespace Nautilus2027
             double dt = Math.Min(0.1, now - _lastFrame);
             _lastFrame = now;
             if (_anim != null) TickAnimation(dt);
+            if (_textures.IsChecked == true && WindowState != WindowState.Minimized)
+                foreach (var (brush, animation) in _movingTextures)
+                {
+                    var (at, scale) = animation.At(now);
+                    brush.Viewport = new Rect(-at.X / scale.X, -at.Y / scale.Y, 1 / scale.X, 1 / scale.Y);      // where one copy of the picture lies
+                }
             if (_held.Count == 0) { _moveSince = -1; return; }
             // Keyboard.IsKeyDown guards against a key-up lost while another window had focus
             _held.RemoveWhere(k => !Keyboard.IsKeyDown(k));

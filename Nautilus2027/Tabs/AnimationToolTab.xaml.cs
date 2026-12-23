@@ -69,7 +69,9 @@ namespace Nautilus2027
         private int SelectedKeyReduction =>
             int.TryParse((AnimationKeyReductionComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int level) ? level : 0;
 
-        private async void AnimationConvertButton_Click(object sender, RoutedEventArgs e)
+        private async void AnimationConvertButton_Click(object sender, RoutedEventArgs e) => await AnimationConvertButton_ClickAsync();
+
+        internal async Task AnimationConvertButton_ClickAsync(bool besideInput = false)
         {
             string target = _animationTarget;
             var overwrite = Main._settings.FileOverwriteBehavior;
@@ -82,7 +84,7 @@ namespace Nautilus2027
             if (speed == null) return;
             double speedPercent = speed.Value;
             await ModelToolTab.RunConversion(ANIToolTextBox, ANIToolDragAreaText, AnimationExtensions, "Animation Converter", target,
-                file => AnimationConverter.ConvertAnimation(file, target, AnimationOutputDirectory(target), overwrite, 0, false, encoding, keyReduction, scalePercent, speedPercent),
+                file => AnimationConverter.ConvertAnimation(file, target, besideInput ? ShellRun.OutputFor(file) : AnimationOutputDirectory(target), overwrite, 0, false, encoding, keyReduction, scalePercent, speedPercent),
                 settings: $"target {target}, encoding {encoding}, key reduction {keyReduction}, scale {scalePercent:0.##}%, speed {speedPercent:0.##}%, output folder {AnimationOutputDirectory(target)}",
                 describe: Describe);
         }
@@ -90,7 +92,7 @@ namespace Nautilus2027
         private async void AnimationInspectButton_Click(object sender, RoutedEventArgs e) =>
             await Inspect(ANIToolTextBox, ANIToolDragAreaText, AnimationExtensions);
 
-        private void AnimationPreviewButton_Click(object sender, RoutedEventArgs e) =>
+        internal void AnimationPreviewButton_Click(object sender, RoutedEventArgs e) =>
             ModelToolTab.OpenPreview(ANIToolTextBox, ANIToolDragAreaText, AnimationExtensions, "Animation Preview", AnimationPreview.ForAnimation);
 
         // ------------------------------------------------------------------ skeleton side
@@ -112,7 +114,9 @@ namespace Nautilus2027
             }
         }
 
-        private async void SkeletonConvertButton_Click(object sender, RoutedEventArgs e)
+        private async void SkeletonConvertButton_Click(object sender, RoutedEventArgs e) => await SkeletonConvertButton_ClickAsync();
+
+        internal async Task SkeletonConvertButton_ClickAsync(bool besideInput = false)
         {
             // SKN, SKN (legacy face) and SKN (extended face) are three radio buttons: the format is SKN for all three
             string target = _skeletonTarget.StartsWith("SKN", StringComparison.Ordinal) ? "SKN" : _skeletonTarget;
@@ -122,7 +126,7 @@ namespace Nautilus2027
             double scalePercent = scale.Value;
             var overwrite = Main._settings.FileOverwriteBehavior;
             await ModelToolTab.RunConversion(SKNToolTextBox, SKNToolDragAreaText, SkeletonExtensions, "Skeleton Converter", target,
-                file => AnimationConverter.ConvertSkeleton(file, target, SkeletonOutputDirectory(target), overwrite, 0, rigProfile, scalePercent),
+                file => AnimationConverter.ConvertSkeleton(file, target, besideInput ? ShellRun.OutputFor(file) : SkeletonOutputDirectory(target), overwrite, 0, rigProfile, scalePercent),
                 file => AnimationConverter.SkeletonProfileConfirmationMessage(file, target, rigProfile),
                 settings: $"target {target}, face rig {rigProfile}, scale {scalePercent:0.##}%, output folder {SkeletonOutputDirectory(target)}",
                 describe: Describe);
@@ -131,7 +135,7 @@ namespace Nautilus2027
         private async void SkeletonInspectButton_Click(object sender, RoutedEventArgs e) =>
             await Inspect(SKNToolTextBox, SKNToolDragAreaText, SkeletonExtensions);
 
-        private void SkeletonPreviewButton_Click(object sender, RoutedEventArgs e) =>
+        internal void SkeletonPreviewButton_Click(object sender, RoutedEventArgs e) =>
             ModelToolTab.OpenPreview(SKNToolTextBox, SKNToolDragAreaText, SkeletonExtensions, "Skeleton Preview", AnimationPreview.ForSkeleton);
 
         // ------------------------------------------------------------------ shared

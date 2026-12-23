@@ -65,6 +65,11 @@
                 </ComboBox>
                 <TextBlock x:Name="UiScaleInfo" Foreground="#909090" FontSize="11" VerticalAlignment="Center" Margin="10,0,0,0"/>
             </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="5,0,5,8">
+                <TextBlock Text="Explorer Right-Click Menu:" Foreground="White" VerticalAlignment="Center" Width="160" Margin="0,0,5,0"/>
+                <Button Content="Set Up..." Cursor="Hand" Style="{StaticResource DarkModeButtonSmallStyle}" FontSize="14" Width="90" Click="ShellMenuButton_Click"
+                        ToolTip="Add, change or remove the &quot;Nautilus Tools&quot; sub-menu that Windows Explorer shows when you right-click Home files and folders"/>
+            </StackPanel>
             <StackPanel Orientation="Horizontal" Height="0" Margin="5,5,5,8">
                 <TextBlock Text="Show ALL Items:" Foreground="White" VerticalAlignment="Center" Width="163" Margin="0,0,2,0"/>
                 <CheckBox x:Name="ToggleSwitchLiteCatalogue" Style="{StaticResource ModernToggleSwitchStyle}" Checked="ToggleSwitchLiteCatalogue_Checked" Unchecked="ToggleSwitchLiteCatalogue_Checked"/>

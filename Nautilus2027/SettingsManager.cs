@@ -11,6 +11,7 @@ namespace Nautilus2027
 
         public static void SaveSettings(AppSettings settings)
         {
+            if (ShellHost.IsWorker) return;   // right-click background job: leave the settings to the Nautilus window
             var serializer = new System.Xml.Serialization.XmlSerializer(typeof(AppSettings));
             using (var writer = new System.IO.StreamWriter(settingsFilePath))
             {

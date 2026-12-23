@@ -612,12 +612,32 @@
         </Style.Triggers>
     </Style>
 
+    <!-- The main window's tabs: always one row (Shared\OneRowTabPanel.cs shares the width out as padding) -->
+    <Style x:Key="OneRowTabControlStyle" TargetType="TabControl" BasedOn="{StaticResource {x:Type TabControl}}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TabControl">
+                    <Grid KeyboardNavigation.TabNavigation="Local" ClipToBounds="True" SnapsToDevicePixels="True">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <local:OneRowTabPanel x:Name="HeaderPanel" IsItemsHost="True" Margin="2,2,2,0" Background="Transparent" KeyboardNavigation.TabIndex="1" Panel.ZIndex="1"/>
+                        <Border Grid.Row="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                KeyboardNavigation.DirectionalNavigation="Contained" KeyboardNavigation.TabIndex="2" KeyboardNavigation.TabNavigation="Local">
+                            <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style TargetType="TabItem">
-        <!-- Sized so all tabs fit on one row of the 1480px window -->
         <Setter Property="FontSize" Value="11.5"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Foreground" Value="White"/>
-        <Setter Property="Padding" Value="0,0,0,0"/>
+        <Setter Property="Padding" Value="2,2,2,6"/>
         <Setter Property="Height" Value="32"/>
         <Setter Property="Template">
             <Setter.Value>
@@ -629,7 +649,7 @@
                                   VerticalAlignment="Center"
                                   HorizontalAlignment="Center"
                                   ContentSource="Header"
-                                  Margin="6,2,6,6"
+                                  Margin="{TemplateBinding Padding}"
                                   
                                   TextBlock.FontWeight="Normal"
                                   Opacity="1"/>
@@ -637,7 +657,7 @@
                                   VerticalAlignment="Center"
                                   HorizontalAlignment="Center"
                                   ContentSource="Header"
-                                  Margin="6,0,6,6"
+                                  Margin="{TemplateBinding Padding}"
                                   
                                   TextBlock.FontWeight="bold"
                                   Opacity="0"/>
@@ -654,7 +674,7 @@
                             <!-- Move text down and to the right -->
                             <Setter TargetName="ContentSiteBold" Property="RenderTransform">
                                 <Setter.Value>
-                                    <TranslateTransform X="2" Y="2"/>
+                                    <TranslateTransform X="2" Y="1"/>
                                 </Setter.Value>
                             </Setter>
                             <Setter TargetName="ContentSiteBold" Property="RenderTransformOrigin" Value="0.5,0.5"/>

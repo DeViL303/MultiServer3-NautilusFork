@@ -49,12 +49,14 @@ namespace Nautilus2027
                 _efxTarget = format;
         }
 
-        private async void EfxConvertButton_Click(object sender, RoutedEventArgs e)
+        private async void EfxConvertButton_Click(object sender, RoutedEventArgs e) => await EfxConvertButton_ClickAsync();
+
+        internal async Task EfxConvertButton_ClickAsync(bool besideInput = false)
         {
             string target = _efxTarget;
             var overwrite = Main._settings.FileOverwriteBehavior;
             await ModelToolTab.RunConversion(EFXToolTextBox, EFXToolDragAreaText, EfxExtensions, "EFX Converter", target,
-                file => AtmosEfxConverter.ConvertEfx(file, target, EfxOutputDirectory(target), overwrite),
+                file => AtmosEfxConverter.ConvertEfx(file, target, besideInput ? ShellRun.OutputFor(file) : EfxOutputDirectory(target), overwrite),
                 settings: $"target {target}, output folder {EfxOutputDirectory(target)}",
                 describe: AtmosEfxConverter.DescribeEfx);
         }
@@ -62,7 +64,7 @@ namespace Nautilus2027
         private async void EfxInspectButton_Click(object sender, RoutedEventArgs e) =>
             await Inspect(EFXToolTextBox, EFXToolDragAreaText, EfxExtensions, AtmosEfxConverter.DescribeEfx);
 
-        private void EfxPreviewButton_Click(object sender, RoutedEventArgs e) =>
+        internal void EfxPreviewButton_Click(object sender, RoutedEventArgs e) =>
             ModelToolTab.OpenPreview(EFXToolTextBox, EFXToolDragAreaText, EfxExtensions, "EFX Preview", AtmosEfxConverter.PreviewEfx);
 
         // ------------------------------------------------------------------ PROBE side
@@ -82,7 +84,9 @@ namespace Nautilus2027
                 _probeTarget = format;
         }
 
-        private async void ProbeConvertButton_Click(object sender, RoutedEventArgs e)
+        private async void ProbeConvertButton_Click(object sender, RoutedEventArgs e) => await ProbeConvertButton_ClickAsync();
+
+        internal async Task ProbeConvertButton_ClickAsync(bool besideInput = false)
         {
             string target = _probeTarget;
             double? scale = ModelToolTab.ScalePercent(ProbeScaleTextBox, PROBEToolDragAreaText);
@@ -147,7 +151,7 @@ namespace Nautilus2027
 
             var overwrite = Main._settings.FileOverwriteBehavior;
             await ModelToolTab.RunConversion(PROBEToolTextBox, PROBEToolDragAreaText, ProbeExtensions, "PROBE Converter", target,
-                file => AtmosEfxConverter.ConvertProbe(file, target, ProbeOutputDirectory(target), overwrite, discardLiveLights, scalePercent),
+                file => AtmosEfxConverter.ConvertProbe(file, target, besideInput ? ShellRun.OutputFor(file) : ProbeOutputDirectory(target), overwrite, discardLiveLights, scalePercent),
                 settings: $"target {target}, scale {scalePercent:0.##}%, discard live lights (BORP) {discardLiveLights}, output folder {ProbeOutputDirectory(target)}",
                 describe: AtmosEfxConverter.DescribeProbe);
         }
@@ -155,7 +159,7 @@ namespace Nautilus2027
         private async void ProbeInspectButton_Click(object sender, RoutedEventArgs e) =>
             await Inspect(PROBEToolTextBox, PROBEToolDragAreaText, ProbeExtensions, AtmosEfxConverter.DescribeProbe);
 
-        private void ProbePreviewButton_Click(object sender, RoutedEventArgs e) =>
+        internal void ProbePreviewButton_Click(object sender, RoutedEventArgs e) =>
             ModelToolTab.OpenPreview(PROBEToolTextBox, PROBEToolDragAreaText, ProbeExtensions, "PROBE Preview", AtmosEfxConverter.PreviewProbe);
 
         // ------------------------------------------------------------------ shared

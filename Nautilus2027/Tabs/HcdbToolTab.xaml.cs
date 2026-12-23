@@ -59,7 +59,9 @@ namespace Nautilus2027
         // TAB 3: Logic for packing SQL to HCDB
 
         // HCDB Encrypter execute button click
-        private async void HCDBEncrypterExecuteButtonClick(object sender, RoutedEventArgs e)
+        private async void HCDBEncrypterExecuteButtonClick(object sender, RoutedEventArgs e) => await HCDBEncrypterExecuteButtonClickAsync();
+
+        internal async Task HCDBEncrypterExecuteButtonClickAsync()
         {
             Main.LogDebugInfo("HCDB Conversion: Process Initiated");
             TemporaryMessageHelper.ShowTemporaryMessage(HCDBEncrypterDragAreaText, "Processing....", 1000000);
@@ -341,7 +343,9 @@ namespace Nautilus2027
         // TAB 3: Logic for packing HCDB to SQL
 
         // HCDB Decrypter execute button click
-        private async void HCDBDecrypterExecuteButtonClick(object sender, RoutedEventArgs e)
+        private async void HCDBDecrypterExecuteButtonClick(object sender, RoutedEventArgs e) => await HCDBDecrypterExecuteButtonClickAsync();
+
+        internal async Task HCDBDecrypterExecuteButtonClickAsync()
         {
             Main.LogDebugInfo("HCDB Decryption: Process Initiated");
             TemporaryMessageHelper.ShowTemporaryMessage(HCDBDecrypterDragAreaText, "Processing...", 2000);

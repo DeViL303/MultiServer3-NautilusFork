@@ -188,7 +188,7 @@ namespace Nautilus2027
         }
 
         /// <summary>The folder name when the files share one, else the first file's name.</summary>
-        private static string DefaultBankName(IList<string> files)
+        internal static string DefaultBankName(IList<string> files)
         {
             var dirs = files.Select(Path.GetDirectoryName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             string n = files.Count > 1 && dirs.Count == 1 ? Path.GetFileName(dirs[0]) : Path.GetFileNameWithoutExtension(files.FirstOrDefault() ?? "");
@@ -196,7 +196,7 @@ namespace Nautilus2027
         }
 
         /// <summary>Whether a WAV (smpl chunk) or FLAC (LOOPSTART tag) has its own loop; MP3s can't.</summary>
-        private static bool HasLoop(string path)
+        internal static bool HasLoop(string path)
         {
             if (path.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase)) return false;
             try

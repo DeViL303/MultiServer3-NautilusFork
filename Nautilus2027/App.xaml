@@ -1,8 +1,7 @@
 ﻿<Application x:Class="Nautilus2027.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:Nautilus2027"
-             StartupUri="MainWindow.xaml">
+             xmlns:local="clr-namespace:Nautilus2027">
     <Application.Resources>
         <!-- Hover tooltips everywhere: dark, to match the app, and wrapped onto several lines when long. -->
         <Style TargetType="ToolTip">

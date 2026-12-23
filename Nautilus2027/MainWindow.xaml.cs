@@ -60,7 +60,7 @@ namespace Nautilus2027
             Instance = this;
             InitializeComponent();
 
-            CatalogueTabView.InitializeWebView2();
+            if (!ShellHost.IsWorker) CatalogueTabView.InitializeWebView2();   // not needed by right-click background jobs
 
             Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
 
@@ -81,11 +81,12 @@ namespace Nautilus2027
             ApplySettingsToUI();
 
             // Update the taskbar icon with the theme color from settings
+            TaskbarIcon.Attach(this);
             SettingsTabView.UpdateTaskbarIconWithTint(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dependencies\\icon.png"), themeColor);
 
             AFSClass.MapperHelperFolder = Directory.GetCurrentDirectory();
 
-            _ = new Timer(AFSClass.ScheduledUpdate, null, TimeSpan.Zero, TimeSpan.FromMinutes(1440));
+            if (!ShellHost.IsWorker) _ = new Timer(AFSClass.ScheduledUpdate, null, TimeSpan.Zero, TimeSpan.FromMinutes(1440));
 
             logFlushTimer = new Timer(_ => FlushLogBuffer(), null, Timeout.Infinite, Timeout.Infinite);
             // the format tools' detailed debug log goes to logs\debug.log, only while "Enable Debug Logs" is on
@@ -93,8 +94,19 @@ namespace Nautilus2027
             Nautilus2027.Formats.DebugLog.Sink = LogDebugInfo;
 
             DbEditorTabView.InitializeComboBoxEventHandlers();
-            this.Loaded += ArchiveToolTabView.MainWindow_Loaded;
+            // the archive tool's start-up defaults (were set on Loaded, which a right-click background job never gets),
+            // then every tool's remembered options on top (Shared\UiStateStore.cs): the window and right-click jobs use them
+            ArchiveToolTabView.MainWindow_Loaded(this, null);
+            UiStateStore.AttachToolOptions(this);
             this.Loaded += (s, e) => ApplyUiScale();
+            // Explorer right-click menu: on first run ask whether to add it (Shell\ShellMenuWindow.cs)
+            this.ContentRendered += (s, e) => ShellMenuWindow.OnMainWindowShown(this);
+            // right-click > Nautilus Tools > Edit in Nautilus on an .AVTR
+            if (ShellHost.AvatarToEdit != null)
+            {
+                SelectLastUsedTab(RememberLastTabUsed.AvatarTool);
+                this.ContentRendered += (s, e) => AvatarTabView.OpenFile(ShellHost.AvatarToEdit);
+            }
 
             SceneListTabView.txtSceneType.SelectedItem = SceneListTabView.txtSceneType.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Content.ToString() == "GlobalSpace");
             SceneListTabView.txtdHost.SelectedItem = SceneListTabView.txtdHost.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Content.ToString() == "en-US");

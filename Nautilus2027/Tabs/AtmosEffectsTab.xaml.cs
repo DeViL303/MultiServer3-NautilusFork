@@ -49,7 +49,9 @@ namespace Nautilus2027
                 _atmosTarget = format;
         }
 
-        private async void AtmosConvertButton_Click(object sender, RoutedEventArgs e)
+        private async void AtmosConvertButton_Click(object sender, RoutedEventArgs e) => await AtmosConvertButton_ClickAsync();
+
+        internal async Task AtmosConvertButton_ClickAsync(bool besideInput = false)
         {
             string target = _atmosTarget;
             double? scale = ModelToolTab.ScalePercent(AtmosScaleTextBox, ATMOSToolDragAreaText);
@@ -57,7 +59,7 @@ namespace Nautilus2027
             double scalePercent = scale.Value;
             var overwrite = Main._settings.FileOverwriteBehavior;
             await ModelToolTab.RunConversion(ATMOSToolTextBox, ATMOSToolDragAreaText, AtmosExtensions, "ATMOS Converter", target,
-                file => AtmosEfxConverter.ConvertAtmos(file, target, AtmosOutputDirectory(target), overwrite, scalePercent),
+                file => AtmosEfxConverter.ConvertAtmos(file, target, besideInput ? ShellRun.OutputFor(file) : AtmosOutputDirectory(target), overwrite, scalePercent),
                 settings: $"target {target}, scale {scalePercent:0.##}%, output folder {AtmosOutputDirectory(target)}",
                 describe: AtmosEfxConverter.DescribeAtmos);
         }
@@ -65,7 +67,7 @@ namespace Nautilus2027
         private async void AtmosInspectButton_Click(object sender, RoutedEventArgs e) =>
             await Inspect(ATMOSToolTextBox, ATMOSToolDragAreaText, AtmosExtensions, AtmosEfxConverter.DescribeAtmos);
 
-        private void AtmosPreviewButton_Click(object sender, RoutedEventArgs e) =>
+        internal void AtmosPreviewButton_Click(object sender, RoutedEventArgs e) =>
             ModelToolTab.OpenPreview(ATMOSToolTextBox, ATMOSToolDragAreaText, AtmosExtensions, "ATMOS Preview", AtmosEfxConverter.PreviewAtmos);
 
         // ------------------------------------------------------------------ CDATA side
@@ -85,7 +87,9 @@ namespace Nautilus2027
                 _cdataTarget = format;
         }
 
-        private async void CdataConvertButton_Click(object sender, RoutedEventArgs e)
+        private async void CdataConvertButton_Click(object sender, RoutedEventArgs e) => await CdataConvertButton_ClickAsync();
+
+        internal async Task CdataConvertButton_ClickAsync(bool besideInput = false)
         {
             string target = _cdataTarget;
             double? scale = ModelToolTab.ScalePercent(CdataScaleTextBox, CDATAToolDragAreaText);
@@ -93,7 +97,7 @@ namespace Nautilus2027
             double scalePercent = scale.Value;
             var overwrite = Main._settings.FileOverwriteBehavior;
             await ModelToolTab.RunConversion(CDATAToolTextBox, CDATAToolDragAreaText, CdataExtensions, "CDATA Converter", target,
-                file => AtmosEfxConverter.ConvertCdata(file, target, CdataOutputDirectory(target), overwrite, scalePercent),
+                file => AtmosEfxConverter.ConvertCdata(file, target, besideInput ? ShellRun.OutputFor(file) : CdataOutputDirectory(target), overwrite, scalePercent),
                 settings: $"target {target}, scale {scalePercent:0.##}%, output folder {CdataOutputDirectory(target)}",
                 describe: AtmosEfxConverter.DescribeCdata);
         }
@@ -101,7 +105,7 @@ namespace Nautilus2027
         private async void CdataInspectButton_Click(object sender, RoutedEventArgs e) =>
             await Inspect(CDATAToolTextBox, CDATAToolDragAreaText, CdataExtensions, AtmosEfxConverter.DescribeCdata);
 
-        private void CdataPreviewButton_Click(object sender, RoutedEventArgs e) =>
+        internal void CdataPreviewButton_Click(object sender, RoutedEventArgs e) =>
             ModelToolTab.OpenPreview(CDATAToolTextBox, CDATAToolDragAreaText, CdataExtensions, "CDATA Preview", AtmosEfxConverter.PreviewCdata);
 
         // ------------------------------------------------------------------ shared

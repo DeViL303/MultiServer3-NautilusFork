@@ -1,0 +1,5 @@
+LIBRARY NautilusShellExt
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
+    NautilusCreatePackage

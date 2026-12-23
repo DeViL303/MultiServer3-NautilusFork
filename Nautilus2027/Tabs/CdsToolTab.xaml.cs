@@ -58,7 +58,9 @@ namespace Nautilus2027
 
         // TAB 2: Logic for CDS Encryption 
 
-        private async void CDSEncrypterExecuteButtonClick(object sender, RoutedEventArgs e)
+        private async void CDSEncrypterExecuteButtonClick(object sender, RoutedEventArgs e) => await CDSEncrypterExecuteButtonClickAsync();
+
+        internal async Task CDSEncrypterExecuteButtonClickAsync()
         {
             Main.LogDebugInfo("CDS Encryption: Process Initiated");
             TemporaryMessageHelper.ShowTemporaryMessage(CDSEncrypterDragAreaText, "Processing...", 2000);
@@ -319,7 +321,9 @@ namespace Nautilus2027
 
         // TAB 2: Logic for CDS Decryption
 
-        private async void CDSDecrypterExecuteButtonClick(object sender, RoutedEventArgs e)
+        private async void CDSDecrypterExecuteButtonClick(object sender, RoutedEventArgs e) => await CDSDecrypterExecuteButtonClickAsync();
+
+        internal async Task CDSDecrypterExecuteButtonClickAsync()
         {
             TemporaryMessageHelper.ShowTemporaryMessage(CDSDecrypterDragAreaText, "Processing....", 2000);
 

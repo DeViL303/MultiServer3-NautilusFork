@@ -125,7 +125,9 @@ namespace Nautilus2027
         private void ClickToBrowseMdlHandler(object sender, MouseButtonEventArgs e) =>
             FileListTools.BrowseForFiles($"Model files|{FileListTools.ExtensionFilter(ModelConverter.ModelExtensions)}", ModelConverter.ModelExtensions, MDLToolTextBox, MDLToolDragAreaText, "Model Converter", objects: true);
 
-        private async void ModelConvertButton_Click(object sender, RoutedEventArgs e)
+        private async void ModelConvertButton_Click(object sender, RoutedEventArgs e) => await ModelConvertButton_ClickAsync();
+
+        internal async Task ModelConvertButton_ClickAsync(bool besideInput = false)
         {
             string target = FormatOf(_modelTarget);
             int maxTextureSize = SelectedMaxTextureSize ?? 0;
@@ -135,7 +137,7 @@ namespace Nautilus2027
             double scalePercent = scale.Value;
             var overwrite = Main._settings.FileOverwriteBehavior;
             await RunConversion(MDLToolTextBox, MDLToolDragAreaText, ModelConverter.ModelExtensions, "Model Converter", target,
-                file => ModelConverter.ConvertModel(file, target, ModelOutputDirectory(target), overwrite, maxTextureSize, modelVersion, scalePercent),
+                file => ModelConverter.ConvertModel(file, target, besideInput ? ShellRun.OutputFor(file) : ModelOutputDirectory(target), overwrite, maxTextureSize, modelVersion, scalePercent),
                 settings: $"target {_modelTarget} ({target}), HM version 0x{modelVersion:x4}, max texture size {(maxTextureSize > 0 ? maxTextureSize.ToString() : "as is")}, scale {scalePercent:0.##}%, output folder {ModelOutputDirectory(target)}",
                 describe: ModelConverter.Describe);
         }
@@ -154,7 +156,9 @@ namespace Nautilus2027
         private void ClickToBrowseHkxHandler(object sender, MouseButtonEventArgs e) =>
             FileListTools.BrowseForFiles($"Collision and model files|{FileListTools.ExtensionFilter(ModelConverter.CollisionExtensions)}", ModelConverter.CollisionExtensions, HKXToolTextBox, HKXToolDragAreaText, "Collision Converter", objects: true);
 
-        private async void CollisionConvertButton_Click(object sender, RoutedEventArgs e)
+        private async void CollisionConvertButton_Click(object sender, RoutedEventArgs e) => await CollisionConvertButton_ClickAsync();
+
+        internal async Task CollisionConvertButton_ClickAsync(bool besideInput = false)
         {
             string target = FormatOf(_collisionTarget);
             var overwrite = Main._settings.FileOverwriteBehavior;
@@ -165,7 +169,7 @@ namespace Nautilus2027
             if (scale == null) return;
             double scalePercent = scale.Value;
             await RunConversion(HKXToolTextBox, HKXToolDragAreaText, ModelConverter.CollisionExtensions, "Collision Converter", target,
-                file => ModelConverter.ConvertToCollision(file, target, CollisionOutputDirectory(target), overwrite, complexity, hkxTargetVersion, maxTriangles, scalePercent),
+                file => ModelConverter.ConvertToCollision(file, target, besideInput ? ShellRun.OutputFor(file) : CollisionOutputDirectory(target), overwrite, complexity, hkxTargetVersion, maxTriangles, scalePercent),
                 settings: $"target {target}, HKX version {hkxTargetVersion}, complexity {complexity}, max triangles {maxTriangles}, scale {scalePercent:0.##}%, output folder {CollisionOutputDirectory(target)}",
                 describe: ModelConverter.Describe);
         }
@@ -200,7 +204,7 @@ namespace Nautilus2027
                         approvedFiles.Add(file);
                         continue;
                     }
-                    var choice = MessageBox.Show(Main, prompt, toolName + " – Confirm conversion",
+                    var choice = ShellHost.IsWorker ? MessageBoxResult.Yes : MessageBox.Show(Main, prompt, toolName + " – Confirm conversion",
                         MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
                     if (choice == MessageBoxResult.Yes) approvedFiles.Add(file);
                     else preflight.AppendLine($"-- CANCELLED: {Path.GetFileName(file)} was left unchanged (user declined the conversion).");
@@ -362,10 +366,10 @@ namespace Nautilus2027
 
         // ------------------------------------------------------------------ preview
 
-        private void ModelPreviewButton_Click(object sender, RoutedEventArgs e) =>
+        internal void ModelPreviewButton_Click(object sender, RoutedEventArgs e) =>
             OpenPreview(MDLToolTextBox, MDLToolDragAreaText, ModelConverter.ModelExtensions, "Model Preview", ModelPreview.ForModel);
 
-        private void CollisionPreviewButton_Click(object sender, RoutedEventArgs e)
+        internal void CollisionPreviewButton_Click(object sender, RoutedEventArgs e)
         {
             int complexity = SelectedComplexity;
             int maxTriangles = SelectedMaxTriangles;
@@ -392,7 +396,9 @@ namespace Nautilus2027
             {
                 Main.LogDebugInfo($"{title}: opening the viewer on {files.Count} file(s)");
                 DebugLog.Lines(title, $"==== viewer on {files.Count} file(s), starting at {start + 1}:", files);
-                var w = new PreviewWindow(title, files, start, LoggedLoad(title, load)) { Owner = Main };
+                var w = new PreviewWindow(title, files, start, LoggedLoad(title, load));
+                if (ShellHost.IsWorker) w.WindowStartupLocation = WindowStartupLocation.CenterScreen;   // right-click job: no main window
+                else w.Owner = Main;
                 w.Show();
             }
             catch (Exception ex)

@@ -57,8 +57,12 @@ namespace Nautilus2027
         }
 
         // The archive timestamp box: up to 8 hex digits, FFFFFFFF when empty or not valid hex.
+        /// <summary>Set by right-click jobs (Shell\ShellJobs.cs): this timestamp for every archive, ignoring the Timestamp field and any timestamp.txt.</summary>
+        internal int? ForcedTimestamp;
+
         private int ArchiveCreatorTimestamp()
         {
+            if (ForcedTimestamp.HasValue) return ForcedTimestamp.Value;
             string t = (ArchiveCreatorTimestampTextBox.Text ?? "").Trim();
             if (t.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) t = t.Substring(2);
             if (t.Length > 0 && t.Length <= 8 && uint.TryParse(t, System.Globalization.NumberStyles.HexNumber, null, out uint v))
@@ -117,7 +121,7 @@ namespace Nautilus2027
         private static bool isHelperLoaded = false;
         internal void MainWindow_Loaded(object sender, RoutedEventArgs e)
         {
-            // Set the default state for CheckBoxArchiveCreatorRenameCDN
+            // Defaults, before the remembered choices (Shared\UiStateStore.cs) are put back over them
             CheckBoxArchiveCreatorRenameCDN.IsChecked = true;
             CheckBoxArchiveMapperDeleteFilestxt.IsChecked = true;
         }
@@ -466,7 +470,7 @@ namespace Nautilus2027
 
 
 
-        private async Task<bool> CreateArchiveAsync(string[] itemPaths, ArchiveTypeSetting type)
+        internal async Task<bool> CreateArchiveAsync(string[] itemPaths, ArchiveTypeSetting type)
         {
             // Check if the "Ignore timestamp.txt" checkbox is enabled and delete the timestamp.txt file if it exists
             if (CheckBoxArchiveCreatorDeleteTimestamp.IsChecked == true)
@@ -573,7 +577,7 @@ namespace Nautilus2027
                                 break;
                         }
 
-                        if (File.Exists(temppath + "/timestamp.txt"))
+                        if (ForcedTimestamp == null && File.Exists(temppath + "/timestamp.txt"))
                             bararchive.BARHeader.UserData = Convert.ToInt32(File.ReadAllText(temppath + "/timestamp.txt"), 16);
 
                         bararchive.AllowWhitespaceInFilenames = true;
@@ -653,7 +657,7 @@ namespace Nautilus2027
                                 break;
                         }
 
-                        if (File.Exists(folderPath + "/timestamp.txt"))
+                        if (ForcedTimestamp == null && File.Exists(folderPath + "/timestamp.txt"))
                             bararchive.BARHeader.UserData = Convert.ToInt32(File.ReadAllText(folderPath + "/timestamp.txt"), 16);
 
                         bararchive.AllowWhitespaceInFilenames = true;
@@ -949,7 +953,9 @@ namespace Nautilus2027
 
         // TAB 1: Logic for Unpacking Archives
 
-        private async void ArchiveUnpackerExecuteButtonClick(object sender, RoutedEventArgs e)
+        private async void ArchiveUnpackerExecuteButtonClick(object sender, RoutedEventArgs e) => await ArchiveUnpackerExecuteButtonClickAsync();
+
+        internal async Task ArchiveUnpackerExecuteButtonClickAsync()
         {
             Main.LogDebugInfo("Archive Unpacker: Process Initiated");
             TemporaryMessageHelper.ShowTemporaryMessage(ArchiveUnpackerDragAreaText, "Processing....", 2000);
@@ -982,7 +988,7 @@ namespace Nautilus2027
                     Main.LogDebugInfo($"Archive Unpacker: {inner.Count} inner archive(s) found after round {round}");
                     var shown = inner.Take(12).Select(f => "  " + Path.GetFileName(f)).ToList();
                     if (inner.Count > shown.Count) shown.Add($"  ... and {inner.Count - shown.Count} more");
-                    var answer = MessageBox.Show(Main,
+                    var answer = ShellHost.IsWorker ? MessageBoxResult.Yes : MessageBox.Show(Main,
                         $"Mapping is complete. The archive(s) just unpacked contain {inner.Count} inner archive(s):{Environment.NewLine}{Environment.NewLine}" +
                         string.Join(Environment.NewLine, shown) + Environment.NewLine + Environment.NewLine +
                         "Unpack and map them too? Each one is handled as its own archive, as if you had dragged it in.",

@@ -165,29 +165,48 @@ namespace Nautilus2027
             if (audio.Count > 0) _ = CreateBanksFromAudio(audio.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
         }
 
-        private async Task CreateBanksFromAudio(List<string> files)
+        internal async Task CreateBanksFromAudio(List<string> files, string outputDirectory = null)
         {
             int rate = SelectedRate;
             bool pcm16 = SoundbankNewCodecComboBox.SelectedIndex == 1;
             string summary = $"Sample rate: {(rate > 0 ? rate.ToString("N0") + " Hz" : "each file's own")}, codec: {(pcm16 ? "PCM16" : "PS-ADPCM")} " +
                              "(set under the packer's drop area). Banks go to the Packed folder.";
-            var win = new SoundbankCreateWindow(files, summary, Main._settings.SoundbankNewEditableCopy) { Owner = Window.GetWindow(this) };
-            if (win.ShowDialog() != true) return;
-            if (Main._settings.SoundbankNewEditableCopy != win.MakeEditableCopy)
+            bool makeEditableCopy, oneBankPerFile;
+            string bankName;
+            List<BnkConverter.NewBankSound> sounds;
+            if (ShellHost.IsWorker)
             {
-                Main._settings.SoundbankNewEditableCopy = win.MakeEditableCopy;
-                SettingsManager.SaveSettings(Main._settings);
+                // right-click job: no questions, one bank named like the New Soundbank window would name it
+                sounds = files.Select(f => new BnkConverter.NewBankSound { Path = f, Name = BnkConverter.SoundNameFor(f), Loop = SoundbankCreateWindow.HasLoop(f) }).ToList();
+                BnkConverter.MakeNamesUnique(sounds);
+                bankName = SoundbankCreateWindow.DefaultBankName(files);
+                makeEditableCopy = false;
+                oneBankPerFile = false;
+            }
+            else
+            {
+                var win = new SoundbankCreateWindow(files, summary, Main._settings.SoundbankNewEditableCopy) { Owner = Window.GetWindow(this) };
+                if (win.ShowDialog() != true) return;
+                if (Main._settings.SoundbankNewEditableCopy != win.MakeEditableCopy)
+                {
+                    Main._settings.SoundbankNewEditableCopy = win.MakeEditableCopy;
+                    SettingsManager.SaveSettings(Main._settings);
+                }
+                makeEditableCopy = win.MakeEditableCopy;
+                oneBankPerFile = win.OneBankPerFile;
+                bankName = win.BankName;
+                sounds = win.Sounds;
             }
             var options = new BnkConverter.NewBankOptions
             {
                 SampleRate = rate,
                 Codec = pcm16 ? Formats.Home.BnkCodec.Pcm16BE : Formats.Home.BnkCodec.PsAdpcm,
-                MakeEditableCopy = win.MakeEditableCopy,
+                MakeEditableCopy = makeEditableCopy,
             };
-            var jobs = win.OneBankPerFile
-                ? win.Sounds.Select(s => (Name: Path.GetFileNameWithoutExtension(s.Path), Sounds: new List<BnkConverter.NewBankSound> { s })).ToList()
-                : new List<(string Name, List<BnkConverter.NewBankSound> Sounds)> { (win.BankName, win.Sounds) };
-            string outDir = PackedDirectory(), editRoot = UnpackedDirectory();
+            var jobs = oneBankPerFile
+                ? sounds.Select(s => (Name: Path.GetFileNameWithoutExtension(s.Path), Sounds: new List<BnkConverter.NewBankSound> { s })).ToList()
+                : new List<(string Name, List<BnkConverter.NewBankSound> Sounds)> { (bankName, sounds) };
+            string outDir = outputDirectory ?? PackedDirectory(), editRoot = outputDirectory ?? UnpackedDirectory();
             var overwrite = Main._settings.FileOverwriteBehavior;
             Main.LogDebugInfo($"Soundbank New: {files.Count} file(s) -> {jobs.Count} bank(s), rate {rate}, {(pcm16 ? "PCM16" : "PS-ADPCM")}, editable copy {options.MakeEditableCopy}");
             int ok = 0;
@@ -208,7 +227,9 @@ namespace Nautilus2027
             TemporaryMessageHelper.ShowTemporaryMessage(SoundbankPackerDragAreaText, $"{ok} of {jobs.Count} new bank(s) made", 3000);
         }
 
-        private async void SoundbankPackButtonClick(object sender, RoutedEventArgs e)
+        private async void SoundbankPackButtonClick(object sender, RoutedEventArgs e) => await SoundbankPackButtonClickAsync();
+
+        internal async Task SoundbankPackButtonClickAsync(Func<string, string> outputFor = null)
         {
             var lists = LogBox.TakeLines(SoundbankPackerTextBox).Where(f => IsUnpackedList(f) && File.Exists(f)).ToList();
             if (lists.Count == 0)
@@ -242,7 +263,7 @@ namespace Nautilus2027
                     }
                     try
                     {
-                        var r = BnkConverter.Pack(l, outDir, overwrite, packRate);
+                        var r = BnkConverter.Pack(l, outputFor?.Invoke(l) ?? outDir, overwrite, packRate);
                         DebugLog.Lines("Soundbank Pack", $"done in {clock.ElapsedMilliseconds:N0} ms:", r);
                         return r;
                     }
@@ -285,7 +306,9 @@ namespace Nautilus2027
                 AddItems(dialog.FileNames, IsBank, SoundbankUnpackerTextBox, SoundbankUnpackerDragAreaText, "No BNK or compatible SMT files found");
         }
 
-        private async void SoundbankUnpackButtonClick(object sender, RoutedEventArgs e)
+        private async void SoundbankUnpackButtonClick(object sender, RoutedEventArgs e) => await SoundbankUnpackButtonClickAsync();
+
+        internal async Task SoundbankUnpackButtonClickAsync(bool besideInput = false)
         {
             var inputFiles = LogBox.TakeLines(SoundbankUnpackerTextBox).Where(f => IsBank(f) && File.Exists(f)).ToList();   // the list moves into memory; the box shows the log
             if (inputFiles.Count == 0)
@@ -319,7 +342,7 @@ namespace Nautilus2027
                     }
                     try
                     {
-                        var r = BnkConverter.Unpack(inputFile, outputDirectory, outputFormat, combineAll);
+                        var r = BnkConverter.Unpack(inputFile, besideInput ? ShellRun.OutputFor(inputFile) : outputDirectory, outputFormat, combineAll);
                         DebugLog.Lines("Soundbank Unpack", $"done in {clock.ElapsedMilliseconds:N0} ms:", r);
                         return r;
                     }
@@ -358,7 +381,7 @@ namespace Nautilus2027
             ModelToolTab.LogInspect("Soundbank Inspect", items, report);
         }
 
-        private void SoundbankPreviewButtonClick(object sender, RoutedEventArgs e)
+        internal void SoundbankPreviewButtonClick(object sender, RoutedEventArgs e)
         {
             var items = ListedFiles(SoundbankUnpackerTextBox, IsBank);
             if (items.Count == 0)
@@ -370,7 +393,8 @@ namespace Nautilus2027
             {
                 var preview = new BnkPreviewWindow(items);
                 var owner = Window.GetWindow(this);
-                if (owner != null) preview.Owner = owner;
+                if (owner != null && !ShellHost.IsWorker) preview.Owner = owner;
+                else preview.WindowStartupLocation = WindowStartupLocation.CenterScreen;
                 preview.ShowDialog();
             }
             catch (Exception ex)

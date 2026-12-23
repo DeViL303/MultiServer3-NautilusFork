@@ -22,6 +22,8 @@ namespace Nautilus2027.Formats
         /// <summary>Base colour 0xAARRGGBB used without a texture.</summary>
         public uint Colour = 0xFFB4B4B4;
         public bool Emissive;
+        /// <summary>Set when the material scrolls its texture or plays it as frames.</summary>
+        public UvAnimation Animation;
     }
 
     /// <summary>A group of meshes the viewer can show / hide as one (the model, its collision, the original collision...).</summary>
@@ -471,8 +473,10 @@ namespace Nautilus2027.Formats
                         int? ti = mt.Colour ?? mt.Emissive;
                         if (ti.HasValue && ti.Value >= 0 && ti.Value < scene.Textures.Count) pm.ImageBytes = scene.Textures[ti.Value].Bytes;
                     }
+                    if (m.SourceIndex >= 0 && m.SourceIndex < model.Meshes.Count && model.Meshes[m.SourceIndex].Material is int hm && hm >= 0 && hm < model.Materials.Count) pm.Animation = UvAnimation.From(model.Materials[hm].Extra);
                     layer.Meshes.Add(pm);
                 }
+                foreach (string a in layer.Meshes.Where(m => m.Animation != null).Select(m => m.Animation.ToString()).Distinct().Take(6)) info.Add("moving texture: " + a);
                 if (model.Skeleton != 0) info.Add("skinned model, shown in its bind pose");
                 info.AddRange(notes.Where(n => n.StartsWith("texture not found", StringComparison.OrdinalIgnoreCase)
                                              || n.StartsWith("legacy MR04", StringComparison.OrdinalIgnoreCase)

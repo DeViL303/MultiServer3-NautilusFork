@@ -54,28 +54,40 @@ namespace Nautilus2027
         private System.Threading.Timer logFlushTimer;
         private readonly object logLock = new object();
 
-        private void FlushLogBuffer()
+        internal void FlushLogBuffer()
         {
             lock (logLock)
             {
                 if (logBuffer.Count > 0)
                 {
-                    try
+                    // the logs folder isn't shipped: without it every line was silently lost
+                    string logDir = Path.GetDirectoryName(logFilePath);
+                    // a right-click background job and an open Nautilus window can write at the same time: share the file, and
+                    // try again for a moment when the other one has it
+                    for (int attempt = 0; attempt < 10; attempt++)
                     {
-                        // the logs folder isn't shipped: without it every line was silently lost
-                        string logDir = Path.GetDirectoryName(logFilePath);
-                        if (!string.IsNullOrEmpty(logDir)) Directory.CreateDirectory(logDir);
-                        using (StreamWriter sw = new StreamWriter(logFilePath, true)) // true to append data to the file
+                        try
                         {
-                            foreach (var message in logBuffer)
+                            if (!string.IsNullOrEmpty(logDir)) Directory.CreateDirectory(logDir);
+                            using (var fs = new FileStream(logFilePath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                            using (var sw = new StreamWriter(fs))
                             {
-                                sw.WriteLine(message);
+                                foreach (var message in logBuffer)
+                                {
+                                    sw.WriteLine(message);
+                                }
                             }
+                            break;
                         }
-                    }
-                    catch (Exception ex)
-                    {
-                        System.Diagnostics.Debug.WriteLine("Error writing to log file: " + ex.Message);
+                        catch (IOException) when (attempt < 9)
+                        {
+                            Thread.Sleep(50);
+                        }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine("Error writing to log file: " + ex.Message);
+                            break;
+                        }
                     }
                     logBuffer.Clear();
                 }
@@ -89,7 +101,8 @@ namespace Nautilus2027
             {
                 lock (logLock)
                 {
-                    logBuffer.Add($"{message}");
+                    // lines from a right-click background job are marked, so they can be told from the window's
+                    logBuffer.Add(ShellHost.IsWorker ? "[Right-click] " + message : message);
 
                     if (logBuffer.Count >= 100) // Flush every 10 messages, adjust as needed
                     {

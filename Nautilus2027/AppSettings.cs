@@ -13,7 +13,16 @@ namespace Nautilus2027
         // One folder per tab (set in Settings); each tool of the tab writes to its own folder inside it.
 
         private static string DefaultRoot(string tab) => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Output", tab);
-        private static string Under(string root, string tab, string tool) => Path.Combine(string.IsNullOrWhiteSpace(root) ? DefaultRoot(tab) : root.Trim(), tool);
+        private static string UnderRoot(string root, string tab, string tool) => Path.Combine(string.IsNullOrWhiteSpace(root) ? DefaultRoot(tab) : root.Trim(), tool);
+
+        // While an Explorer right-click job runs (Shell\ShellRun.cs), a tab's tools all write to that job's own staging folder
+        // beside the input instead; the job then moves what was made next to the input. Keyed by the tab name used below.
+        [System.Xml.Serialization.XmlIgnore]
+        public System.Collections.Concurrent.ConcurrentDictionary<string, string> StagingOverrides { get; } =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        private string Under(string root, string tab, string tool) =>
+            StagingOverrides.TryGetValue(tab, out string staging) && !string.IsNullOrEmpty(staging) ? staging : UnderRoot(root, tab, tool);
 
         public string ArchiveOutputRoot { get; set; }
         public string CdsOutputRoot { get; set; }
@@ -24,6 +33,9 @@ namespace Nautilus2027
         public string AtmosOutputRoot { get; set; }
         public string EfxOutputRoot { get; set; }
         public string AgfRigOutputRoot { get; set; }
+        public string AvatarOutputRoot { get; set; }
+        /// <summary>The user's unpacked objects, for the Avatar tab's 3D preview (may be empty).</summary>
+        public string AvatarObjectsFolder { get; set; }
         public string SoundbankOutputRoot { get; set; }
         public string CatalogueOutputRoot { get; set; }
         public string CdnAuditOutputRoot { get; set; }
@@ -49,6 +61,7 @@ namespace Nautilus2027
         public string ProbeToolDirectory => Under(EfxOutputRoot, "EFX_PROBE", "PROBE");
         public string AgfToolDirectory => Under(AgfRigOutputRoot, "AGF_RIG", "AGF");
         public string RigToolDirectory => Under(AgfRigOutputRoot, "AGF_RIG", "RIG");
+        public string AvatarToolDirectory => Under(AvatarOutputRoot, "AVATAR", "AVTR");
         public string SoundbankPackedDirectory => Under(SoundbankOutputRoot, "Soundbank", "Packed");
         public string SoundbankUnpackedDirectory => Under(SoundbankOutputRoot, "Soundbank", "Unpacked");
         public string CatalogueDownloadsDirectory => Under(CatalogueOutputRoot, "Catalogue", "Downloads");
@@ -97,6 +110,21 @@ namespace Nautilus2027
         /// <summary>Interface size in percent (0 = automatic: smaller on high-DPI screens such as 4K at 200% or more).</summary>
         public int UiScalePercent { get; set; }
 
+        /// <summary>True once the "add Explorer right-click menu?" question has been answered (or the menu was set up).</summary>
+        public bool ShellMenuPromptShown { get; set; }
+
+        /// <summary>The file types given a "Nautilus Tools" right-click menu (ids from Shell\ShellMenu.cs, comma-separated), or empty.</summary>
+        public string ShellMenuTypes { get; set; } = "";
+
+        /// <summary>When the menu runs another copy of Nautilus and the user chose to keep it: that copy's exe (don't ask again).</summary>
+        public string ShellMenuKeepOther { get; set; } = "";
+
+        /// <summary>Also show the menu in Windows 11's main right-click menu, not only under "Show more options" (Shell\ShellModernMenu.cs).</summary>
+        public bool ShellMenuModern { get; set; } = true;
+
+        /// <summary>The tools' remembered options: output formats, toggles, drop-downs, scale... (Shared\UiStateStore.cs).</summary>
+        public System.Collections.Generic.List<UiValue> UiState { get; set; } = new System.Collections.Generic.List<UiValue>();
+
 
         // Constructor to initialize default values
         public AppSettings()
@@ -111,6 +139,7 @@ namespace Nautilus2027
             AtmosOutputRoot = DefaultRoot("ATMOS_CDATA");
             EfxOutputRoot = DefaultRoot("EFX_PROBE");
             AgfRigOutputRoot = DefaultRoot("AGF_RIG");
+            AvatarOutputRoot = DefaultRoot("AVATAR");
             SoundbankOutputRoot = DefaultRoot("Soundbank");
             CatalogueOutputRoot = DefaultRoot("Catalogue");
             CdnAuditOutputRoot = DefaultRoot("CDN_Audit");

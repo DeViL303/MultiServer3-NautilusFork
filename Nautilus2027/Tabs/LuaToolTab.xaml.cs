@@ -63,7 +63,9 @@ namespace Nautilus2027
         private CancellationTokenSource _luaCompilerCancellationTokenSource;
 
 
-        private async void LUACompilerExecuteButtonClick(object sender, RoutedEventArgs e)
+        private async void LUACompilerExecuteButtonClick(object sender, RoutedEventArgs e) => await LUACompilerExecuteButtonClickAsync();
+
+        internal async Task LUACompilerExecuteButtonClickAsync()
         {
             _luaCompilerCancellationTokenSource?.Cancel();
             _luaCompilerCancellationTokenSource = new CancellationTokenSource();
@@ -559,7 +561,9 @@ namespace Nautilus2027
             // the only engine; kept so older layouts that still raise the event compile
         }
 
-        private async void LUACDecompilerExecuteButtonClick(object sender, RoutedEventArgs e)
+        private async void LUACDecompilerExecuteButtonClick(object sender, RoutedEventArgs e) => await LUACDecompilerExecuteButtonClickAsync();
+
+        internal async Task LUACDecompilerExecuteButtonClickAsync()
         {
             isNewTask = true;
             Main.LogDebugInfo("LUAC Decompilation to LUA: Process Started");

@@ -174,8 +174,12 @@ namespace Nautilus2027
 
             // Use the WriteableBitmap as the window's icon
             Main.Icon = writeableBitmap;
+            TaskbarIcon.Changed(Main);
         }
 
+
+        // Explorer "Nautilus Tools" right-click menu (Shell\ShellMenuWindow.cs)
+        private void ShellMenuButton_Click(object sender, RoutedEventArgs e) => ShellMenuWindow.Open(Window.GetWindow(this), firstRun: false);
 
         private void ViewLogButton_Click(object sender, RoutedEventArgs e)
         {
@@ -253,6 +257,7 @@ namespace Nautilus2027
             new OutputFolderRow { Label = "ATMOS / CDATA:", Tab = "ATMOS_CDATA", Tools = "ATMOS, CDATA", Get = s => s.AtmosOutputRoot, Set = (s, v) => s.AtmosOutputRoot = v },
             new OutputFolderRow { Label = "EFX / PROBE:", Tab = "EFX_PROBE", Tools = "EFX (and EFX\\Scenes), PROBE", Get = s => s.EfxOutputRoot, Set = (s, v) => s.EfxOutputRoot = v },
             new OutputFolderRow { Label = "AGF / RIG:", Tab = "AGF_RIG", Tools = "AGF, RIG", Get = s => s.AgfRigOutputRoot, Set = (s, v) => s.AgfRigOutputRoot = v },
+            new OutputFolderRow { Label = "Avatar:", Tab = "AVATAR", Tools = "AVTR (where Save As starts)", Get = s => s.AvatarOutputRoot, Set = (s, v) => s.AvatarOutputRoot = v },
             new OutputFolderRow { Label = "Catalogue:", Tab = "Catalogue", Tools = "Downloads", Get = s => s.CatalogueOutputRoot, Set = (s, v) => s.CatalogueOutputRoot = v },
             new OutputFolderRow { Label = "Soundbank:", Tab = "Soundbank", Tools = "Packed, Unpacked", Get = s => s.SoundbankOutputRoot, Set = (s, v) => s.SoundbankOutputRoot = v },
         };

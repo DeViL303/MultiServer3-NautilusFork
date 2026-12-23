@@ -27,6 +27,28 @@ namespace Nautilus2027
             // hovering a setting's label shows the setting's tooltip too
             LabelToolTips.Register();
             base.OnStartup(e);
+
+            // Explorer's "Nautilus Tools" right-click menu starts the exe with --shell, once per selected item. The first one
+            // becomes a background worker with no window; the others hand their item to it and close (Shell\ShellHost.cs).
+            switch (ShellHost.Start(e.Args))
+            {
+                case ShellHost.Mode.HandedOver:
+                    Shutdown(0);
+                    return;
+                case ShellHost.Mode.Worker:
+                    ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                    // after the "Please wait" box has been drawn: build the main window, never shown (its tabs do the work)
+                    Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
+                    {
+                        var engine = new Nautilus2027.MainWindow();
+                        this.MainWindow = engine;
+                        ShellHost.WindowReady();
+                    }));
+                    return;
+            }
+            var window = new Nautilus2027.MainWindow();
+            this.MainWindow = window;
+            window.Show();
         }
 
         static void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)

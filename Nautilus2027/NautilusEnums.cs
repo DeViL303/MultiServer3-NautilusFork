@@ -46,7 +46,8 @@ namespace Nautilus2027
         AnimationTool,
         AtmosEffectsTool,
         EfxProbeTool,
-        AgfRigTool
+        AgfRigTool,
+        AvatarTool
     }
 
     public enum ArchiveMapperSetting

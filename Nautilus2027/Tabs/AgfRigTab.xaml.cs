@@ -49,12 +49,14 @@ namespace Nautilus2027
                 _agfTarget = format;
         }
 
-        private async void AgfConvertButton_Click(object sender, RoutedEventArgs e)
+        private async void AgfConvertButton_Click(object sender, RoutedEventArgs e) => await AgfConvertButton_ClickAsync();
+
+        internal async Task AgfConvertButton_ClickAsync(bool besideInput = false)
         {
             string target = _agfTarget;
             var overwrite = Main._settings.FileOverwriteBehavior;
             await ModelToolTab.RunConversion(AGFToolTextBox, AGFToolDragAreaText, AgfExtensions, "AGF Converter", target,
-                file => AgfRigConverter.ConvertAgf(file, target, AgfOutputDirectory(target), overwrite),
+                file => AgfRigConverter.ConvertAgf(file, target, besideInput ? ShellRun.OutputFor(file) : AgfOutputDirectory(target), overwrite),
                 settings: $"target {target}, output folder {AgfOutputDirectory(target)}",
                 describe: AgfRigConverter.DescribeAgf);
         }
@@ -62,7 +64,7 @@ namespace Nautilus2027
         private async void AgfInspectButton_Click(object sender, RoutedEventArgs e) =>
             await Inspect(AGFToolTextBox, AGFToolDragAreaText, AgfExtensions, AgfRigConverter.DescribeAgf);
 
-        private void AgfPreviewButton_Click(object sender, RoutedEventArgs e) =>
+        internal void AgfPreviewButton_Click(object sender, RoutedEventArgs e) =>
             ModelToolTab.OpenPreview(AGFToolTextBox, AGFToolDragAreaText, AgfExtensions, "AGF Preview", AgfRigConverter.PreviewAgf);
 
         // ------------------------------------------------------------------ RIG side
@@ -82,12 +84,14 @@ namespace Nautilus2027
                 _rigTarget = format;
         }
 
-        private async void RigConvertButton_Click(object sender, RoutedEventArgs e)
+        private async void RigConvertButton_Click(object sender, RoutedEventArgs e) => await RigConvertButton_ClickAsync();
+
+        internal async Task RigConvertButton_ClickAsync(bool besideInput = false)
         {
             string target = _rigTarget;
             var overwrite = Main._settings.FileOverwriteBehavior;
             await ModelToolTab.RunConversion(RIGToolTextBox, RIGToolDragAreaText, RigExtensions, "RIG Converter", target,
-                file => AgfRigConverter.ConvertRig(file, target, RigOutputDirectory(target), overwrite),
+                file => AgfRigConverter.ConvertRig(file, target, besideInput ? ShellRun.OutputFor(file) : RigOutputDirectory(target), overwrite),
                 settings: $"target {target}, output folder {RigOutputDirectory(target)}",
                 describe: AgfRigConverter.DescribeRig);
         }
