@@ -342,7 +342,6 @@ This tab handles all the smaller xml files that are encrypted with their SHA1. 9
 - Then that segs file (compressed SQL) is encrypted in a similar way to SDC/ODC with the first 16 bytes of the segs SHA1 used as the encryption IV.
 - The segs compression is built in (no external exe) and writes exactly the bytes Sony's own lzma_segs tool does, so an HCDB made here has the same SHA1 as one made with Sony's tool.
 - You don't need the segs file's SHA1 to decrypt: without one, Nautilus works out the IV from the segs header. With the SHA1 in the file name or typed in, that is used.
-- Smaller HCDB for EBOOT v47 and later: in the DB Editor's Bulk Editor, **Remove SHA1 Column (EBOOT v47+)** takes the `OdcSha1Digest` column out of the Objects table (about 20 bytes of random, uncompressible data per object, roughly a quarter of the HCDB download for a full catalogue). EBOOT v47 loads SDC / ODC files without a SHA1 and works with the column or without it; stock EBOOTs need it, so **Add SHA1 Column Back (empty)** puts an empty one back. EBOOT v48 also works without the `ArchiveTimeStamp` and `Version` columns (a missing Version reads as 0). The DB Editor and its exports work with any of the three missing.
 
 
 </div>
