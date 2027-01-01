@@ -1184,11 +1184,6 @@ namespace Nautilus2027.Formats
             return true;
         }
 
-        private static void ValidateDocumentSemanticOnly(HkxCollisionDocument document)
-        {
-            _ = BuildHkxFromDocument(document);
-        }
-
         private static void SynchronizeEditedWorldVertices(HkxCollisionDocument edited, HkxCollisionDocument baseline)
         {
             // Stage 11 may detach existing rigid-body references from a physics system. Only
@@ -2555,20 +2550,6 @@ namespace Nautilus2027.Formats
             }
             ValidateConvexPlanes(vertices, result, bodyName);
             return result;
-        }
-
-        private static void PatchPlaneArray(byte[] output, int absoluteOffset, List<HkxJsonPlane> planes)
-        {
-            if (absoluteOffset < 0 || (long)absoluteOffset + planes.Count * 16L > output.Length)
-                throw new InvalidDataException("Convex plane array is outside the output HKX.");
-            for (int i = 0; i < planes.Count; i++)
-            {
-                var p = planes[i];
-                WriteF32BE(output, absoluteOffset + i * 16, p.Normal.X);
-                WriteF32BE(output, absoluteOffset + i * 16 + 4, p.Normal.Y);
-                WriteF32BE(output, absoluteOffset + i * 16 + 8, p.Normal.Z);
-                WriteF32BE(output, absoluteOffset + i * 16 + 12, p.Distance);
-            }
         }
 
         private static void PatchConvexShapeMetadata(byte[] output, int dataStart, HkxJsonBody body,
@@ -5074,11 +5055,6 @@ namespace Nautilus2027.Formats
             WriteF32BE(output, at, vector.X); WriteF32BE(output, at + 4, vector.Y); WriteF32BE(output, at + 8, vector.Z);
         }
 
-        private static void WriteFloatIfChanged(byte[] output, int at, double value, double original)
-        {
-            if (!DoubleEqual(value, original)) WriteF32BE(output, at, value);
-        }
-
         private static void PatchFloatIfChanged(byte[] output, int at, double value, double original)
         {
             if (!DoubleEqual(value, original)) WriteF32BE(output, at, value);
@@ -5122,16 +5098,12 @@ namespace Nautilus2027.Formats
 
         private static bool DoubleEqual(double a, double b, double epsilon = 1e-8) =>
             Math.Abs(a - b) <= epsilon || (double.IsNaN(a) && double.IsNaN(b));
-        private static bool DoubleEqualAt(List<double> a, List<double> b, int i) =>
-            a != null && b != null && i < a.Count && i < b.Count && DoubleEqual(a[i], b[i]);
         private static bool NullableDoubleEqual(double? a, double? b) =>
             a.HasValue == b.HasValue && (!a.HasValue || DoubleEqual(a.Value, b.Value));
         private static bool DoublesEqual(IList<double> a, IList<double> b, double epsilon = 1e-8) =>
             a == null ? b == null || b.Count == 0 : b != null && a.Count == b.Count && !a.Where((v, i) => !DoubleEqual(v, b[i], epsilon)).Any();
         private static bool IntsEqual(IList<int> a, IList<int> b) =>
             a == null ? b == null || b.Count == 0 : b != null && a.SequenceEqual(b);
-        private static bool IntsEqualAt(IList<int> a, IList<int> b, int i) =>
-            a != null && b != null && i < a.Count && i < b.Count && a[i] == b[i];
         private static bool VectorsEqual(IList<HkxJsonVector3> a, IList<HkxJsonVector3> b, double epsilon = 1e-8) =>
             a != null && b != null && a.Count == b.Count && !a.Where((v, i) => !VectorEqual(v, b[i], epsilon)).Any();
         private static bool VectorEqual(HkxJsonVector3 a, HkxJsonVector3 b, double epsilon = 1e-8) =>

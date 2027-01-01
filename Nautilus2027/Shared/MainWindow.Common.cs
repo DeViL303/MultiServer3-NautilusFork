@@ -1,47 +1,17 @@
 using System;
 using System.Linq;
-using System.Text;
-using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Navigation;
-using System.Collections.Generic;
-using System.Text.RegularExpressions;
-using System.Security.Cryptography;
-using Microsoft.Win32;
-using Microsoft.WindowsAPICodePack.Dialogs;
 using System.Xml.Linq;
-using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
-using System.Windows.Threading;
-using ColorPicker;
-using System.Windows.Media.Imaging;
 using System.Threading;
-using Newtonsoft.Json;
-using Ookii.Dialogs.Wpf;
-using System.Collections.Concurrent;
-using System.Globalization;
-using System.Xml;
-using HomeTools.AFS;
-using HomeTools.BARFramework;
 using HomeTools.ChannelID;
-using HomeTools.UnBAR;
-using CustomLogger;
-using System.IO.Compression;
-using System.Net.Http;
-using System.Net;
-using Microsoft.Web.WebView2.Core;
-using System.Net.NetworkInformation;
-using Newtonsoft.Json.Linq;
 using System.Data;
 using System.Data.SQLite;
 using System.Buffers;
-using CsvHelper;
-using System.Collections.ObjectModel;
-using HomeTools.Crypto;
 using HomeTools.CDS;
 
 namespace Nautilus2027
@@ -314,28 +284,6 @@ namespace Nautilus2027
         }
 
 
-        internal Task<bool> DecryptFilesAsync(string[] filePaths)
-        {
-            LogDebugInfo($"CDS Decryption: Starting decryption for {filePaths.Length} file(s)");
-
-            // TODO: Implement the actual decryption logic here
-            // The following line is just a placeholder to simulate successful decryption.
-            bool decryptionResult = true; // Simulate success for now
-
-            if (decryptionResult)
-            {
-                LogDebugInfo("CDS Decryption: Decryption process completed successfully");
-            }
-            else
-            {
-                LogDebugInfo("CDS Decryption: Decryption process failed");
-            }
-
-            // Return true if decryption is successful, false otherwise
-            return Task.FromResult(decryptionResult);
-        }
-
-
         public async Task<byte[]?> DecryptHCDBFilesAsync(string filePath, string outputDirectory)
         {
             string filename = Path.GetFileName(filePath);
@@ -344,9 +292,8 @@ namespace Nautilus2027
                 byte[] fileContent = await File.ReadAllBytesAsync(filePath);
                 LogDebugInfo($"File content read successfully for {filename}, starting decryption.");
 
-                // Assuming decryption process
                 BruteforceProcess? proc = new BruteforceProcess(fileContent);
-                byte[]? decryptedContent = proc.StartBruteForce((int)CdnMode.RETAIL);  // Simplify, assuming this method does the decryption
+                byte[]? decryptedContent = proc.StartBruteForce((int)CdnMode.RETAIL, 1);  // 1: an HCDB
 
                 if (decryptedContent != null)
                 {
@@ -401,7 +348,7 @@ namespace Nautilus2027
         {
             try
             {
-                byte[]? decompressedData = CompressionLibrary.Edge.LZMA.Decompress(decryptedData, true);
+                byte[]? decompressedData = CompressionLibrary.Edge.LZMA.Decompress(decryptedData);
 
                 if (decompressedData != null && decompressedData.Length >= 4 &&
                     decompressedData[0] != 0x73 && decompressedData[1] != 0x65 &&
@@ -545,6 +492,27 @@ namespace Nautilus2027
             }
             return string.Empty;
         }
+
+        /// <summary>EBOOT v48 reads catalogues without the OdcSha1Digest, ArchiveTimeStamp or Version columns (stock EBOOTs
+        /// need all three; v47 only lets the digest go). Nautilus works with any of them missing.</summary>
+        internal static bool HasObjectsColumn(SQLiteConnection connection, string column)
+        {
+            using (var command = new SQLiteCommand("PRAGMA table_info(Objects)", connection))
+            using (var reader = command.ExecuteReader())
+                while (reader.Read())
+                    if (string.Equals(reader.GetValue(1)?.ToString(), column, StringComparison.OrdinalIgnoreCase)) return true;   // column 1 = name
+            return false;
+        }
+
+        internal static bool HasOdcDigestColumn(SQLiteConnection connection) => HasObjectsColumn(connection, "OdcSha1Digest");
+
+        /// <summary>An optional Objects column for a SELECT list: the column when the catalogue has it, otherwise what the
+        /// EBOOT reads in its place (Version 0, ArchiveTimeStamp FFFFFFFF, digest NULL) under the same name.</summary>
+        internal static string ObjectsColumnSelect(SQLiteConnection connection, string column, string prefix = "")
+            => HasObjectsColumn(connection, column) ? prefix + column
+             : (column == "Version" ? "0" : column == "ArchiveTimeStamp" ? "-1" : "NULL") + " AS " + column;
+
+        internal static string OdcDigestSelect(SQLiteConnection connection, string prefix = "") => ObjectsColumnSelect(connection, "OdcSha1Digest", prefix);
 
         internal void txtObjectId_MouseDoubleClick(object sender, MouseButtonEventArgs e)
         {

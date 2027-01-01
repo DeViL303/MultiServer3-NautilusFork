@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,7 +14,7 @@ namespace Nautilus2027
     internal sealed class BnkPreviewWindow : ThemedWindow
     {
         private readonly MediaPlayer _player = new MediaPlayer();
-        private readonly string _tempDirectory = Path.Combine(Path.GetTempPath(), "Nautilus-BnkPreview", Guid.NewGuid().ToString("N"));
+        private readonly string _tempDirectory = Path.Combine(AppTemp.Root, "bnkpreview_" + Guid.NewGuid().ToString("N"));
         private readonly TextBlock _status = new TextBlock { Foreground = DimText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
         private Button _activeButton;
 

@@ -18,7 +18,6 @@ namespace Nautilus2027.Formats
     public static partial class AtmosEfxConverter
     {
         public static readonly string[] CdataExtensions = { ".cdata", ".atmos", ".json", ".csv", ".ply", ".obj" };
-        public static readonly string[] CdataTargets = { "CDATA", "JSON", "CSV", "PLY" };
 
         private sealed class CdataPoint
         {
@@ -479,9 +478,6 @@ namespace Nautilus2027.Formats
         }
 
         // ------------------------------------------------------------------ convert / inspect / preview
-
-        public static ModelConverter.Result ConvertCdata(string input, string target, string outputDir, OverwriteBehavior overwrite) =>
-            ConvertCdata(input, target, outputDir, overwrite, 100);
 
         /// <param name="scalePercent">Size in percent (0.10 to 10000, 100 = as it is): the sky and its sprites, about the world origin.</param>
         public static ModelConverter.Result ConvertCdata(string input, string target, string outputDir, OverwriteBehavior overwrite, double scalePercent)

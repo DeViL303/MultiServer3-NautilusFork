@@ -21,7 +21,7 @@
             <StackPanel Grid.Column="0" HorizontalAlignment="Center">
                 <TextBlock Text="AGF Converter" Style="{StaticResource ToolTitleTextBlockStyle}"/>
                 <Border x:Name="AGFToolDragArea" Style="{StaticResource DragAreaStyle2}" Drop="AgfDragDropHandler" MouseLeftButtonUp="ClickToBrowseAgfHandler">
-                    <TextBlock x:Name="AGFToolDragAreaText" Text="Drag Object Zips, Folders or AGF / PNG / TGA / BMP / JPG Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
+                    <TextBlock x:Name="AGFToolDragAreaText" Text="Drag Objects (zip, BAR, SDAT, SHARC), Folders or AGF / PNG / TGA / BMP / JPG Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
                 </Border>
 
                 <!-- Output format -->
@@ -42,14 +42,14 @@
                 </StackPanel>
 
                 <!-- Text Area -->
-                <TextBox x:Name="AGFToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="AgfDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="AGFToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or objects (zip, BAR, SDAT, SHARC) onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="AgfDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
             <!-- Right Side: face rigs -->
             <StackPanel Grid.Column="1" HorizontalAlignment="Center">
                 <TextBlock Text="RIG Converter" Style="{StaticResource ToolTitleTextBlockStyle}"/>
                 <Border x:Name="RIGToolDragArea" Style="{StaticResource DragAreaStyle2}" Drop="RigDragDropHandler" MouseLeftButtonUp="ClickToBrowseRigHandler">
-                    <TextBlock x:Name="RIGToolDragAreaText" Text="Drag Object Zips, Folders or RIG / JSON Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
+                    <TextBlock x:Name="RIGToolDragAreaText" Text="Drag Objects (zip, BAR, SDAT, SHARC), Folders or RIG / JSON Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
                 </Border>
 
                 <!-- Output format -->
@@ -68,7 +68,7 @@
                 </StackPanel>
 
                 <!-- Text Area -->
-                <TextBox x:Name="RIGToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="RigDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="RIGToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or objects (zip, BAR, SDAT, SHARC) onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="RigDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
         </Grid>

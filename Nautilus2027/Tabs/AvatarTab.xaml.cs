@@ -925,11 +925,8 @@ namespace Nautilus2027
 
         private void ObjectsFolderButton_Click(object sender, RoutedEventArgs e)
         {
-            using (var d = new Microsoft.WindowsAPICodePack.Dialogs.CommonOpenFileDialog { IsFolderPicker = true, EnsurePathExists = true, Title = "Folder with your unpacked objects" })
-            {
-                if (Directory.Exists(AvatarModel.ObjectsFolder ?? "")) d.InitialDirectory = AvatarModel.ObjectsFolder;
-                if (d.ShowDialog() == Microsoft.WindowsAPICodePack.Dialogs.CommonFileDialogResult.Ok) UseObjectsFolder(d.FileName);
-            }
+            string folder = FileListTools.PickFolder(AvatarModel.ObjectsFolder, "Folder with your unpacked objects");
+            if (folder != null) UseObjectsFolder(folder);
         }
 
         private async void UseObjectsFolder(string folder)
@@ -971,6 +968,39 @@ namespace Nautilus2027
                 Status($"Couldn't make the GLB: {ex.Message}");
                 Main?.LogDebugInfo($"Avatar: {path}: {ex}");
             }
+        }
+
+        private async void ExportMdlButton_Click(object sender, RoutedEventArgs e)
+        {
+            var d = new SaveFileDialog { Title = "Export the model with its textures", Filter = "Zip with MDL and textures (*.zip)|*.zip", FileName = (_path != null ? Stem(_path) : "NEW_AVATAR") + ".zip", OverwritePrompt = true };
+            StartIn(d);
+            if (d.ShowDialog() == true) await ExportMdl(d.FileName);
+        }
+
+        /// <summary>The model and its textures in a zip (Formats\AvatarSuit.cs).</summary>
+        private async Task ExportMdl(string path)
+        {
+            var a = _doc.Clone();
+            try
+            {
+                Status("Making " + Path.GetFileName(path) + "...");
+                if (HomeItems.Online) await Task.WhenAll(a.Clothing.Where(id => HomeItems.Want(id)).Select(async id => { try { await HomeItems.Get(id); } catch (InvalidOperationException) { } }));
+                var notes = await Task.Run(() => AvatarModel.PlainMdl(a, path));
+                Status($"Saved {path}" + (notes.Count > 0 ? ". " + string.Join(". ", notes) : ""));
+                Main?.LogDebugInfo($"Avatar: saved {path}. {string.Join(" ", notes)}");
+            }
+            catch (Exception ex)
+            {
+                Status($"Couldn't make the MDL: {ex.Message}");
+                Main?.LogDebugInfo($"Avatar: {path}: {ex}");
+            }
+        }
+
+        /// <summary>The avatar as a full body suit object (Shared\SuitWindow.cs).</summary>
+        private void ExportSuitButton_Click(object sender, RoutedEventArgs e)
+        {
+            string folder = _path != null ? Path.GetDirectoryName(_path) : Main?._settings?.AvatarToolDirectory;
+            new SuitWindow(_doc.Clone(), _path != null ? Stem(_path) : "", folder, Resources) { Owner = Window.GetWindow(this) }.ShowDialog();
         }
 
         private void StartIn(SaveFileDialog d)

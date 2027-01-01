@@ -19,6 +19,8 @@ namespace Nautilus2027.Formats.Home
         /// <summary>glTF node index of each skeleton joint.</summary>
         public List<int> JointNodes = new List<int>();
         public List<(string Name, HmAnimClip Clip)> Clips = new List<(string, HmAnimClip)>();
+        /// <summary>Animations that move face shapes and no bones: they can't be an ANI by themselves.</summary>
+        public List<(string Name, HmAnimClip Clip)> FaceOnly = new List<(string, HmAnimClip)>();
         public List<string> Notes = new List<string>();
         public bool HadSkin;
         /// <summary>The skeleton key came from the file's Home data (otherwise a new one was made).</summary>
@@ -223,6 +225,28 @@ namespace Nautilus2027.Formats.Home
                 }
             }
 
+            // no Home data: if it is the avatar's rig, use that rig's key and joint order
+            uint JointHash(int n)
+            {
+                var he = HomeExtras(nodes[n]);
+                double? hv = he.ValueKind == JsonValueKind.Object ? Num(he, "hash") : null;
+                return hv.HasValue ? (uint)hv.Value : HmSkeleton.LabelHash(HmRoundTrip.BaseName(Str(nodes[n], "name") ?? "joint" + n));
+            }
+            bool HasKey(JsonElement e) => e.ValueKind == JsonValueKind.Object && Num(HomeExtras(e).ValueKind == JsonValueKind.Object ? HomeExtras(e) : e, "key").HasValue;
+            uint? avatarKey = null;
+            if (!HasKey(skinEl) && !order.Any(n => HasKey(nodes[n])))
+            {
+                var hashes = order.Select(JointHash).ToList();
+                var rig = HmSkeletonProfiles.AvatarRig(hashes, out string hint);
+                if (rig.HasValue)
+                {
+                    order = rig.Value.Order.Select(h => order[hashes.IndexOf(h)]).ToList();
+                    avatarKey = rig.Value.Key;
+                    doc.Notes.Add($"the skeleton is the {rig.Value.Label}: its own key 0x{rig.Value.Key:x8} and joint order are used");
+                }
+                else if (hint != null) doc.Notes.Add(hint);
+            }
+
             var sk = new HmSkeletonFile();
             var skinHome = skinEl.ValueKind == JsonValueKind.Object ? HomeExtras(skinEl) : default;
             foreach (int n in order)
@@ -234,6 +258,7 @@ namespace Nautilus2027.Formats.Home
                 var j = new SkJoint
                 {
                     Index = sk.Joints.Count,
+                    Label = name,
                     Hash = hv.HasValue ? (uint)hv.Value : HmSkeleton.LabelHash(HmRoundTrip.BaseName(name)),
                     Parent = (short)JointParent(n),
                     Flags = (short)(he.ValueKind == JsonValueKind.Object ? Num(he, "flags") ?? 0 : 0),
@@ -245,6 +270,15 @@ namespace Nautilus2027.Formats.Home
                 sk.Joints.Add(j);
                 doc.JointNodes.Add(n);
             }
+            var above = order.Select(n => Above(nodes, parentOf, n, order)).ToList();
+            var size = new double[order.Count];      // how much everything above a joint enlarges it
+            for (int k = 0; k < order.Count; k++)
+            {
+                var j = sk.Joints[k]; double up = j.Parent >= 0 ? size[j.Parent] : 1;
+                size[k] = up * above[k].S;
+                j.T = above[k].Point(j.T, up); j.Q = above[k].Turn(j.Q);
+            }
+            if (above.Any(a => !a.None)) doc.Notes.Add($"the file turns, moves or scales its skeleton from above it (by {above.First(a => !a.None).S:0.####}); that is now part of the skeleton and its animations");
             // duplicate hashes (two joints with the same name): make them unique so the skeleton can still be written
             var seen = new HashSet<uint>();
             foreach (var j in sk.Joints)
@@ -259,14 +293,33 @@ namespace Nautilus2027.Formats.Home
             // the skeleton's own data is also kept on the root joint (Blender keeps bone custom properties, not skin extras)
             var rootHome = order.Count > 0 ? HomeExtras(nodes[order[0]]) : default;
             if (!key.HasValue && rootHome.ValueKind == JsonValueKind.Object) { key = Num(rootHome, "key"); if (key.HasValue) skinHome = rootHome; }
-            doc.KeyFromFile = key.HasValue;
+            doc.KeyFromFile = key.HasValue || avatarKey.HasValue;
             doc.JointFlagsFromFile = order.All(n => { var he = HomeExtras(nodes[n]); return he.ValueKind == JsonValueKind.Object && Num(he, "flags").HasValue; });
-            sk.Key = key.HasValue ? (uint)key.Value : HmSkeleton.NewKey(sk);
+            sk.Key = key.HasValue ? (uint)key.Value : avatarKey ?? HmSkeleton.NewKey(sk);
             sk.OwnsMemory = (short)(skinHome.ValueKind == JsonValueKind.Object ? Num(skinHome, "ownsMemory") ?? 0 : 0);
             doc.Skeleton = sk;
-            if (!key.HasValue) doc.Notes.Add($"new skeleton key 0x{sk.Key:x8} (an MDL made for this skeleton must use the same key)");
+            if (!key.HasValue && !avatarKey.HasValue) doc.Notes.Add($"new skeleton key 0x{sk.Key:x8} (an MDL made for this skeleton must use the same key)");
 
             // ---- animations
+            void ReadWeights(JsonElement ch, int node, List<JsonElement> samplers, Dictionary<string, ShapeCurve> to)
+            {
+                int mi = node >= 0 && node < nodes.Count ? Int(nodes[node], "mesh") : -1, si = Int(ch, "sampler");
+                var meshes = Arr(g, "meshes");
+                if (mi < 0 || mi >= meshes.Count || si < 0 || si >= samplers.Count) return;
+                var mesh = meshes[mi];
+                int many = Arr(mesh, "primitives").Select(p => Arr(p, "targets").Count).DefaultIfEmpty(0).Max();
+                var T = Accessor(Int(samplers[si], "input")); var O = Accessor(Int(samplers[si], "output"));
+                string how = Str(samplers[si], "interpolation") ?? "LINEAR";
+                bool cubic = how == "CUBICSPLINE";
+                if (many == 0 || T.Length == 0 || O.Length < T.Length * many * (cubic ? 3 : 1)) return;
+                var named = Has(mesh, "extras", out var ex) ? Arr(ex, "targetNames").Select(x => x.ValueKind == JsonValueKind.String ? x.GetString() : null).ToList() : new List<string>();
+                for (int i = 0; i < many; i++)
+                {
+                    int s = i;
+                    string name = HmFaceShapes.Clean(i < named.Count && !string.IsNullOrWhiteSpace(named[i]) ? named[i] : "shape_" + i);       // as GltfImport calls them
+                    ShapeCurve.Add(to, name, new ShapeCurve { T = T.Select(t => t[0]).ToArray(), V = Enumerable.Range(0, T.Length).Select(k => O[cubic ? (3 * k + 1) * many + s : k * many + s][0]).ToArray(), Step = how == "STEP" });
+                }
+            }
             var nodeToJoint = new Dictionary<int, int>();
             for (int k = 0; k < order.Count; k++) nodeToJoint[order[k]] = k;
             for (int ai = 0; ai < anims.Count; ai++)
@@ -288,14 +341,16 @@ namespace Nautilus2027.Formats.Home
                 var items = new Dictionary<uint, AniItem>();
                 double end = 0;
                 int stepCount = 0;
+                var shapes = new Dictionary<string, ShapeCurve>();
                 foreach (var ch in Arr(an, "channels"))
                 {
                     if (!Has(ch, "target", out var tg)) continue;
                     int node = Int(tg, "node");
                     string path = Str(tg, "path");
+                    if (path == "weights") { ReadWeights(ch, node, samplers, shapes); continue; }
                     if (node < 0 || !nodeToJoint.TryGetValue(node, out int jIdx)) continue;
                     uint nameHash = path == "rotation" ? HmAnimation.HRotate : path == "translation" ? HmAnimation.HTranslate : path == "scale" ? HmAnimation.HScale : 0;
-                    if (nameHash == 0) continue;   // morph target weights: no Home equivalent
+                    if (nameHash == 0) continue;
                     int si = Int(ch, "sampler");
                     if (si < 0 || si >= samplers.Count) continue;
                     var smp = samplers[si];
@@ -333,6 +388,13 @@ namespace Nautilus2027.Formats.Home
                             keys[k].G = g2;
                         }
                     }
+                    if (!above[jIdx].None || size[jIdx] != 1)
+                    {
+                        double up = sk.Joints[jIdx].Parent >= 0 ? size[sk.Joints[jIdx].Parent] : 1; var by = above[jIdx];
+                        foreach (var k in keys)
+                            if (path == "translation") { k.V = Pad4(by.Point(k.V, up), path); if (k.G != null) k.G = Pad4Tangent(by.Point(k.G, up, true)); }
+                            else if (path == "rotation") { k.V = by.Turn(k.V); if (k.G != null) k.G = by.Turn(k.G); }
+                    }
                     // strictly increasing times
                     keys = keys.Where((k, i) => i == 0 || k.T > keys[i - 1].T).ToList();
                     if (interp == "STEP" && keys.Count > 1)
@@ -360,7 +422,16 @@ namespace Nautilus2027.Formats.Home
                     item.Channels.RemoveAll(c => c.Name == nameHash);
                     item.Channels.Add(chn);
                 }
-                if (items.Count == 0) continue;
+                if (shapes.Count > 0) clip.Shapes = shapes;
+                if (items.Count == 0)
+                {
+                    if (shapes.Count == 0) continue;
+                    double from = shapes.Values.Min(s => s.T[0]);
+                    if (from > 0 && from <= 0.05) foreach (var s in shapes.Values) s.T = s.T.Select(t => t - from).ToArray();      // frame 1, as below
+                    clip.Duration = (float)shapes.Values.Max(s => s.T[s.T.Length - 1]);
+                    doc.FaceOnly.Add((Str(an, "name") ?? "animation_" + ai, clip));
+                    continue;
+                }
                 double? dur = ah.ValueKind == JsonValueKind.Object ? Num(ah, "duration") : null;
                 if (!dur.HasValue)
                 {
@@ -373,6 +444,7 @@ namespace Nautilus2027.Formats.Home
                         if (t0 > 1e-6 && t0 <= 0.05 && animated.All(c => Math.Abs(c.Keys[0].T - t0) < 1e-5))
                         {
                             foreach (var c in animated) foreach (var k in c.Keys) k.T = Math.Max(0, k.T - t0);
+                            foreach (var s in shapes.Values) s.T = s.T.Select(t => t - t0).ToArray();
                             end -= t0;
                             doc.Notes.Add($"{Str(an, "name") ?? "animation " + ai}: started at {t0:0.###} s (Blender writes frame 1 there); shifted to start at 0 so Home doesn't hold the first pose");
                         }
@@ -414,6 +486,44 @@ namespace Nautilus2027.Formats.Home
             var r = new double[4];
             for (int i = 0; i < 4 && i < v.Length; i++) r[i] = v[i];
             return r;
+        }
+
+        /// <summary>
+        /// What the nodes between a joint and the next joint above it do to it (all nodes above it, for the first one): programs put a scale of 0.01 or a turn from Z up to Y up on the
+        /// armature. An SKN has only joints, so it goes into them.
+        /// </summary>
+        private struct Extra
+        {
+            public double[] T, Q; public double S; public bool None;
+            /// <summary>up: how much the joints above have been enlarged already. slope: a direction, not a place.</summary>
+            public double[] Point(double[] v, double up, bool slope = false)
+            {
+                if (None) return up == 1 ? v : new[] { up * v[0], up * v[1], up * v[2] };
+                var p = Mat4.Vector(Mat4.Turned(Q), S * v[0], S * v[1], S * v[2]);
+                return slope ? new[] { up * p.X, up * p.Y, up * p.Z } : new[] { up * (T[0] + p.X), up * (T[1] + p.Y), up * (T[2] + p.Z) };
+            }
+            public double[] Turn(double[] q)
+            {
+                if (None) return q;
+                double x = Q[0], y = Q[1], z = Q[2], w = Q[3];
+                return new[] { w * q[0] + x * q[3] + y * q[2] - z * q[1], w * q[1] - x * q[2] + y * q[3] + z * q[0], w * q[2] + x * q[1] - y * q[0] + z * q[3], w * q[3] - x * q[0] - y * q[1] - z * q[2] };
+            }
+        }
+
+        private static Extra Above(List<JsonElement> nodes, int[] parentOf, int joint, List<int> joints)
+        {
+            double[] m = null;
+            for (int p = parentOf[joint]; p >= 0 && !joints.Contains(p); p = parentOf[p])
+            {
+                var (t, q, s) = NodeTrs(nodes[p]);
+                var o = Mat4.Turned(q);
+                for (int c = 0; c < 3; c++) for (int r = 0; r < 3; r++) o[4 * c + r] *= s[c];
+                o[12] = t[0]; o[13] = t[1]; o[14] = t[2];
+                m = m == null ? o : Mat4.Mul(o, m);
+            }
+            if (m == null || Enumerable.Range(0, 16).All(i => Math.Abs(m[i] - (i % 5 == 0 ? 1 : 0)) < 1e-6)) return new Extra { None = true, S = 1 };
+            var (mt, mq, ms) = HmSkeleton.Decompose(m);
+            return new Extra { T = mt, Q = mq, S = Math.Abs(ms[0] * ms[1] * ms[2]) > 0 ? Math.Pow(Math.Abs(ms[0] * ms[1] * ms[2]), 1 / 3.0) : 1 };
         }
 
         private static (double[] T, double[] Q, double[] S) NodeTrs(JsonElement n)

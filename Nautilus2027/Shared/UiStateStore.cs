@@ -65,13 +65,12 @@ namespace Nautilus2027
             Attach(w.ArchiveToolTabView, "ArchiveTool",
                 "ArchiveCreatorTimestampTextBox", "CheckBoxArchiveCreatorRenameCDN", "CheckBoxArchiveCreatorRenameLocal",
                 "CheckBoxArchiveCreatorDeleteTimestamp",
-                "CheckBoxArchiveMapperVerify", "CheckBoxArchiveMapperCoredata", "CheckBoxArchiveMapperUUIDGuesser",
+                "CheckBoxArchiveMapperVerify",
                 "CheckBoxArchiveMapperOfflineMode", "CheckBoxArchiveMapperPatchMDLs", "CheckBoxArchiveMapperDeleteFilestxt",
                 "CheckBoxArchiveMapperRepackAll");
             Attach(w.CdsToolTabView, "CdsTool", "CDSAddSHA1CheckBox", "CDSRenameForCDNCheckBox");
             Attach(w.HcdbToolTabView, "HcdbTool", "HCDBAddSHA1CheckBox");
             Attach(w.LuaToolTabView, "LuaTool", "CheckBoxParseOnly", "CheckBoxStripDebug", "LUACDecompilerRadioButtonUnluac2023");
-            Attach(w.CdnAuditTabView, "CdnAudit", "TerritoryComboBox", "SkipSDCVerificationToggle", "SkipODCVerificationToggle");
             Attach(w.SceneIdsTabView, "SceneIds", "legacyModeCheckBox", "decrypterLegacyModeCheckBox");
             Attach(w.SdcOdcToolTabView, "SdcOdcTool",
                 "offlineSDCCheckBox", "EncryptSDCCheckBox", "EncryptODCCheckBox",
@@ -81,9 +80,6 @@ namespace Nautilus2027
 
             w.Closing += (s, e) => Flush();
         }
-
-        /// <summary>True when a value was saved for this control (so a start-up default shouldn't replace it).</summary>
-        public static bool Has(string scope, string name) => Values.ContainsKey(scope + "." + name);
 
         private static void Attach(FrameworkElement owner, string scope, params string[] names)
         {

@@ -7,6 +7,34 @@ using System.Threading;
 
 namespace Nautilus2027.Unluac
 {
+  /// <summary>
+  /// Lets a decompile that is given up on (timed out or cancelled) actually stop (1.40). Every loop of the port calls
+  /// <see cref="Check"/>, which throws once the run's flag is set; before, a given-up run kept a CPU core busy (and kept
+  /// changing the port's shared counters) until Nautilus closed.
+  /// </summary>
+  internal sealed class UnluacAbortedException : Exception
+  {
+    public UnluacAbortedException() : base("stopped") { }
+  }
+
+  internal sealed class UnluacAbortFlag
+  {
+    public volatile bool Set;
+  }
+
+  internal static class UnluacAbort
+  {
+    [ThreadStatic] private static UnluacAbortFlag t_flag;
+
+    internal static void Use(UnluacAbortFlag flag) { t_flag = flag; }
+
+    internal static void Check()
+    {
+      var f = t_flag;
+      if (f != null && f.Set) throw new UnluacAbortedException();
+    }
+  }
+
   public static class UnluacEngine
   {
     /// <summary>The unluac version this port reproduces (Main.version of the reference build).</summary>
@@ -42,8 +70,10 @@ namespace Nautilus2027.Unluac
     {
       byte[] result = null;
       string err = null;
+      var abort = new UnluacAbortFlag();
       var worker = new Thread(() =>
       {
+        UnluacAbort.Use(abort);
         // Java prints numbers and booleans without regard to the user's culture
         Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
         Thread.CurrentThread.CurrentUICulture = CultureInfo.InvariantCulture;
@@ -69,6 +99,10 @@ namespace Nautilus2027.Unluac
           output.finish();
           result = provider.Bytes.ToArray();
         }
+        catch (UnluacAbortedException)
+        {
+          err = "stopped";
+        }
         catch (Exception e)
         {
           err = e.GetType().Name + (string.IsNullOrEmpty(e.Message) ? "" : ": " + e.Message);
@@ -81,8 +115,8 @@ namespace Nautilus2027.Unluac
       while (!worker.Join(100))
       {
         waited += 100;
-        if (cancel.IsCancellationRequested) { error = "cancelled"; return null; }
-        if (waited >= timeoutMs) { error = "unluac timed out after " + timeoutMs / 1000 + " s"; return null; }
+        if (cancel.IsCancellationRequested) { abort.Set = true; worker.Join(5000); error = "cancelled"; return null; }
+        if (waited >= timeoutMs) { abort.Set = true; worker.Join(5000); error = "unluac timed out after " + timeoutMs / 1000 + " s"; return null; }
       }
       error = err;
       return err == null ? result : null;

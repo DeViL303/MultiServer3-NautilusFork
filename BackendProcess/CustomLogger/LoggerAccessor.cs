@@ -1,155 +1,68 @@
-using Figgle;
-using Microsoft.Extensions.Logging;
-using NReco.Logging.File;
 using System;
 using System.IO;
-using System.Threading.Tasks;
+using System.Text;
 
 namespace CustomLogger
 {
-    public class LoggerAccessor
+    /// <summary>
+    /// Nautilus' own log for the archive, CDS and SDAT code: logs\Nautilus2027.log beside the exe, new each time it starts. Debug lines only go to the debugger.
+    /// Nothing here may ever stop the work it logs.
+    /// </summary>
+    public static class LoggerAccessor
     {
-        public static ILogger Logger { get; set; }
+        private const long Biggest = 20L * 1024 * 1024;     // starts over after that
+        private static readonly object Gate = new object();
+        private static StreamWriter _file;
 
-        public static FileLoggerProvider _fileLogger = null;
-
-        public static void SetupLogger(string project, string CurrentDir)
+        public static void SetupLogger(string project, string folder)
         {
-            string logfilePath = CurrentDir + $"/logs/{project}.log";
-
             try
             {
-                Console.Title = project;
-                Console.CursorVisible = false;
-
-                Console.Clear();
+                string logs = Path.Combine(folder, "logs");
+                Directory.CreateDirectory(logs);
+                // when another Nautilus is writing it, this one goes without
+                var stream = new FileStream(Path.Combine(logs, project + ".log"), FileMode.Create, FileAccess.Write, FileShare.Read | FileShare.Delete);
+                lock (Gate) _file = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
             }
-            catch // If a background or windows service, will assert.
-            {
-
-            }
-
-            Console.WriteLine(FiggleFonts.Ogre.Render(project));
-
-            ILoggerFactory factory = LoggerFactory.Create(builder =>
-            {
-                builder.AddSimpleConsole(options => { options.SingleLine = true; options.TimestampFormat = "[MM-dd-yyyy HH:mm:ss] "; });
-            });
-
-            // Check if the log file is in use by another process, if not create/use one.
-            try
-            {
-                if (File.Exists(logfilePath))
-                {
-                    using (FileStream stream = File.Open(logfilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-                    {
-                        
-                    }
-                }
-
-                Directory.CreateDirectory(CurrentDir + $"/logs");
-
-                factory.AddProvider(_fileLogger = new FileLoggerProvider(CurrentDir + $"/logs/{project}.log", new FileLoggerOptions()
-                {
-                    UseUtcTimestamp = true,
-                    Append = false,
-                    FileSizeLimitBytes = 4294967295, // 4GB (FAT32 max size) - 1 byte
-                    MaxRollingFiles = 100
-                }));
-            }
-            catch
-            {
-                // Not Important.
-            }
-
-            Logger = factory.CreateLogger(string.Empty);
-
-#if DEBUG
-            if (Environment.OSVersion.Platform == PlatformID.Win32NT
-                || Environment.OSVersion.Platform == PlatformID.Win32S
-                || Environment.OSVersion.Platform == PlatformID.Win32Windows)
-                _ = Task.Run(ResourceMonitor.StartPerfWatcher);
-#endif
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is NotSupportedException) { System.Diagnostics.Debug.WriteLine("LoggerAccessor: no log file: " + ex.Message); }
         }
 
-        public static void DrawTextProgressBar(string text, int progress, int total, bool warn = false)
-        {
-            if (string.IsNullOrEmpty(text))
-                text = string.Empty;
+        public static void LogInfo(string message, params object[] args) => Write("INFO", message, args);
+        public static void LogWarn(string message, params object[] args) => Write("WARN", message, args);
+        public static void LogError(string message, params object[] args) => Write("FAIL", message, args);
+        public static void LogError(Exception exception) => Write("CRIT", exception?.ToString(), null);
+        public static void LogDebug(string message, params object[] args) => System.Diagnostics.Debug.WriteLine(Fill(message, args));
 
+        private static void Write(string level, string message, object[] args)
+        {
+            string line = $"{DateTime.UtcNow:o}\t{level}\t{Fill(message, args)}";
+            System.Diagnostics.Debug.WriteLine(line);
+            lock (Gate)
+            {
+                if (_file == null) return;
                 try
                 {
-                    if (warn)
-                        LogWarn($"\n{text}\n");
-                    else
-                        LogInfo($"\n{text}\n");
-                    //draw empty progress bar
-                    Console.CursorLeft = 0;
-                    Console.Write("["); //start
-                    Console.CursorLeft = 32;
-                    Console.Write("]"); //end
-                    Console.CursorLeft = 1;
-                    float onechunk = 30.0f / total;
-
-                    int position = 1;
-                    if (total == progress)
-                    {
-                        //draw filled part
-                        for (int i = 0; i < 31 && position <= 31; i++)
-                        {
-                            Console.BackgroundColor = ConsoleColor.Green;
-                            Console.CursorLeft = position++;
-                            Console.Write(" ");
-                        }
-                    }
-                    else
-                    {
-                        //draw filled part
-                        for (int i = 0; i < onechunk * progress; i++)
-                        {
-                            Console.BackgroundColor = ConsoleColor.Green;
-                            Console.CursorLeft = position++;
-                            Console.Write(" ");
-                        }
-
-                        //draw unfilled part
-                        for (int i = position; i <= 31; i++)
-                        {
-                            Console.BackgroundColor = ConsoleColor.Black;
-                            Console.CursorLeft = position++;
-                            Console.Write(" ");
-                        }
-                    }
-
-                    //draw totals
-                    Console.CursorLeft = 35;
-                    Console.BackgroundColor = ConsoleColor.Black;
-                    Console.Write(progress.ToString() + " of " + total.ToString() + "    \n"); //blanks and a newline at the end remove any excess
+                    if (_file.BaseStream.Length > Biggest) _file.BaseStream.SetLength(0);
+                    _file.WriteLine(line);
                 }
-                catch
-                {
-                    // Not Important.
-                }
+                catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException) { }
+            }
         }
 
-#pragma warning disable
-        public static void LogInfo(string message) { Logger.LogInformation(message); }
-        public static void LogInfo(string message, params object[] args) {  Logger.LogInformation(message, args); }
-        public static void LogInfo(int? message, params object[] args) {  Logger.LogInformation(message.ToString(), args); }
-        public static void LogInfo(float? message, params object[] args) {  Logger.LogInformation(message.ToString(), args); }
-        public static void LogWarn(string message) { Logger.LogWarning(message); }
-        public static void LogWarn(string message, params object[] args) { Logger.LogWarning(message, args); }
-        public static void LogWarn(int? message, params object[] args) {  Logger.LogWarning(message.ToString(), args); }
-        public static void LogWarn(float? message, params object[] args) {  Logger.LogWarning(message.ToString(), args); }
-        public static void LogError(string message) {  Logger.LogError(message); }
-        public static void LogError(string message, params object[] args) {  Logger.LogError(message, args); }
-        public static void LogError(int? message, params object[] args) {  Logger.LogError(message.ToString(), args); }
-        public static void LogError(float? message, params object[] args) {  Logger.LogError(message.ToString(), args); }
-        public static void LogError(Exception exception) {  Logger.LogCritical(exception.ToString()); }
-        public static void LogDebug(string message, object arg = null) {  Logger.LogDebug(message, arg); }
-        public static void LogDebug(string message, params object[] args) {  Logger.LogDebug(message, args); }
-        public static void LogDebug(int? message, params object[] args) {  Logger.LogDebug(message.ToString(), args); }
-        public static void LogDebug(float? message, params object[] args) {  Logger.LogDebug(message.ToString(), args); }
-#pragma warning restore
+        /// <summary>Puts the values in the places in braces, one after the other. Without values the text stays as it is, braces and all.</summary>
+        private static string Fill(string message, object[] args)
+        {
+            if (string.IsNullOrEmpty(message) || args == null || args.Length == 0) return message ?? "";
+            var o = new StringBuilder();
+            int at = 0, next = 0;
+            while (next < args.Length)
+            {
+                int open = message.IndexOf('{', at), close = open < 0 ? -1 : message.IndexOf('}', open);
+                if (close < 0) break;
+                o.Append(message, at, open - at).Append(args[next++] ?? "(null)");
+                at = close + 1;
+            }
+            return o.Append(message, at, message.Length - at).ToString();
+        }
     }
 }

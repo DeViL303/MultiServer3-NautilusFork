@@ -5,8 +5,6 @@ VisualStudioVersion = 17.11.35327.3
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Nautilus2027", "Nautilus2027\Nautilus2027.csproj", "{31EBB4E4-AB65-4111-8DAF-4362EFD3B4A1}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CastleLibrary", "BackendProcess\CastleLibrary\CastleLibrary.csproj", "{A2EC93F1-87FC-4BE6-A91F-A4CA43A010CF}"
-EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CompressionLibrary", "BackendProcess\CompressionLibrary\CompressionLibrary.csproj", "{83AA3F40-3DD6-4AEC-8F0F-6D3C7EFEB427}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CustomLogger", "BackendProcess\CustomLogger\CustomLogger.csproj", "{6D1486E1-0D20-4F36-8496-D868970114D1}"
@@ -29,10 +27,6 @@ Global
 		{31EBB4E4-AB65-4111-8DAF-4362EFD3B4A1}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{31EBB4E4-AB65-4111-8DAF-4362EFD3B4A1}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{31EBB4E4-AB65-4111-8DAF-4362EFD3B4A1}.Release|Any CPU.Build.0 = Release|Any CPU
-		{A2EC93F1-87FC-4BE6-A91F-A4CA43A010CF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{A2EC93F1-87FC-4BE6-A91F-A4CA43A010CF}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{A2EC93F1-87FC-4BE6-A91F-A4CA43A010CF}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{A2EC93F1-87FC-4BE6-A91F-A4CA43A010CF}.Release|Any CPU.Build.0 = Release|Any CPU
 		{83AA3F40-3DD6-4AEC-8F0F-6D3C7EFEB427}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{83AA3F40-3DD6-4AEC-8F0F-6D3C7EFEB427}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{83AA3F40-3DD6-4AEC-8F0F-6D3C7EFEB427}.Release|Any CPU.ActiveCfg = Release|Any CPU

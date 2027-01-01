@@ -89,7 +89,9 @@ namespace Nautilus2027.Formats.Home
         public uint Flags;
         public float[] Bound = new float[4];
         public ushort W60 = 0xFFFF, W62;
-        /// <summary>True when the mesh header points at skinning / blend shape / cloth data (not rewritten by this code).</summary>
+        /// <summary>Blend shapes (empty = none).</summary>
+        public List<HmBlendShape> Shapes = new List<HmBlendShape>();
+        /// <summary>True when the mesh has cloth or other deformer data that isn't read (and so isn't rewritten).</summary>
         public bool HasDeformers;
     }
 
@@ -120,6 +122,8 @@ namespace Nautilus2027.Formats.Home
         public int Material;
         public HmSkin Skin;
         public List<double[]> Tangents;
+        /// <summary>Blend shapes, by vertex number of the geometry handed in; null = none.</summary>
+        public List<SourceShape> Shapes;
     }
 
     public sealed class HmPreset
@@ -194,6 +198,7 @@ namespace Nautilus2027.Formats.Home
         {
             var d = new Dictionary<uint, string>();
             foreach (var n in Known) d[HashName(n)] = n;
+            foreach (var n in HmFaceShapes.Names) d[HashName(n)] = n;
             return d;
         }
 
@@ -350,10 +355,15 @@ namespace Nautilus2027.Formats.Home
                 int bp = Rel(b + 56);
                 if (bp != 0)
                     me.Bound = new[] { F32(d, bp), F32(d, bp + 4), F32(d, bp + 8), F32(d, bp + 12) };
-                foreach (int k in new[] { 40, 44, 48, 64, 68, 72 })
+                foreach (int k in new[] { 64, 68, 72 })
                     if (U32(d, b + k) != 0)
                         me.HasDeformers = true;
-                if (strict && me.HasDeformers)
+                if (U32(d, b + 40) != 0 || U32(d, b + 44) != 0 || U32(d, b + 48) != 0)
+                {
+                    me.Shapes = HmBlendShapes.Read(d, i);
+                    if (me.Shapes.Count != (int)U32(d, b + 40)) { me.Shapes = new List<HmBlendShape>(); me.HasDeformers = true; }   // a layout this doesn't know
+                }
+                if (strict && (me.HasDeformers || me.Shapes.Count > 0))
                     throw new InvalidDataException($"mesh {i} uses skinning / blend shapes / cloth (unsupported)");
                 m.Meshes.Add(me);
             }
@@ -527,6 +537,14 @@ namespace Nautilus2027.Formats.Home
                 w.U32(b + 52, me.Flags);
                 w.U16(b + 60, me.W60);
                 w.U16(b + 62, me.W62);
+                if (me.Shapes.Count > 0)
+                {
+                    if (me.Shapes.Any(s => s.Vertices.Any(v => v < 0 || v >= me.VertexCount))) throw new InvalidDataException($"mesh {i}: a blend shape moves a vertex the mesh doesn't have");
+                    var (names, data) = HmBlendShapes.Write(me.Shapes);
+                    w.U32(b + 40, (uint)me.Shapes.Count);
+                    w.Ptr(b + 44, w.Put(names, 16));
+                    w.Ptr(b + 48, w.Put(data, 16));
+                }
                 if (me.Indices.Length > 0)
                 {
                     var ib = new byte[me.Indices.Length * 2];
@@ -885,6 +903,7 @@ namespace Nautilus2027.Formats.Home
                 Bound = BoundingSphere(usedPts),
                 W60 = 0xFFFF,
                 W62 = 0,
+                Shapes = HmBlendShapes.ForElement(opt.Shapes, null, n),
             };
         }
 
@@ -932,6 +951,7 @@ namespace Nautilus2027.Formats.Home
                     NameHash = opt?.NameHash,
                     Material = opt?.Material ?? 0,
                     Skin = skin,
+                    Shapes = opt?.Shapes?.Select(s => s.Remap(remap)).ToList(),
                 };
                 outL.Add(BuildMesh(p, u, nn, t2, o));
             }
@@ -973,8 +993,6 @@ namespace Nautilus2027.Formats.Home
             }
             return outL;
         }
-
-        public static List<double[]> MeshAttribute(HmMesh me, string name) => MeshAttribute(me, ParseHash(name));
 
         // ------------------------------------------------------------------ materials
 

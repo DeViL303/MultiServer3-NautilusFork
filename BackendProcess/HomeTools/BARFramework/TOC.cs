@@ -36,15 +36,6 @@ namespace HomeTools.BARFramework
             }
         }
 
-        public void Remove(HashedFileName FileName)
-        {
-            if (m_entries.ContainsKey((int)FileName))
-            {
-                m_entries.Remove((int)FileName);
-                m_rawUnsortedEntries.Remove((int)FileName);
-            }
-        }
-
         public void Clear()
         {
             m_entries.Clear();
@@ -121,19 +112,6 @@ namespace HomeTools.BARFramework
             }
         }
 
-        public void RecalculateDataSectionOffsets()
-        {
-            uint num = 0U;
-            foreach (TOCEntry tocentry in m_entries.Values)
-            {
-                if (num == 0U)
-                    tocentry.DataOffset = 0U;
-                else
-                    tocentry.DataOffset = num;
-                num += tocentry.AlignedSize;
-            }
-        }
-
         public TOCEntry[] SortByDataSectionOffset()
         {
             TOCEntry[] array = new TOCEntry[m_entries.Count];
@@ -191,7 +169,7 @@ namespace HomeTools.BARFramework
                 binaryWriter.Write(tocentry.IV);
             }
             binaryWriter.Close();
-            return Crypto.LIBSECURE.InitiateAESBuffer(memoryStream.ToArray(), Convert.FromBase64String(key), IV, "CTR") ?? Array.Empty<byte>();
+            return Crypto.LIBSECURE.InitiateAESBuffer(memoryStream.ToArray(), Convert.FromBase64String(key), IV) ?? Array.Empty<byte>();
         }
 
         public uint Version1Size

@@ -1,193 +1,90 @@
-using EndianTools;
-using System;
-using System.IO;
 using ComponentAce.Compression.Libs.zlib;
-using ICSharpCode.SharpZipLib.Zip.Compression;
-using ICSharpCode.SharpZipLib.Zip.Compression.Streams;
-using System.Collections.Generic;
-using System.Threading.Tasks;
-using System.Linq;
+using System;
+using System.Buffers.Binary;
+using System.IO;
+using System.IO.Compression;
 
 namespace CompressionLibrary.Edge
 {
-    public class Zlib
+    /// <summary>
+    /// zlib as Home's archives use it. Unpacking is .NET's; packing stays with the zlib port here, so that an archive gets the same bytes
+    /// on every PC and .NET version.
+    /// </summary>
+    public static class Zlib
     {
-        public static async Task<byte[]> EdgeZlibDecompress(byte[] inData, bool ICSharp = false)
+        /// <summary>Edge zlib: pieces of up to 65535 bytes, each with its packed and unpacked size in front. The same two sizes mean it is stored as it is.</summary>
+        public static byte[] EdgeZlibDecompress(byte[] inData)
         {
-            int chunkIndex = 0;
-            List<KeyValuePair<int, Task<byte[]>>> zlibTasks = new List<KeyValuePair<int, Task<byte[]>>>();
-
-            using (MemoryStream memoryStream = new MemoryStream(inData))
+            var result = new MemoryStream();
+            byte[] sizes = new byte[4];
+            for (int at = 0; at < inData.Length;)
             {
-                byte[] array = new byte[ChunkHeader.SizeOf];
-                while (memoryStream.Position < memoryStream.Length)
-                {
-                    memoryStream.Read(array, 0, ChunkHeader.SizeOf);
-                    array = EndianUtils.EndianSwap(array);
-                    ChunkHeader header = ChunkHeader.FromBytes(array);
-                    int compressedSize = header.CompressedSize;
-                    byte[] array2 = new byte[compressedSize];
-                    memoryStream.Read(array2, 0, compressedSize);
-                    zlibTasks.Add(ICSharp
-                        ? new KeyValuePair<int, Task<byte[]>>(chunkIndex, ICSharpDecompressEdgeZlibChunk(array2, header))
-                        : new KeyValuePair<int, Task<byte[]>>(chunkIndex, ComponentAceDecompressEdgeZlibChunk(array2, header)));
-                    chunkIndex++;
-                }
+                at += Take(inData, at, sizes);
+                byte[] piece = new byte[BinaryPrimitives.ReadUInt16BigEndian(sizes.AsSpan(2))];
+                at += Take(inData, at, piece);
+                result.Write(piece.Length == BinaryPrimitives.ReadUInt16BigEndian(sizes) ? piece : Inflate(piece, false));
             }
-
-            using (MemoryStream memoryStream = new MemoryStream())
-            {
-                foreach (var result in zlibTasks.OrderBy(kv => kv.Key))
-                {
-                    try
-                    {
-                        // Await each decompression task
-                        byte[] decompressedChunk = await result.Value.ConfigureAwait(false);
-                        memoryStream.Write(decompressedChunk, 0, decompressedChunk.Length);
-                    }
-                    catch (Exception ex)
-                    {
-                        throw new InvalidOperationException($"[Zlib] - EdgeZlibDecompress: Error during decompression at chunk {result.Key}", ex);
-                    }
-                }
-
-                return memoryStream.ToArray();
-            }
+            return result.ToArray();
         }
 
-        public static async Task<byte[]> EdgeZlibCompress(byte[] inData)
+        public static byte[] EdgeZlibCompress(byte[] inData)
         {
-            int chunkIndex = 0;
-            List<KeyValuePair<int, Task<byte[]>>> zlibTasks = new List<KeyValuePair<int, Task<byte[]>>>();
-
-            using (MemoryStream memoryStream = new MemoryStream(inData))
+            var result = new MemoryStream(inData.Length);
+            byte[] sizes = new byte[4];
+            for (int at = 0; at < inData.Length;)
             {
-                while (memoryStream.Position < memoryStream.Length)
-                {
-                    int num = Math.Min((int)(memoryStream.Length - memoryStream.Position), 65535);
-                    byte[] array = new byte[num];
-                    memoryStream.Read(array, 0, num);
-                    zlibTasks.Add(new KeyValuePair<int, Task<byte[]>>(chunkIndex, ComponentAceCompressEdgeZlibChunk(array)));
-                    chunkIndex++;
-                }
+                byte[] piece = new byte[Math.Min(inData.Length - at, 65535)];
+                at += Take(inData, at, piece);
+                byte[] packed = Deflate(piece, false);
+                if (packed.Length >= piece.Length) packed = piece;
+                BinaryPrimitives.WriteUInt16BigEndian(sizes, (ushort)piece.Length);
+                BinaryPrimitives.WriteUInt16BigEndian(sizes.AsSpan(2), (ushort)packed.Length);
+                result.Write(sizes);
+                result.Write(packed);
             }
-
-            using (MemoryStream memoryStream = new MemoryStream(inData.Length))
-            {
-                foreach (var result in zlibTasks.OrderBy(kv => kv.Key))
-                {
-                    try
-                    {
-                        // Await each compression task
-                        byte[] compressedChunk = await result.Value.ConfigureAwait(false);
-                        memoryStream.Write(compressedChunk, 0, compressedChunk.Length);
-                    }
-                    catch (Exception ex)
-                    {
-                        throw new InvalidOperationException($"[Zlib] - EdgeZlibCompress: Error during compression at chunk {result.Key}", ex);
-                    }
-                }
-
-                return memoryStream.ToArray();
-            }
+            return result.ToArray();
         }
 
-        private static Task<byte[]> ICSharpDecompressEdgeZlibChunk(byte[] inData, ChunkHeader header)
+        public static byte[] Inflate(byte[] data, bool header)
         {
-            if (header.CompressedSize == header.SourceSize)
-                return Task.FromResult(inData);
-            MemoryStream baseInputStream = new MemoryStream(inData);
-            InflaterInputStream inflaterInputStream = new InflaterInputStream(baseInputStream, new Inflater(true));
-            MemoryStream memoryStream = new MemoryStream();
-            byte[] array = new byte[4096];
-            for (; ; )
-            {
-                int num = inflaterInputStream.Read(array, 0, array.Length);
-                if (num <= 0)
-                    break;
-                memoryStream.Write(array, 0, num);
-            }
-            inflaterInputStream.Close();
-            return Task.FromResult(memoryStream.ToArray());
+            var result = new MemoryStream();
+            using (var packed = new MemoryStream(data))
+            using (Stream z = header ? new ZLibStream(packed, CompressionMode.Decompress) : new DeflateStream(packed, CompressionMode.Decompress))
+                z.CopyTo(result);
+            return result.ToArray();
         }
 
-        private static Task<byte[]> ComponentAceDecompressEdgeZlibChunk(byte[] InData, ChunkHeader header)
+        public static byte[] Deflate(byte[] data, bool header)
         {
-            if (header.CompressedSize == header.SourceSize)
-                return Task.FromResult(InData);
-            MemoryStream memoryStream = new MemoryStream();
-            ZOutputStream zoutputStream = new ZOutputStream(memoryStream, true);
-            byte[] array = new byte[InData.Length];
-            Array.Copy(InData, 0, array, 0, InData.Length);
-            zoutputStream.Write(array, 0, array.Length);
-            zoutputStream.Close();
-            memoryStream.Close();
-            return Task.FromResult(memoryStream.ToArray());
-        }
-
-        private static Task<byte[]> ComponentAceCompressEdgeZlibChunk(byte[] InData)
-        {
-            MemoryStream memoryStream = new MemoryStream();
-            ZOutputStream zoutputStream = new ZOutputStream(memoryStream, 9, true);
-            zoutputStream.Write(InData, 0, InData.Length);
-            zoutputStream.Close();
-            memoryStream.Close();
-            byte[] array = memoryStream.ToArray();
-            byte[] array2;
-            if (array.Length >= InData.Length)
-                array2 = InData;
-            else
-                array2 = array;
-            byte[] array3 = new byte[array2.Length + 4];
-            Array.Copy(array2, 0, array3, 4, array2.Length);
-            ChunkHeader chunkHeader = default;
-            chunkHeader.SourceSize = (ushort)InData.Length;
-            chunkHeader.CompressedSize = (ushort)array2.Length;
-            byte[] array4 = chunkHeader.GetBytes();
-            array4 = EndianUtils.EndianSwap(array4);
-            Array.Copy(array4, 0, array3, 0, ChunkHeader.SizeOf);
-            return Task.FromResult(array3);
-        }
-
-        internal struct ChunkHeader
-        {
-            internal byte[] GetBytes()
+            const int best = 9, finish = 4, done = 1;
+            var result = new MemoryStream();
+            byte[] buffer = new byte[4096];
+            var z = new ZStream { next_in = data, avail_in = data.Length };
+            z.deflateInit(best, header ? 15 : -15);
+            foreach (int flush in new[] { 0, finish })
             {
-                byte[] array = new byte[4];
-                Array.Copy(BitConverter.GetBytes(!BitConverter.IsLittleEndian ? EndianUtils.ReverseUshort(SourceSize) : SourceSize), 0, array, 2, 2);
-                Array.Copy(BitConverter.GetBytes(!BitConverter.IsLittleEndian ? EndianUtils.ReverseUshort(CompressedSize) : CompressedSize), 0, array, 0, 2);
-                return array;
-            }
-
-            internal static int SizeOf
-            {
-                get
+                if (flush == 0 && data.Length == 0) continue;
+                int state;
+                do
                 {
-                    return 4;
+                    z.next_out = buffer;
+                    z.next_out_index = 0;
+                    z.avail_out = buffer.Length;
+                    state = z.deflate(flush);
+                    if (state != 0 && state != done) throw new InvalidDataException("deflating: " + z.msg);
+                    result.Write(buffer, 0, buffer.Length - z.avail_out);
                 }
+                while ((z.avail_in > 0 || z.avail_out == 0) && state == 0);
             }
+            return result.ToArray();
+        }
 
-            internal static ChunkHeader FromBytes(byte[] inData)
-            {
-                ChunkHeader result = default;
-                byte[] array = inData;
-                if (inData.Length > SizeOf)
-                {
-                    array = new byte[4];
-                    Array.Copy(inData, array, 4);
-                }
-
-                if (!BitConverter.IsLittleEndian)
-                    Array.Reverse(array);
-
-                result.SourceSize = BitConverter.ToUInt16(array, 2);
-                result.CompressedSize = BitConverter.ToUInt16(array, 0);
-                return result;
-            }
-
-            internal ushort SourceSize;
-
-            internal ushort CompressedSize;
+        // what is there; when the data stops short the rest stays zero
+        private static int Take(byte[] from, int at, byte[] to)
+        {
+            int count = Math.Min(to.Length, from.Length - at);
+            Buffer.BlockCopy(from, at, to, 0, count);
+            return count;
         }
     }
 }

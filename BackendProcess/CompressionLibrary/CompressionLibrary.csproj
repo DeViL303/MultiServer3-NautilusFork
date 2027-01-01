@@ -2,13 +2,8 @@
 
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework>
-	<IsTrimmable>true</IsTrimmable>
 	<IsPublishable>false</IsPublishable>
   </PropertyGroup>
-
-  <ItemGroup>
-    <PackageReference Include="SevenZip" Version="19.0.0" />
-  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\CustomLogger\CustomLogger.csproj" />

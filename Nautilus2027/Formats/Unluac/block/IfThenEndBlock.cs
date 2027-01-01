@@ -3,7 +3,6 @@
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -35,7 +34,7 @@ namespace Nautilus2027.Unluac
       public override void walk(Walker w) {
       w.visitStatement(this);
       condexpr.walk(w);
-      foreach(Statement statement in statements) {
+      foreach(Statement statement in statements) { UnluacAbort.Check();
         statement.walk(w);
       }
     }

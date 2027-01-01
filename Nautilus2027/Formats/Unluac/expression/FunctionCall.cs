@@ -3,7 +3,6 @@
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -22,14 +21,14 @@ namespace Nautilus2027.Unluac
       public override void walk(Walker w) {
       w.visitExpression(this);
       function.walk(w);
-      foreach(Expression expression in arguments) {
+      foreach(Expression expression in arguments) { UnluacAbort.Check();
         expression.walk(w);
       }
     }
   
       public override int getConstantIndex() {
       int index = function.getConstantIndex();
-      foreach(Expression argument in arguments) {
+      foreach(Expression argument in arguments) { UnluacAbort.Check();
         index = Math.Max(argument.getConstantIndex(), index);
       }
       return index;
@@ -75,7 +74,7 @@ namespace Nautilus2027.Unluac
         }
         @out.print(":");
         @out.print(function.getField());
-        for(int i = 1; i < arguments.Length; i++) {
+        for(int i = 1; i < arguments.Length; i++) { UnluacAbort.Check();
           args.Add(arguments[i]);
         }
       } else {
@@ -86,7 +85,7 @@ namespace Nautilus2027.Unluac
         } else {
           function.print(d, @out);
         }
-        for(int i = 0; i < arguments.Length; i++) {
+        for(int i = 0; i < arguments.Length; i++) { UnluacAbort.Check();
           args.Add(arguments[i]);
         }
       }

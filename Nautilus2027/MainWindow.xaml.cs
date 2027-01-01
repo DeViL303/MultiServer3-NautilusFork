@@ -1,54 +1,19 @@
 using System;
 using System.Linq;
-using System.Text;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Navigation;
-using System.Collections.Generic;
-using System.Text.RegularExpressions;
-using System.Security.Cryptography;
-using Microsoft.Win32;
-using Microsoft.WindowsAPICodePack.Dialogs;
-using System.Xml.Linq;
-using System.Diagnostics;
 using System.IO;
-using System.Threading.Tasks;
-using System.Windows.Threading;
-using ColorPicker;
-using System.Windows.Media.Imaging;
 using System.Threading;
-using Newtonsoft.Json;
-using Ookii.Dialogs.Wpf;
-using System.Collections.Concurrent;
-using System.Globalization;
-using System.Xml;
 using HomeTools.AFS;
-using HomeTools.BARFramework;
-using HomeTools.ChannelID;
-using HomeTools.UnBAR;
 using CustomLogger;
-using System.IO.Compression;
-using System.Net.Http;
-using System.Net;
-using Microsoft.Web.WebView2.Core;
-using System.Net.NetworkInformation;
-using Newtonsoft.Json.Linq;
-using System.Data;
-using System.Data.SQLite;
-using System.Buffers;
-using CsvHelper;
-using System.Collections.ObjectModel;
-using HomeTools.Crypto;
-using HomeTools.CDS;
 
 namespace Nautilus2027
 {
     public partial class MainWindow : Window, INotifyPropertyChanged
     {
-        private Dictionary<int, string> uuidMappings;
         internal static bool DeployHCDBFlag = false;
         internal static bool DeploySceneListFlag = false;
         private FileScannerStandalone fileScanner;
@@ -99,6 +64,10 @@ namespace Nautilus2027
             ArchiveToolTabView.MainWindow_Loaded(this, null);
             UiStateStore.AttachToolOptions(this);
             this.Loaded += (s, e) => ApplyUiScale();
+            this.Closing += MainWindow_Closing;
+            SetupDragTabSwitching();
+            // job temp folders a killed job left behind (Shared\AppTemp.cs): a day old or more
+            System.Threading.Tasks.Task.Run(AppTemp.CleanStale);
             // Explorer right-click menu: on first run ask whether to add it (Shell\ShellMenuWindow.cs)
             this.ContentRendered += (s, e) => ShellMenuWindow.OnMainWindowShown(this);
             // right-click > Nautilus Tools > Edit in Nautilus on an .AVTR
@@ -111,11 +80,6 @@ namespace Nautilus2027
             SceneListTabView.txtSceneType.SelectedItem = SceneListTabView.txtSceneType.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Content.ToString() == "GlobalSpace");
             SceneListTabView.txtdHost.SelectedItem = SceneListTabView.txtdHost.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Content.ToString() == "en-US");
         }
-
-
-
-
-        public static Dictionary<string, string> SceneFileMappings { get; private set; } = new Dictionary<string, string>();
 
 
         // Title BAR Controls
@@ -162,10 +126,92 @@ namespace Nautilus2027
             }
         }
 
-        private bool isAddToMapperButtonClickedOnce = false;
-
         // Tab-level handlers (attached to the TabItem itself) forwarded to the tab.
         private void Path2HashTabItem_Drop(object sender, DragEventArgs e) => Path2HashTabView.Path2HashTabItem_Drop(sender, e);
         private void SceneIDTabItem_Drop(object sender, DragEventArgs e) => SceneIdsTabView.SceneIDTabItem_Drop(sender, e);
+
+        // ------------------------------------------------------------------ drag files over a tab button for 2 s: that tab opens
+
+        private TabItem _dragHoverTab;
+        // 1.40: closing Nautilus ends the process (App.xaml.cs). A Heat Scan still running is asked about first and, when it
+        // is to stop, writes what it has done before Nautilus closes.
+        private bool _closeAfterScan;
+        private void MainWindow_Closing(object sender, System.ComponentModel.CancelEventArgs e)
+        {
+            if (e.Cancel || ShellHost.IsWorker) return;
+            var scan = OwnedWindows.OfType<HeatScanWindow>().FirstOrDefault(w => w.IsScanning);
+            if (scan == null) return;
+            e.Cancel = true;
+            if (_closeAfterScan) return;   // already stopping: closes when the scan has written its catalogue
+            if (MessageBox.Show(this, "A Heat Scan is running. Stop it and close Nautilus? What it has done so far is kept in the CSV and written to the new catalogue first.",
+                    "Nautilus", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            _closeAfterScan = true;
+            scan.StopThenClose(() => Close());
+        }
+
+        private System.Windows.Threading.DispatcherTimer _dragHoverTimer;
+
+        /// <summary>
+        /// While files are dragged over the window, holding them over another tab's button for 2 seconds switches to that tab
+        /// (so they can be dropped on it). The tab buttons accept the drag only for this (no drop on them, except the tabs
+        /// that always took drops on their button: SceneIDs, Path2Hash); what is inside the tabs is unchanged.
+        /// </summary>
+        private void SetupDragTabSwitching()
+        {
+            _dragHoverTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            _dragHoverTimer.Tick += (s, e) =>
+            {
+                _dragHoverTimer.Stop();
+                if (_dragHoverTab != null && !_dragHoverTab.IsSelected && _dragHoverTab.IsEnabled && _dragHoverTab.Visibility == Visibility.Visible)
+                    MainTabControl.SelectedItem = _dragHoverTab;
+            };
+            foreach (TabItem tab in MainTabControl.Items.OfType<TabItem>())
+            {
+                bool ownDrop = tab.AllowDrop;      // these tabs take drops on their button themselves
+                // AllowDrop is inherited through the tab's content: keep the content as it was (no drops unless it says so)
+                if (!ownDrop && tab.Content is UIElement content && content.ReadLocalValue(UIElement.AllowDropProperty) == DependencyProperty.UnsetValue)
+                    content.AllowDrop = false;
+                tab.AllowDrop = true;
+                TabItem t = tab;
+                tab.DragEnter += (s, e) => DragOverTab(t, e, ownDrop);
+                tab.DragOver += (s, e) => DragOverTab(t, e, ownDrop);
+                tab.DragLeave += (s, e) =>
+                {
+                    Point p = e.GetPosition(t);
+                    bool inside = p.X >= 0 && p.Y >= 0 && p.X < t.ActualWidth && p.Y < t.ActualHeight;
+                    if (!inside && ReferenceEquals(_dragHoverTab, t)) StopDragHover();
+                };
+                if (!ownDrop)
+                    tab.Drop += (s, e) => { StopDragHover(); e.Handled = true; };
+            }
+            // a drop anywhere (or a cancelled drag) ends the wait
+            PreviewDrop += (s, e) => StopDragHover();
+            PreviewDragLeave += (s, e) =>
+            {
+                Point p = e.GetPosition(this);
+                if (p.X < 0 || p.Y < 0 || p.X >= ActualWidth || p.Y >= ActualHeight) StopDragHover();
+            };
+        }
+
+        private void DragOverTab(TabItem tab, DragEventArgs e, bool ownDrop)
+        {
+            if (!ReferenceEquals(_dragHoverTab, tab))
+            {
+                _dragHoverTab = tab;
+                _dragHoverTimer.Stop();
+                if (!tab.IsSelected) _dragHoverTimer.Start();
+            }
+            if (!ownDrop)
+            {
+                e.Effects = DragDropEffects.None;   // the button only switches tabs: nothing is dropped on it
+                e.Handled = true;
+            }
+        }
+
+        private void StopDragHover()
+        {
+            _dragHoverTimer?.Stop();
+            _dragHoverTab = null;
+        }
     }
 }

@@ -1,9 +1,6 @@
 // C# port of unluac (https://sourceforge.net/projects/unluac/, git mirror commit b10935c, 2023-12-24).
 // Copyright (c) 2011-2020 tehtmi, with portions Copyright (c) 2014 Thomas Klaeger. MIT licence: see LICENSE-unluac.txt.
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
-using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -25,20 +22,20 @@ namespace Nautilus2027.Unluac
       map = function.header.opmap;
       extractor = function.header.extractor;
       extraByte = new bool[length];
-      for(int i = 0; i < length; i++) {
+      for(int i = 0; i < length; i++) { UnluacAbort.Check();
         int line = i + 1;
         Op o = op(line);
         extraByte[i] = o != null && o.hasExtraByte(codepoint(line), extractor);
       }
       upvalue = new bool[length];
       if(function.header.version.upvaluedeclarationtype.get() == Version.UpvalueDeclarationType.INLINE) {
-        for(int i = 0; i < length; i++) {
+        for(int i = 0; i < length; i++) { UnluacAbort.Check();
           int line = i + 1;
           if(op(line) == Op.CLOSURE) {
             int f = Bx(line);
             if(f < function.functions.Length) {
               int nups = function.functions[f].numUpvalues;
-              for(int j = 1; j <= nups; j++) {
+              for(int j = 1; j <= nups; j++) { UnluacAbort.Check();
                 if(i + j < length) {
                   upvalue[i + j] = true;
                 }

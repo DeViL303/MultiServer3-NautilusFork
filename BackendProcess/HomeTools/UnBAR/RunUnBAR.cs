@@ -1,8 +1,6 @@
 using CustomLogger;
 using HomeTools.BARFramework;
 using HomeTools.Crypto;
-using System.Diagnostics;
-using System.Text;
 using EndianTools;
 using System.Threading.Tasks;
 using System;
@@ -11,7 +9,6 @@ using System.Collections.Generic;
 using CompressionLibrary.Edge;
 using NetworkLibrary.Extension;
 using HomeTools.SDAT;
-using HashLib;
 
 namespace HomeTools.UnBAR
 {
@@ -180,7 +177,7 @@ namespace HomeTools.UnBAR
                                 Buffer.BlockCopy(RawBarData, 24, SharcHeader, 0, SharcHeader.Length);
 
                                 SharcHeader = LIBSECURE.InitiateAESBuffer(SharcHeader,
-                                 Convert.FromBase64String(options), HeaderIV, "CTR");
+                                 Convert.FromBase64String(options), HeaderIV);
 
                                 if (SharcHeader == null)
                                     return; // Sharc Header failed to decrypt.
@@ -191,7 +188,7 @@ namespace HomeTools.UnBAR
                                     Buffer.BlockCopy(RawBarData, 24, SharcHeader, 0, SharcHeader.Length);
 
                                     SharcHeader = LIBSECURE.InitiateAESBuffer(SharcHeader,
-                                     Convert.FromBase64String(options), HeaderIV, "CTR");
+                                     Convert.FromBase64String(options), HeaderIV);
 
                                     if (SharcHeader == null)
                                         return; // Sharc Header failed to decrypt.
@@ -202,7 +199,7 @@ namespace HomeTools.UnBAR
                                         Buffer.BlockCopy(RawBarData, 24, SharcHeader, 0, SharcHeader.Length);
 
                                         SharcHeader = LIBSECURE.InitiateAESBuffer(SharcHeader,
-                                         Convert.FromBase64String(options), HeaderIV, "CTR");
+                                         Convert.FromBase64String(options), HeaderIV);
 
                                         if (SharcHeader == null)
                                             return; // Sharc Header failed to decrypt.
@@ -233,7 +230,7 @@ namespace HomeTools.UnBAR
 
                                     ToolsImplementation.IncrementIVBytes(HeaderIV, 1); // IV so we increment.
 
-                                    SharcTOC = LIBSECURE.InitiateAESBuffer(SharcTOC, Convert.FromBase64String(options), HeaderIV, "CTR");
+                                    SharcTOC = LIBSECURE.InitiateAESBuffer(SharcTOC, Convert.FromBase64String(options), HeaderIV);
 
                                     if (SharcTOC != null)
                                     {
@@ -360,7 +357,7 @@ namespace HomeTools.UnBAR
             }
         }
 
-        private static async void ExtractToFileBarVersion1(byte[] RawBarData, BARArchive archive, HashedFileName FileName, string outDir, string fileType, int cdnMode)
+        private static void ExtractToFileBarVersion1(byte[] RawBarData, BARArchive archive, HashedFileName FileName, string outDir, string fileType, int cdnMode)
         {
             TOCEntry tableOfContent = archive.TableOfContents[FileName];
             string path = string.Empty;
@@ -406,13 +403,13 @@ namespace HomeTools.UnBAR
                             switch (cdnMode)
                             {
                                 case 2:
-                                    DecryptedSignatureHeader = LIBSECURE.InitiateBlowfishBuffer(EncryptedSignatureHeader, ToolsImplementation.HDKSignatureKey, SignatureIV, "CTR");
+                                    DecryptedSignatureHeader = LIBSECURE.InitiateBlowfishBuffer(EncryptedSignatureHeader, ToolsImplementation.HDKSignatureKey, SignatureIV);
                                     break;
                                 case 1:
-                                    DecryptedSignatureHeader = LIBSECURE.InitiateBlowfishBuffer(EncryptedSignatureHeader, ToolsImplementation.BetaSignatureKey, SignatureIV, "CTR");
+                                    DecryptedSignatureHeader = LIBSECURE.InitiateBlowfishBuffer(EncryptedSignatureHeader, ToolsImplementation.BetaSignatureKey, SignatureIV);
                                     break;
                                 default:
-                                    DecryptedSignatureHeader = LIBSECURE.InitiateBlowfishBuffer(EncryptedSignatureHeader, ToolsImplementation.SignatureKey, SignatureIV, "CTR");
+                                    DecryptedSignatureHeader = LIBSECURE.InitiateBlowfishBuffer(EncryptedSignatureHeader, ToolsImplementation.SignatureKey, SignatureIV);
                                     break;
                             }
 
@@ -426,7 +423,7 @@ namespace HomeTools.UnBAR
                                 // Copy the content after the first 28 bytes to the new array
                                 Array.Copy(data, 28, FileBytes, 0, FileBytes.Length);
 
-                                string SHA1HexString = NetHasher.ComputeSHA1String(FileBytes);
+                                string SHA1HexString = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(FileBytes));
 
                                 if (string.Equals(SHA1HexString, SignatureHeaderHexString.Substring(0, SignatureHeaderHexString.Length - 8))) // We strip the original file Compression size.
                                 {
@@ -442,13 +439,13 @@ namespace HomeTools.UnBAR
                                         switch (cdnMode)
                                         {
                                             case 2:
-                                                FileBytes = LIBSECURE.InitiateBlowfishBuffer(FileBytes, ToolsImplementation.HDKBlowfishKey, SignatureIV, "CTR");
+                                                FileBytes = LIBSECURE.InitiateBlowfishBuffer(FileBytes, ToolsImplementation.HDKBlowfishKey, SignatureIV);
                                                 break;
                                             case 1:
-                                                FileBytes = LIBSECURE.InitiateBlowfishBuffer(FileBytes, ToolsImplementation.BetaBlowfishKey, SignatureIV, "CTR");
+                                                FileBytes = LIBSECURE.InitiateBlowfishBuffer(FileBytes, ToolsImplementation.BetaBlowfishKey, SignatureIV);
                                                 break;
                                             default:
-                                                FileBytes = LIBSECURE.InitiateBlowfishBuffer(FileBytes, ToolsImplementation.BlowfishKey, SignatureIV, "CTR");
+                                                FileBytes = LIBSECURE.InitiateBlowfishBuffer(FileBytes, ToolsImplementation.BlowfishKey, SignatureIV);
                                                 break;
                                         }
 
@@ -456,24 +453,13 @@ namespace HomeTools.UnBAR
                                         {
                                             try
                                             {
-                                                FileBytes = await Zlib.EdgeZlibDecompress(FileBytes).ConfigureAwait(false);
+                                                FileBytes = Zlib.EdgeZlibDecompress(FileBytes);
                                             }
-                                            catch
+                                            catch (Exception ex)
                                             {
-                                                // Explanation, some files requires ICSharp handling for decompression, this is an expected behaviour.
+                                                LoggerAccessor.LogError($"[RunUnBar] - Errored out when processing Encryption Proxy encrypted content - {ex}");
 
-                                                LoggerAccessor.LogDebug($"[RunUnBar] - ComponentAce failed to decompress file, switching to ICSharp engine...");
-
-                                                try
-                                                {
-                                                    FileBytes = await Zlib.EdgeZlibDecompress(FileBytes, true).ConfigureAwait(false);
-                                                }
-                                                catch (Exception ex)
-                                                {
-                                                    LoggerAccessor.LogError($"[RunUnBar] - Errored out when processing Encryption Proxy encrypted content - {ex}");
-
-                                                    FileBytes = data;
-                                                }
+                                                FileBytes = data;
                                             }
 
                                             fileStream.Write(FileBytes, 0, FileBytes.Length);
@@ -567,14 +553,10 @@ namespace HomeTools.UnBAR
             catch { return false; }
         }
 
-        private static async Task<byte[]> TryEdgeZlibAsync(byte[] bytes)
+        private static byte[] TryEdgeZlib(byte[] bytes)
         {
-            try { return await Zlib.EdgeZlibDecompress(bytes).ConfigureAwait(false); }
-            catch
-            {
-                try { return await Zlib.EdgeZlibDecompress(bytes, true).ConfigureAwait(false); }
-                catch { return null; }
-            }
+            try { return Zlib.EdgeZlibDecompress(bytes); }
+            catch { return null; }
         }
 
         /// <summary>
@@ -585,7 +567,7 @@ namespace HomeTools.UnBAR
         /// - big-endian archives whose key and IV must be used as stored, not byte-swapped as the reader does for big
         ///   endian. Both byte orders are tried and the one that gives a valid file wins.
         /// </summary>
-        private static async Task<byte[]> DecodeSharcEntryAsync(byte[] key, TOCEntry entry, byte[] data)
+        private static byte[] DecodeSharcEntry(byte[] key, TOCEntry entry, byte[] data)
         {
             byte[] iv = entry.IV;
             if (key == null || key.Length != 16 || iv == null || iv.Length != 8) return data;
@@ -600,8 +582,8 @@ namespace HomeTools.UnBAR
                 byte[] fallback = null;
                 foreach (var (k, v, name) in orders)
                 {
-                    byte[] dec = await ToolsImplementation.ProcessXTEAProxyAsync(data, k, (byte[])v.Clone()).ConfigureAwait(false);
-                    byte[] inflated = await TryEdgeZlibAsync(dec).ConfigureAwait(false);
+                    byte[] dec = LIBSECURE.InitiateXTEABuffer(data, k, v) ?? data;
+                    byte[] inflated = TryEdgeZlib(dec);
                     if (inflated != null && inflated.Length == entry.Size)
                     {
                         if (name != "as read") LoggerAccessor.LogInfo($"[RunUnBar] - Entry {entry.FileName.Value:X8} decrypted with the {name}.");
@@ -625,10 +607,10 @@ namespace HomeTools.UnBAR
             byte[] raw = entry.RawData ?? data;
             foreach (var (k, v, name) in orders)
             {
-                byte[] dec = await ToolsImplementation.ProcessXTEAProxyAsync(raw, k, (byte[])v.Clone()).ConfigureAwait(false);
+                byte[] dec = LIBSECURE.InitiateXTEABuffer(raw, k, v) ?? raw;
                 if (entry.Compression == CompressionMethod.EdgeZLib && entry.Size > entry.CompressedSize)
                 {
-                    byte[] inflated = await TryEdgeZlibAsync(dec).ConfigureAwait(false);
+                    byte[] inflated = TryEdgeZlib(dec);
                     if (inflated != null && inflated.Length == entry.Size)
                     {
                         LoggerAccessor.LogInfo($"[RunUnBar] - Entry {entry.FileName.Value:X8} is encrypted although flagged {entry.Compression}; decrypted ({name}) and inflated.");
@@ -644,14 +626,14 @@ namespace HomeTools.UnBAR
             return data;
         }
 
-        private static async void ExtractToFileBarVersion2(byte[] Key, BARArchive archive, HashedFileName FileName, string outDir)
+        private static void ExtractToFileBarVersion2(byte[] Key, BARArchive archive, HashedFileName FileName, string outDir)
         {
             TOCEntry tableOfContent = archive.TableOfContents[FileName];
             string path = string.Empty;
             if (!string.IsNullOrEmpty(tableOfContent.Path))
                 path = string.Format("{0}{1}{2}", outDir, Path.DirectorySeparatorChar, tableOfContent.Path.Replace('/', Path.DirectorySeparatorChar)).ToUpper();
             byte[] data = tableOfContent.GetData(archive.GetHeader().Flags);
-            byte[] decoded = await DecodeSharcEntryAsync(Key, tableOfContent, data).ConfigureAwait(false);
+            byte[] decoded = DecodeSharcEntry(Key, tableOfContent, data);
             if (tableOfContent.Compression == CompressionMethod.Encrypted)
             {
 #if DEBUG

@@ -21,7 +21,7 @@
             <StackPanel Grid.Column="0" HorizontalAlignment="Center">
                 <TextBlock Text="Animation Converter" Style="{StaticResource ToolTitleTextBlockStyle}"/>
                 <Border x:Name="ANIToolDragArea" Style="{StaticResource DragAreaStyle2}" Drop="AniDragDropHandler" MouseLeftButtonUp="ClickToBrowseAniHandler">
-                    <TextBlock x:Name="ANIToolDragAreaText" Text="Drag Object Zips, Folders or ANI / GLB / FBX Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
+                    <TextBlock x:Name="ANIToolDragAreaText" Text="Drag Objects (zip, BAR, SDAT, SHARC), Folders or ANI / GLB / FBX Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
                 </Border>
 
                 <!-- Output format -->
@@ -69,14 +69,14 @@
                 </StackPanel>
 
                 <!-- Text Area: one row shorter, so its bottom stays where it was -->
-                <TextBox x:Name="ANIToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="AniDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="ANIToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or objects (zip, BAR, SDAT, SHARC) onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="AniDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
             <!-- Right Side: skeleton conversion -->
             <StackPanel Grid.Column="1" HorizontalAlignment="Center">
                 <TextBlock Text="Skeleton Converter" Style="{StaticResource ToolTitleTextBlockStyle}"/>
                 <Border x:Name="SKNToolDragArea" Style="{StaticResource DragAreaStyle2}" Drop="SknDragDropHandler" MouseLeftButtonUp="ClickToBrowseSknHandler">
-                    <TextBlock x:Name="SKNToolDragAreaText" Text="Drag Object Zips, Folders or SKN / GLB / FBX Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
+                    <TextBlock x:Name="SKNToolDragAreaText" Text="Drag Objects (zip, BAR, SDAT, SHARC), Folders or SKN / GLB / FBX Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
                 </Border>
 
                 <!-- Output format -->
@@ -112,7 +112,7 @@
                 </StackPanel>
 
                 <!-- Text Area -->
-                <TextBox x:Name="SKNToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="SknDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="SKNToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or objects (zip, BAR, SDAT, SHARC) onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="SknDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
         </Grid>
     </StackPanel>

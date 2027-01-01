@@ -21,7 +21,7 @@
             <StackPanel Grid.Column="0" HorizontalAlignment="Center">
                 <TextBlock Text="Model Converter" Style="{StaticResource ToolTitleTextBlockStyle}"/>
                 <Border x:Name="MDLToolDragArea" Style="{StaticResource DragAreaStyle2}" Drop="MdlDragDropHandler" MouseLeftButtonUp="ClickToBrowseMdlHandler">
-                    <TextBlock x:Name="MDLToolDragAreaText" Text="Drag Object Zips, Folders or MDL / GLB / FBX / OBJ Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
+                    <TextBlock x:Name="MDLToolDragAreaText" Text="Drag Objects (zip, BAR, SDAT, SHARC), Folders or MDL / GLB / FBX / OBJ Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
                 </Border>
 
                 <!-- Output format -->
@@ -53,8 +53,9 @@
                     <ComboBox x:Name="MaxTextureSizeComboBox" Width="60" Style="{StaticResource DarkModeComboBoxStyle}" VerticalAlignment="Center"
                               ToolTip="Maximum texture side length when converting; As is keeps the original size."/>
                     <TextBlock Text="Scale %:" Style="{StaticResource Sha1TextBlockStyle}" Foreground="White" Margin="12,0,3,0" VerticalAlignment="Center"/>
-                    <TextBox x:Name="ModelScaleTextBox" Text="100" Width="64" MaxLength="8" Margin="0" FontSize="13" HorizontalContentAlignment="Center" Style="{StaticResource Sha1TextBoxStyle}" VerticalAlignment="Center"
-                             ToolTip="Scale in percent, 0.10 to 10000.00 with up to two decimals (100 = as is). Everything is scaled about the origin (0, 0, 0), the point Home places the object or scene by, so a model and its collision scaled by the same amount still line up. It applies to every output, including the same type as the input. A skinned model needs its skeleton (SKN) and animations (ANI) scaled by the same % on the ANI / SKN tab; models with blend shapes or cloth can't be scaled."/>
+                    <TextBox x:Name="ModelScaleTextBox" TextChanged="ModelHeight_Changed" Text="100" Width="64" MaxLength="8" Margin="0" FontSize="13" HorizontalContentAlignment="Center" Style="{StaticResource Sha1TextBoxStyle}" VerticalAlignment="Center"
+                             ToolTip="Scale in percent, 0.10 to 10000.00 with up to two decimals (100 = as is). Everything is scaled about the origin (0, 0, 0), the point Home places the object or scene by, so a model and its collision scaled by the same amount still line up. It applies to every output, including the same type as the input. A skinned model needs its skeleton (SKN) and animations (ANI) scaled by the same % on the ANI / SKN tab; models with cloth can't be scaled, and a model rigged for an avatar gets the avatar's size."/>
+                    <TextBlock x:Name="ModelHeightText" Style="{StaticResource Sha1TextBlockStyle}" Foreground="#A0A0A0" Margin="8,0,0,0" MinWidth="78" VerticalAlignment="Center"/>
                 </StackPanel>
                 <!-- Actions -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
@@ -64,18 +65,20 @@
                             ToolTip="Show meshes, vertices, materials and textures for each listed file"/>
                     <Button Content="Preview" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ModelPreviewButton_Click"
                             ToolTip="Open a 3D viewer for the listed models (the file on the clicked line first). Left-drag orbit, right-drag pan, wheel zoom, WASD / arrows move the camera"/>
+                    <Button Content="Rig for Avatar" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ModelRigButton_Click"
+                            ToolTip="Put a GLB, FBX or OBJ of a person or character on the avatar's skeleton, with a face that blinks, talks and shows expressions: opens the rig editor for the file on the clicked line, or the first one. From there it becomes an MDL or a whole full body suit object"/>
                     <Button x:Name="MDLToolClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearListHandler"/>
                 </StackPanel>
 
                 <!-- Text Area: one row shorter, so its bottom stays where it was -->
-                <TextBox x:Name="MDLToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="MdlDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="447" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="MDLToolTextBox" TextChanged="ModelHeight_Changed" SelectionChanged="ModelHeight_Changed" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or objects (zip, BAR, SDAT, SHARC) onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="MdlDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="447" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
             <!-- Right Side: collision conversion (collision files, or models to collision) -->
             <StackPanel Grid.Column="1" HorizontalAlignment="Center">
                 <TextBlock Text="Collision Converter" Style="{StaticResource ToolTitleTextBlockStyle}"/>
                 <Border x:Name="HKXToolDragArea" Style="{StaticResource DragAreaStyle2}" Drop="HkxDragDropHandler" MouseLeftButtonUp="ClickToBrowseHkxHandler">
-                    <TextBlock x:Name="HKXToolDragAreaText" Text="Drag Object Zips, Folders, Collision, JSON or Model Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
+                    <TextBlock x:Name="HKXToolDragAreaText" Text="Drag Objects (zip, BAR, SDAT, SHARC), Folders, Collision, JSON or Model Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
                 </Border>
 
                 <!-- Output format -->
@@ -119,7 +122,7 @@
                 </StackPanel>
 
                 <!-- Text Area: one row shorter, so its bottom stays where it was -->
-                <TextBox x:Name="HKXToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="HkxDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="447" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="HKXToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or objects (zip, BAR, SDAT, SHARC) onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="HkxDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="447" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
         </Grid>
     </StackPanel>

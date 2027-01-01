@@ -10,7 +10,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Numerics;
-using System.Text;
 
 namespace Nautilus2027.Formats
 {
@@ -29,10 +28,6 @@ namespace Nautilus2027.Formats
             public string Short => Line >= 0 ? $"Line {Line}: {Detail}" : Detail;
         }
 
-        /// <summary>Compiles a source file the way <c>luac [-s] -o out file</c> does: chunk name "@" + path, a first line
-        /// starting with '#' is skipped (its line still counts), and an already compiled file is loaded and written again.</summary>
-        public static byte[] CompileFile(string path, bool strip) => Compile(File.ReadAllBytes(path), "@" + path, strip);
-
         /// <summary>Compiles source text (or reloads a compiled chunk). Throws <see cref="CompileError"/>.</summary>
         public static byte[] Compile(byte[] source, string chunkName, bool strip)
         {
@@ -46,8 +41,6 @@ namespace Nautilus2027.Formats
             try { Load(source, chunkName); return null; }
             catch (CompileError e) { return e.Message; }
         }
-
-        public static string CheckFile(string path) => Check(File.ReadAllBytes(path), "@" + path);
 
         /// <summary>Compiles without throwing: false and the error (with its line) when the source does not compile.</summary>
         public static bool TryCompile(byte[] source, string chunkName, bool strip, out byte[] output, out CompileError error)

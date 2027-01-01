@@ -2,17 +2,6 @@ namespace ComponentAce.Compression.Libs.zlib
 {
     internal sealed class StaticTree
     {
-        private const int MAX_BITS = 15;
-
-        private const int BL_CODES = 19;
-
-        private const int D_CODES = 30;
-
-        private const int LITERALS = 256;
-
-        private const int LENGTH_CODES = 29;
-
-        internal const int MAX_BL_BITS = 7;
 
         private static readonly int L_CODES;
 

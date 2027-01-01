@@ -20,17 +20,7 @@ namespace HomeTools.BARFramework
 
         public abstract uint ReadUInt32();
 
-        public abstract ushort ReadUInt16();
-
         public abstract int ReadInt32();
-
-        public abstract short ReadInt16();
-
-        public abstract float ReadSingle();
-
-        public abstract long ReadInt64();
-
-        public abstract ulong ReadUInt64();
 
         protected BinaryReader m_br;
     }

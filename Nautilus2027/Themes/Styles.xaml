@@ -890,6 +890,9 @@
         <Setter Property="Foreground" Value="gray"/>
         <Setter Property="TextAlignment" Value="Center"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
+        <!-- long hints go onto a second line instead of being cut off at the drop area's edge -->
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="Margin" Value="8,0"/>
     </Style>
     <Style TargetType="ToolTip" x:Key="CustomToolTipStyle">
         <Setter Property="Background" Value="#101010"/>

@@ -1,7 +1,6 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -10,7 +9,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Nautilus2027.Formats;
-using Ookii.Dialogs.Wpf;
 
 namespace Nautilus2027
 {
@@ -18,8 +16,6 @@ namespace Nautilus2027
     public partial class ModelToolTab : UserControl
     {
         private static MainWindow Main => MainWindow.Instance;
-
-        internal static string OutputRoot => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Output");
         private static string ModelOutputDirectory(string format) => Path.Combine(Main._settings.ModelToolDirectory, format);
         private static string CollisionOutputDirectory(string format) => Path.Combine(Main._settings.CollisionToolDirectory, format);
 
@@ -110,6 +106,56 @@ namespace Nautilus2027
             return null;
         }
 
+        // ------------------------------------------------------------------ height in Home, beside Scale %
+
+        private readonly System.Windows.Threading.DispatcherTimer _heightWait = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        private (string File, DateTime Written, ModelSize Size) _measured;
+        private string _measuring;
+        private const long Biggest = 200L << 20;       // bigger files aren't read just for this
+
+        private void ModelHeight_Changed(object sender, RoutedEventArgs e)
+        {
+            if (ShellHost.IsWorker || ModelHeightText == null) return;
+            if (!_heightWait.IsEnabled && _heightWait.Tag == null) { _heightWait.Tag = this; _heightWait.Tick += async (s, x) => { _heightWait.Stop(); await ShowHeight(); }; }
+            _heightWait.Stop(); _heightWait.Start();
+        }
+
+        /// <summary>The listed model on the clicked line, or the first one.</summary>
+        private string ModelInHand()
+        {
+            var files = FileListTools.ListedFiles(MDLToolTextBox, ModelConverter.ModelExtensions);
+            string clicked = files.Count > 1 ? FileListTools.FileOnClickedLine(MDLToolTextBox) : null;
+            return files.FirstOrDefault(f => string.Equals(f, clicked, StringComparison.OrdinalIgnoreCase)) ?? files.FirstOrDefault();
+        }
+
+        /// <summary>Reads the model in hand if need be, and shows how tall it will be.</summary>
+        private async Task ShowHeight()
+        {
+            string file = ModelInHand();
+            if (file == null) { ModelHeightText.Text = ""; ModelHeightText.ToolTip = null; return; }
+            try
+            {
+                var info = new FileInfo(file);
+                if (_measured.File != file || _measured.Written != info.LastWriteTimeUtc)
+                {
+                    if (_measuring != null) { _heightWait.Start(); return; }       // one at a time; the list may have changed meanwhile
+                    if (info.Length > Biggest) { ModelHeightText.Text = ""; return; }
+                    _measuring = file;
+                    ModelSize size = null;
+                    try { size = await Task.Run(() => ModelSize.Of(file)); }
+                    catch (Exception ex) { DebugLog.Write("Model Converter", $"{file}: its size couldn't be read: {ex.Message}"); }
+                    finally { _measuring = null; }
+                    _measured = (file, info.LastWriteTimeUtc, size);
+                    if (ModelInHand() != file) { _heightWait.Start(); return; }
+                }
+                bool ok = double.TryParse(ModelScaleTextBox.Text.Trim().TrimEnd('%').Trim().Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double p) && p > 0;
+                var at = ok ? _measured.Size?.At(p) : null;
+                ModelHeightText.Text = at == null ? "" : ModelSize.Text(at.Value.Y) + " tall";
+                ModelHeightText.ToolTip = at == null ? null : $"{Path.GetFileName(file)} in Home: {ModelSize.Text(at.Value)}. An avatar is 1.80 m tall. With several files, click a line to see that one.";
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { ModelHeightText.Text = ""; }
+        }
+
         /// <summary>Selected max texture size in pixels, or null for "As is".</summary>
         private int? SelectedMaxTextureSize =>
             int.TryParse(MaxTextureSizeComboBox.SelectedItem as string, out int size) ? size : (int?)null;
@@ -127,7 +173,7 @@ namespace Nautilus2027
 
         private async void ModelConvertButton_Click(object sender, RoutedEventArgs e) => await ModelConvertButton_ClickAsync();
 
-        internal async Task ModelConvertButton_ClickAsync(bool besideInput = false)
+        internal async Task ModelConvertButton_ClickAsync(bool besideInput = false, bool ownBones = false)
         {
             string target = FormatOf(_modelTarget);
             int maxTextureSize = SelectedMaxTextureSize ?? 0;
@@ -136,10 +182,121 @@ namespace Nautilus2027
             if (scale == null) return;
             double scalePercent = scale.Value;
             var overwrite = Main._settings.FileOverwriteBehavior;
+            // a model with bones or a face that aren't Home's: what is to become of them?
+            var rigs = target == "MDL" && _modelTarget != "MDL_MR04" && !besideInput && !ShellHost.IsWorker ? await AskAboutRigs(scalePercent) : ownBones ? await OwnBones(scalePercent) : new Dictionary<string, RigJob>();
+            if (rigs == null) return;
             await RunConversion(MDLToolTextBox, MDLToolDragAreaText, ModelConverter.ModelExtensions, "Model Converter", target,
-                file => ModelConverter.ConvertModel(file, target, besideInput ? ShellRun.OutputFor(file) : ModelOutputDirectory(target), overwrite, maxTextureSize, modelVersion, scalePercent),
+                file => rigs.TryGetValue(file, out var rig) && (rig == null || rig.Suit != null) ? null : ModelConverter.ConvertModel(file, target, besideInput ? ShellRun.OutputFor(file) : ModelOutputDirectory(target), overwrite, maxTextureSize, modelVersion, scalePercent, rig),
+                skipped: file => !rigs.TryGetValue(file, out var rig) ? null : rig == null ? "left out, as asked" : rig.Suit != null ? "made into a full body suit: " + rig.Suit : null,
                 settings: $"target {_modelTarget} ({target}), HM version 0x{modelVersion:x4}, max texture size {(maxTextureSize > 0 ? maxTextureSize.ToString() : "as is")}, scale {scalePercent:0.##}%, output folder {ModelOutputDirectory(target)}",
                 describe: ModelConverter.Describe);
+        }
+
+        // ------------------------------------------------------------------ rigging
+
+        private static readonly string[] RigExtensions = { ".glb", ".fbx", ".obj" };
+
+        /// <summary>For each listed model that needs a decision, what was chosen; null as the value: skip it. Null: nothing should be converted.</summary>
+        private async Task<Dictionary<string, RigJob>> AskAboutRigs(double percent)
+        {
+            var jobs = new Dictionary<string, RigJob>(StringComparer.OrdinalIgnoreCase);
+            var files = FileListTools.ListedFiles(MDLToolTextBox, ModelConverter.ModelExtensions).Where(f => FileListTools.HasExtension(f, RigExtensions)).ToList();
+            RigQuestion forAll = null;
+            for (int i = 0; i < files.Count; i++)
+            {
+                string file = files[i];
+                try
+                {
+                    TemporaryMessageHelper.ShowTemporaryMessage(MDLToolDragAreaText, $"Reading {Path.GetFileName(file)}...", 2000);
+                    var (doc, has, moves, size) = await Task.Run(() => { var d = ModelConverter.LoadSource(file); var h = RigFit.Ask(d); return (d, h, h == null ? null : ForeignMoves.Look(file), h == null ? null : ModelSize.Of(d)); });
+                    if (has == null) continue;
+                    var q = forAll;
+                    if (q == null)
+                    {
+                        q = new RigQuestion(Path.GetFileName(file), has.Value, files.Count - i - 1, Main.AvatarTabView?.Resources, moves, size, percent) { Owner = Main };
+                        if (q.ShowDialog() != true) { jobs[file] = null; continue; }
+                        if (q.ForAll) forAll = q;
+                    }
+                    jobs[file] = q.Keep == RigKeep.Avatar ? await RigOne(file, doc, q.Female, moves, q.Suit) : new RigJob { Keep = q.Keep, Percent = q.PercentFor(size, percent), Beside = moves.Where(m => m.Beside).Select(m => m.File).Distinct().ToList() };
+                }
+                catch (Exception ex)
+                {
+                    // the conversion itself says what is wrong with the file
+                    Main.LogDebugInfo($"Model Converter: {Path.GetFileName(file)} couldn't be looked at before converting: {ex.Message}");
+                    DebugLog.Error("Model Converter", "rig question " + file, ex);
+                }
+            }
+            return jobs;
+        }
+
+        /// <summary>Every listed model keeps its skeleton and gets its animations. One made in other units (over 10 m, under 10 cm) becomes as tall as an avatar, as the question window suggests.</summary>
+        private async Task<Dictionary<string, RigJob>> OwnBones(double percent)
+        {
+            var jobs = new Dictionary<string, RigJob>(StringComparer.OrdinalIgnoreCase);
+            foreach (string file in FileListTools.ListedFiles(MDLToolTextBox, ModelConverter.ModelExtensions))
+                try
+                {
+                    var (moves, size) = await Task.Run(() => (ForeignMoves.Look(file), ModelSize.Of(file)));
+                    jobs[file] = new RigJob { Keep = RigKeep.Own, Percent = size.Odd(percent) ? size.PercentFor(ModelSize.Avatar) : null, Beside = moves.Where(m => m.Beside).Select(m => m.File).Distinct().ToList() };
+                }
+                catch (Exception ex) { DebugLog.Error("Model Converter", "bones of " + file, ex); }       // the conversion itself says what is wrong
+            return jobs;
+        }
+
+        /// <summary>The rig editor for one model; null when it was closed without a result.</summary>
+        private static async Task<RigJob> RigOne(string file, Nautilus2027.Formats.Home.SourceDoc doc, bool? female, List<ForeignMoves.Found> moves = null, bool suit = false)
+        {
+            moves ??= await Task.Run(() => ForeignMoves.Look(file));
+            var rig = await Task.Run(() => { var r = new RigFit(doc ?? ModelConverter.LoadSource(file)); if (female != null) r.Female = female.Value; return r; });
+            var w = new RigWindow(file, rig, Main.AvatarTabView?.Resources, moves, suit);
+            if (Main.IsVisible) w.Owner = Main;
+            else { w.WindowStartupLocation = WindowStartupLocation.CenterScreen; w.ShowInTaskbar = true; w.Loaded += (s, e) => { ShellPopup.CloseNow(); w.Activate(); }; }      // right-click job: no main window
+            w.ShowDialog();
+            return w.Job;
+        }
+
+        private async void ModelRigButton_Click(object sender, RoutedEventArgs e)
+        {
+            var files = FileListTools.ListedFiles(MDLToolTextBox, ModelConverter.ModelExtensions).Where(f => FileListTools.HasExtension(f, RigExtensions)).ToList();
+            string clicked = FileListTools.FileOnClickedLine(MDLToolTextBox), file = clicked != null && FileListTools.HasExtension(clicked, RigExtensions) && File.Exists(clicked) ? clicked : files.FirstOrDefault();
+            if (file == null) { TemporaryMessageHelper.ShowTemporaryMessage(MDLToolDragAreaText, "List a GLB, FBX or OBJ first.", 2500); return; }
+            var job = await RigAsync(file, false);
+            if (job != null) await RigConvertAsync(file, job, ModelOutputDirectory("MDL"));
+        }
+
+        /// <summary>Opens the rig editor; null when it was closed, or the file couldn't be read.</summary>
+        internal async Task<RigJob> RigAsync(string file, bool suit)
+        {
+            try
+            {
+                TemporaryMessageHelper.ShowTemporaryMessage(MDLToolDragAreaText, $"Reading {Path.GetFileName(file)}...", 2000);
+                return await RigOne(file, null, null, null, suit);
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Error("Model Converter", "rig " + file, ex);
+                FileListTools.AppendReport(MDLToolTextBox, $"-- ERROR: {Path.GetFileName(file)}: {ex.Message}");
+                return null;
+            }
+        }
+
+        /// <summary>Converts what came out of the rig editor.</summary>
+        internal async Task RigConvertAsync(string file, RigJob job, string folder)
+        {
+            ushort version = _modelTarget == "MDL" ? SelectedModelVersion : (ushort)0x0104;
+            int size = SelectedMaxTextureSize ?? 0;
+            var overwrite = Main._settings.FileOverwriteBehavior;
+            try
+            {
+                var r = await Task.Run(() => ModelConverter.ConvertModel(file, "MDL", folder, overwrite, size, version, 100, job));
+                FileListTools.AppendReport(MDLToolTextBox, r == null ? $"-- SKIPPED: {Path.GetFileName(file)} output already exists - See settings to change" : $"-- Success: {Path.GetFileName(file)} -> {r.OutputPath}{(r.Renamed ? " (Renamed)" : "")} ({r.Summary})\n" + string.Join("\n", r.Details.Select(d => "     " + d)));
+                TemporaryMessageHelper.ShowTemporaryMessage(MDLToolDragAreaText, r == null ? "Skipped" : "Converted", 2500);
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Error("Model Converter", "rig " + file, ex);
+                FileListTools.AppendReport(MDLToolTextBox, $"-- ERROR: {Path.GetFileName(file)}: {ex.Message}");
+            }
         }
 
         private async void ModelInspectButton_Click(object sender, RoutedEventArgs e) =>
@@ -181,8 +338,9 @@ namespace Nautilus2027
 
         /// <param name="settings">The tool's settings for this run, for the debug log (format, scale, speed, encoding...).</param>
         /// <param name="describe">The tool's Inspect text for a file: with debug logging on, each input and output is described in the log.</param>
+        /// <param name="skipped">Why convert gave no result for a file, or null when its output exists already.</param>
         internal static async Task RunConversion(TextBox list, TextBlock dragText, string[] extensions, string toolName, string target,
-            Func<string, ModelConverter.Result> convert, Func<string, string> confirmationMessage = null, string settings = null, Func<string, string> describe = null)
+            Func<string, ModelConverter.Result> convert, Func<string, string> confirmationMessage = null, string settings = null, Func<string, string> describe = null, Func<string, string> skipped = null)
         {
             var files = FileListTools.TakeFiles(list, extensions);
             if (files.Count == 0)
@@ -261,7 +419,8 @@ namespace Nautilus2027
                         var result = convert(file);
                         if (result == null)
                         {
-                            sb.AppendLine($"-- SKIPPED: {name} output already exists - See settings to change");
+                            string why = skipped?.Invoke(file);
+                            sb.AppendLine(why != null && why.StartsWith("made into", StringComparison.Ordinal) ? $"-- Success: {name} {why}" : $"-- SKIPPED: {name} {why ?? "output already exists - See settings to change"}");
                             if (log) DebugLog.Write(toolName, $"skipped (output exists, overwrite is {Main._settings.FileOverwriteBehavior}) after {clock.ElapsedMilliseconds:N0} ms");
                             continue;
                         }

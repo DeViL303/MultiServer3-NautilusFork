@@ -48,9 +48,6 @@ namespace Nautilus2027.Formats.Home
         private static void PutU32(byte[] d, int o, uint v) => BinaryPrimitives.WriteUInt32BigEndian(d.AsSpan(o, 4), v);
         private static void PutU16(byte[] d, int o, ushort v) => BinaryPrimitives.WriteUInt16BigEndian(d.AsSpan(o, 2), v);
 
-        public static bool Looks(byte[] d) => d != null && d.Length >= 0x40 && U32(d, 4) >= 2 && U32(d, 4) < 16 && U32(d, 8) + 4 <= d.Length &&
-                                              SblkMagic(d, (int)U32(d, 8));
-
         private static bool SblkMagic(byte[] d, int o) =>
             o >= 0 && o + 4 <= d.Length && (Encoding.ASCII.GetString(d, o, 4) == "klBS" || Encoding.ASCII.GetString(d, o, 4) == "SBlk");
 

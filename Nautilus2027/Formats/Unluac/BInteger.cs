@@ -2,9 +2,7 @@
 // Copyright (c) 2011-2020 tehtmi, with portions Copyright (c) 2014 Thomas Klaeger. MIT licence: see LICENSE-unluac.txt.
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
-using System.Collections.Generic;
 using System.Numerics;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -57,7 +55,7 @@ namespace Nautilus2027.Unluac
         if(i < 0) {
           throw new InvalidOperationException("Illegal negative list length");
         }
-        while(i-- != 0) {
+        while(i-- != 0) { UnluacAbort.Check();
           thunk();
         }
       } else {
@@ -65,7 +63,7 @@ namespace Nautilus2027.Unluac
         if(i.Sign < 0) {
           throw new InvalidOperationException("Illegal negative list length");
         }
-        while(i.Sign > 0) {
+        while(i.Sign > 0) { UnluacAbort.Check();
           thunk();
           i = i - BigInteger.One;
         }

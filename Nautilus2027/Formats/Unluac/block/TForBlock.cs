@@ -3,7 +3,6 @@
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -99,17 +98,17 @@ namespace Nautilus2027.Unluac
 
     public virtual List<Target> getTargets(Registers r) {
       List<Target> targets = new List<Target>(explicitRegisterLast - explicitRegisterFirst + 1);
-      for(int register = explicitRegisterFirst; register <= explicitRegisterLast; register++) {
+      for(int register = explicitRegisterFirst; register <= explicitRegisterLast; register++) { UnluacAbort.Check();
         targets.Add(r.getTarget(register, begin - 1));
       }
       return targets;
     }
   
     public virtual void handleVariableDeclarations(Registers r) {
-      for(int register = internalRegisterFirst; register <= internalRegisterLast; register++) {
+      for(int register = internalRegisterFirst; register <= internalRegisterLast; register++) { UnluacAbort.Check();
         r.setInternalLoopVariable(register, internalScopeBegin, internalScopeEnd);
       }
-      for(int register = explicitRegisterFirst; register <= explicitRegisterLast; register++) {
+      for(int register = explicitRegisterFirst; register <= explicitRegisterLast; register++) { UnluacAbort.Check();
         r.setExplicitLoopVariable(register, explicitScopeBegin, explicitScopeEnd);
       }
     }
@@ -117,7 +116,7 @@ namespace Nautilus2027.Unluac
       public override void resolve(Registers r) {
       List<Target> targets = getTargets(r);
       List<Expression> values = new List<Expression>(3);
-      for(int register = internalRegisterFirst; register <= internalRegisterLast; register++) {
+      for(int register = internalRegisterFirst; register <= internalRegisterLast; register++) { UnluacAbort.Check();
         Expression value = r.getValue(register, begin - 1);
         values.Add(value);
         if(value.isMultiple()) break;
@@ -129,10 +128,10 @@ namespace Nautilus2027.Unluac
   
       public override void walk(Walker w) {
       w.visitStatement(this);
-      foreach(Expression expression in values) {
+      foreach(Expression expression in values) { UnluacAbort.Check();
         expression.walk(w);
       }
-      foreach(Statement statement in statements) {
+      foreach(Statement statement in statements) { UnluacAbort.Check();
         statement.walk(w);
       }
     }
@@ -160,13 +159,13 @@ namespace Nautilus2027.Unluac
       public override void print(Decompiler d, Output @out) {
       @out.print("for ");
       targets[0].print(d, @out, false);
-      for(int i = 1; i < targets.Length; i++) {
+      for(int i = 1; i < targets.Length; i++) { UnluacAbort.Check();
         @out.print(", ");
         targets[i].print(d, @out, false);
       }
       @out.print(" in ");
       values[0].print(d, @out);
-      for(int i = 1; i < values.Length; i++) {
+      for(int i = 1; i < values.Length; i++) { UnluacAbort.Check();
         @out.print(", ");
         values[i].print(d, @out);
       }

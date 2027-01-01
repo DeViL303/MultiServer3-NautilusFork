@@ -22,13 +22,6 @@ namespace Nautilus2027.Formats.Home
 
         public SourceImage() { }
 
-        public SourceImage(RgbaImage decoded, string name)
-        {
-            _rgba = decoded;
-            _tried = true;
-            Name = name;
-        }
-
         /// <summary>Decoded pixels (decoded on first use); null if the image could not be read.</summary>
         public RgbaImage Rgba
         {
@@ -64,6 +57,48 @@ namespace Nautilus2027.Formats.Home
         public List<double[]> W = new List<double[]>();
     }
 
+    /// <summary>A blend shape (shape key, morph target): how far each listed vertex moves at full strength.</summary>
+    public sealed class SourceShape
+    {
+        public string Name;
+        public Dictionary<int, V3> Offsets = new Dictionary<int, V3>();
+
+        /// <summary>Add a shape to a part's list. A second one of the same name is left out (returns false), as is one that moves nothing.</summary>
+        public static bool AddTo(ref List<SourceShape> list, SourceShape s)
+        {
+            if (s.Offsets.Count == 0 || string.IsNullOrEmpty(s.Name)) return true;
+            list ??= new List<SourceShape>();
+            if (list.Any(x => x.Name == s.Name)) return false;
+            list.Add(s);
+            return true;
+        }
+
+        /// <summary>The same shape for other vertex numbers; vertices that aren't in <paramref name="to"/> are left out.</summary>
+        public SourceShape Remap(IDictionary<int, int> to)
+        {
+            var r = new SourceShape { Name = Name };
+            foreach (var kv in Offsets)
+                if (to.TryGetValue(kv.Key, out int v)) r.Offsets[v] = kv.Value;
+            return r;
+        }
+
+        /// <summary>The same shape with every offset changed by <paramref name="f"/>.</summary>
+        public SourceShape Map(Func<V3, V3> f)
+        {
+            var r = new SourceShape { Name = Name };
+            foreach (var kv in Offsets) r.Offsets[kv.Key] = f(kv.Value);
+            return r;
+        }
+
+        /// <summary>
+        /// Add an offset unless it is only rounding noise (2 thousandths of a mm in metres): editors write every vertex of a shape, the ones that stay too.
+        /// </summary>
+        public void Add(int vertex, V3 d)
+        {
+            if (Math.Abs(d.X) > 2e-6 || Math.Abs(d.Y) > 2e-6 || Math.Abs(d.Z) > 2e-6) Offsets[vertex] = d;
+        }
+    }
+
     public sealed class SourcePart
     {
         public string Name;
@@ -74,6 +109,8 @@ namespace Nautilus2027.Formats.Home
         public List<V2> U = new List<V2>();
         public List<int[]> Tris = new List<int[]>();
         public SourceSkin Skin;
+        /// <summary>Blend shapes, or null.</summary>
+        public List<SourceShape> Shapes;
         /// <summary>Second UV set (glTF TEXCOORD_1), or null.</summary>
         public List<V2> U1;
         /// <summary>Vertex colours RGBA 0..1 (glTF COLOR_0), or null.</summary>
@@ -107,6 +144,8 @@ namespace Nautilus2027.Formats.Home
         /// </summary>
         public uint? SkeletonKey;
         public int SkeletonJoints;
+        /// <summary>That skeleton itself, or null.</summary>
+        public HmSkeletonFile Skeleton;
         /// <summary>glTF only: node index of each skeleton joint, in skeleton order.</summary>
         public List<int> SkeletonNodes;
     }
@@ -272,6 +311,12 @@ namespace Nautilus2027.Formats.Home
             return r;
         }
 
+        public static double[] Turned(double[] q)
+        {
+            double x = q[0], y = q[1], z = q[2], w = q[3];
+            return new[] { 1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0, 2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0, 2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0, 0, 0, 0, 1 };
+        }
+
         public static double Det3(double[] m) =>
             m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]);
 
@@ -292,6 +337,10 @@ namespace Nautilus2027.Formats.Home
 
         public static V3 Point(double[] m, double x, double y, double z) =>
             new V3(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
+
+        /// <summary>A direction or offset: the matrix without its translation.</summary>
+        public static V3 Vector(double[] m, double x, double y, double z) =>
+            new V3(m[0] * x + m[4] * y + m[8] * z, m[1] * x + m[5] * y + m[9] * z, m[2] * x + m[6] * y + m[10] * z);
 
         public static V3 Normal(double[] nt, double x, double y, double z) =>
             new V3(nt[0] * x + nt[1] * y + nt[2] * z, nt[3] * x + nt[4] * y + nt[5] * z, nt[6] * x + nt[7] * y + nt[8] * z);

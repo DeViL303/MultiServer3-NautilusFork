@@ -21,7 +21,7 @@
             <StackPanel Grid.Column="0" HorizontalAlignment="Center">
                 <TextBlock Text="ATMOS Converter" Style="{StaticResource ToolTitleTextBlockStyle}"/>
                 <Border x:Name="ATMOSToolDragArea" Style="{StaticResource DragAreaStyle2}" Drop="AtmosDragDropHandler" MouseLeftButtonUp="ClickToBrowseAtmosHandler">
-                    <TextBlock x:Name="ATMOSToolDragAreaText" Text="Drag Scene / Object Zips, Folders or ATMOS / PROBE / SCENE / JSON / GLB / FBX Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
+                    <TextBlock x:Name="ATMOSToolDragAreaText" Text="Drag Scenes / Objects (zip, BAR, SDAT, SHARC), Folders or ATMOS / PROBE / SCENE / JSON / GLB / FBX Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
                 </Border>
 
                 <!-- Output format -->
@@ -52,14 +52,14 @@
                 </StackPanel>
 
                 <!-- Text Area: one row shorter, so its bottom stays where it was -->
-                <TextBox x:Name="ATMOSToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="AtmosDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="ATMOSToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or objects (zip, BAR, SDAT, SHARC) onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="AtmosDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
             <!-- Right Side: cloud sprite data -->
             <StackPanel Grid.Column="1" HorizontalAlignment="Center">
                 <TextBlock Text="CDATA Converter" Style="{StaticResource ToolTitleTextBlockStyle}"/>
                 <Border x:Name="CDATAToolDragArea" Style="{StaticResource DragAreaStyle2}" Drop="CdataDragDropHandler" MouseLeftButtonUp="ClickToBrowseCdataHandler">
-                    <TextBlock x:Name="CDATAToolDragAreaText" Text="Drag Scene / Object Zips, Folders or CDATA / ATMOS / JSON / CSV / PLY / OBJ Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
+                    <TextBlock x:Name="CDATAToolDragAreaText" Text="Drag Scenes / Objects (zip, BAR, SDAT, SHARC), Folders or CDATA / ATMOS / JSON / CSV / PLY / OBJ Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
                 </Border>
 
                 <!-- Output format -->
@@ -90,7 +90,7 @@
                 </StackPanel>
 
                 <!-- Text Area: one row shorter, so its bottom stays where it was -->
-                <TextBox x:Name="CDATAToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="CdataDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="CDATAToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or objects (zip, BAR, SDAT, SHARC) onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="CdataDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
         </Grid>

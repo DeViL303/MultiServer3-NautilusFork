@@ -617,11 +617,6 @@ namespace Nautilus2027.Formats
             if (worst > 1) throw new InvalidDataException($"ANI verification failed: {where} is off by {worst:0.0}x the tolerance");
         }
 
-        /// <param name="scalePercent">0.10 to 10000: joint translations and root motion scaled (to go with a model and skeleton scaled the same).</param>
-        public static ModelConverter.Result ConvertAnimation(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize, bool packedAniOutput,
-            HmAnimation.AniEncoding? encodingChoice, int keyReduction, double scalePercent) =>
-            ConvertAnimation(input, target, outputDir, overwrite, maxTextureSize, packedAniOutput, encodingChoice, keyReduction, scalePercent, 100);
-
         /// <param name="speedPercent">1 to 400: how fast the clip plays (100 = as is, 200 = twice as fast, half as long).</param>
         public static ModelConverter.Result ConvertAnimation(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize, bool packedAniOutput,
             HmAnimation.AniEncoding? encodingChoice, int keyReduction, double scalePercent, double speedPercent)

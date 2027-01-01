@@ -11,7 +11,6 @@ using System.Collections.Generic;
 using System;
 using CompressionLibrary.Edge;
 using NetworkLibrary.Extension;
-using HashLib;
 
 namespace HomeTools.BARFramework
 {
@@ -180,16 +179,6 @@ namespace HomeTools.BARFramework
         private string GetInBARPath(string filePath)
         {
             return filePath.Replace(Path.DirectorySeparatorChar, '/').Substring(m_resourceRoot.Length + 1);
-        }
-
-        private void RunDeleteOperation(HashedFileName fileName, BARFileOperationFlags flags)
-        {
-            TOCEntry value = m_toc[fileName];
-            if ((flags & BARFileOperationFlags.Delete) == BARFileOperationFlags.Delete && !m_deletedFileSection.ContainsKey(fileName))
-                m_deletedFileSection[fileName] = value;
-            m_toc.Remove(fileName);
-            Dirty = true;
-            m_toc.ResortOffsets();
         }
 
         private bool LoadHeaderandTOC()
@@ -603,12 +592,12 @@ namespace HomeTools.BARFramework
                 if (m_endian == EndianType.BigEndian) // This data is always little endian.
                 {
                     writer.Write(EndianUtils.EndianSwap(IV));
-                    writer.Write(EndianUtils.EndianSwap(LIBSECURE.InitiateAESBuffer(CipheredHeaderData, Convert.FromBase64String(version2key), IV, "CTR") ?? Array.Empty<byte>()));
+                    writer.Write(EndianUtils.EndianSwap(LIBSECURE.InitiateAESBuffer(CipheredHeaderData, Convert.FromBase64String(version2key), IV) ?? Array.Empty<byte>()));
                 }
                 else
                 {
                     writer.Write(IV);
-                    writer.Write(LIBSECURE.InitiateAESBuffer(CipheredHeaderData, Convert.FromBase64String(version2key), IV, "CTR") ?? Array.Empty<byte>());
+                    writer.Write(LIBSECURE.InitiateAESBuffer(CipheredHeaderData, Convert.FromBase64String(version2key), IV) ?? Array.Empty<byte>());
                 }
             }
             else
@@ -650,7 +639,7 @@ namespace HomeTools.BARFramework
             return tocentry;
         }
 
-        private async void CompressAndAddFile(bool compress, Stream inStream, TOCEntry tocEntry)
+        private void CompressAndAddFile(bool compress, Stream inStream, TOCEntry tocEntry)
         {
             if (m_header.Version == 512)
             {
@@ -663,7 +652,7 @@ namespace HomeTools.BARFramework
                 inStream.Close();
                 byte[] array2 = null;
                 if (isvalid)
-                    array2 = await Zlib.EdgeZlibCompress(array).ConfigureAwait(false);
+                    array2 = Zlib.EdgeZlibCompress(array);
                 if (array2 != null)
                 {
                     tocEntry.CompressedSize = (uint)array2.Length;
@@ -675,9 +664,7 @@ namespace HomeTools.BARFramework
                     }
                     int count = (int)m_toc.Count;
                     tocEntry.Index = count;
-                    byte[] IV = new byte[8];
-                    Buffer.BlockCopy(tocEntry.IV, 0, IV, 0, tocEntry.IV.Length);
-                    tocEntry.RawData = await ToolsImplementation.ProcessXTEAProxyAsync(array2, m_header.Key, IV).ConfigureAwait(false);
+                    tocEntry.RawData = LIBSECURE.InitiateXTEABuffer(array2, m_header.Key, tocEntry.IV) ?? array2;
                 }
                 else
                 {
@@ -705,7 +692,7 @@ namespace HomeTools.BARFramework
                 inStream.Close();
                 byte[] array2 = null;
                 if (isvalid)
-                    array2 = await Zlib.EdgeZlibCompress(array).ConfigureAwait(false);
+                    array2 = Zlib.EdgeZlibCompress(array);
                 if (array2 != null)
                 {
                     tocEntry.CompressedSize = (uint)array2.Length + 28;
@@ -804,14 +791,6 @@ namespace HomeTools.BARFramework
                 LoggerAccessor.LogError(string.Format("{0} is not under the build root {1}.", filePath, directory.FullName));
         }
 
-        public static BARArchive CreateEmpty(string resourceRoot)
-        {
-            return new BARArchive
-            {
-                ResourceRoot = resourceRoot
-            };
-        }
-
         public void AddFile(string filePath)
         {
             BARAddFileOptions options = BARAddFileOptions.Default;
@@ -888,36 +867,9 @@ namespace HomeTools.BARFramework
             Dirty = true;
         }
 
-        public void DeleteFile(HashedFileName fileName)
-        {
-            RunDeleteOperation(fileName, BARFileOperationFlags.Delete);
-        }
-
-        public void ObliterateFile(HashedFileName fileName)
-        {
-            RunDeleteOperation(fileName, BARFileOperationFlags.Obliterate);
-        }
-
-        public void UndeleteFile(HashedFileName fileName)
-        {
-            if (m_deletedFileSection.ContainsKey(fileName))
-            {
-                TOCEntry newEntry = m_deletedFileSection[fileName];
-                m_toc.Add(newEntry);
-                Dirty = true;
-                return;
-            }
-            LoggerAccessor.LogError("Undelete failed - cannot find specified file");
-        }
-
         public void Load()
         {
             LoadInternal();
-        }
-
-        public void FastLoad()
-        {
-            LoadHeaderandTOC();
         }
 
         public void Save()
@@ -996,32 +948,32 @@ namespace HomeTools.BARFramework
                     switch (cdnMode)
                     {
                         case 2:
-                            FileBytes = LIBSECURE.InitiateBlowfishBuffer(FileBytes, ToolsImplementation.HDKBlowfishKey, SignatureIV, "CTR");
+                            FileBytes = LIBSECURE.InitiateBlowfishBuffer(FileBytes, ToolsImplementation.HDKBlowfishKey, SignatureIV);
                             break;
                         case 1:
-                            FileBytes = LIBSECURE.InitiateBlowfishBuffer(FileBytes, ToolsImplementation.BetaBlowfishKey, SignatureIV, "CTR");
+                            FileBytes = LIBSECURE.InitiateBlowfishBuffer(FileBytes, ToolsImplementation.BetaBlowfishKey, SignatureIV);
                             break;
                         default:
-                            FileBytes = LIBSECURE.InitiateBlowfishBuffer(FileBytes, ToolsImplementation.BlowfishKey, SignatureIV, "CTR");
+                            FileBytes = LIBSECURE.InitiateBlowfishBuffer(FileBytes, ToolsImplementation.BlowfishKey, SignatureIV);
                             break;
                     }
                     if (FileBytes != null)
                     {
                         byte[] SignatureHeader = new byte[24];
-                        byte[] SHA1Data = NetHasher.ComputeSHA1(FileBytes);
+                        byte[] SHA1Data = System.Security.Cryptography.SHA1.HashData(FileBytes);
                         Buffer.BlockCopy(SHA1Data, 0, tocentry.RawData, 4, SHA1Data.Length);
                         Buffer.BlockCopy(FileBytes, 0, tocentry.RawData, 28, FileBytes.Length);
                         Buffer.BlockCopy(tocentry.RawData, 4, SignatureHeader, 0, SignatureHeader.Length);
                         switch (cdnMode)
                         {
                             case 2:
-                                SignatureHeader = LIBSECURE.InitiateBlowfishBuffer(SignatureHeader, ToolsImplementation.HDKSignatureKey, OriginalSigntureIV, "CTR");
+                                SignatureHeader = LIBSECURE.InitiateBlowfishBuffer(SignatureHeader, ToolsImplementation.HDKSignatureKey, OriginalSigntureIV);
                                 break;
                             case 1:
-                                SignatureHeader = LIBSECURE.InitiateBlowfishBuffer(SignatureHeader, ToolsImplementation.BetaSignatureKey, OriginalSigntureIV, "CTR");
+                                SignatureHeader = LIBSECURE.InitiateBlowfishBuffer(SignatureHeader, ToolsImplementation.BetaSignatureKey, OriginalSigntureIV);
                                 break;
                             default:
-                                SignatureHeader = LIBSECURE.InitiateBlowfishBuffer(SignatureHeader, ToolsImplementation.SignatureKey, OriginalSigntureIV, "CTR");
+                                SignatureHeader = LIBSECURE.InitiateBlowfishBuffer(SignatureHeader, ToolsImplementation.SignatureKey, OriginalSigntureIV);
                                 break;
                         }
                         if (SignatureHeader != null)
@@ -1107,118 +1059,6 @@ namespace HomeTools.BARFramework
             textReader.Close();
         }
 
-        public byte[] GetFileData(string FileName)
-        {
-            return GetFileData(new HashedFileName(new AfsHash(FileName).Value));
-        }
-
-        public byte[] GetFileData(HashedFileName FileName)
-        {
-            return m_toc[FileName]?.GetData(m_header.Flags);
-        }
-
-        public void UpdateFile(HashedFileName FileName, byte[] inData)
-        {
-            TOCEntry tocentry = m_toc[FileName];
-            byte[] array = inData;
-            byte[] array2 = CompressionFactory.Compress(inData, tocentry.Compression, m_header.Flags);
-            if (array2 != null)
-            {
-                if (array2.Length < inData.Length)
-                    array = array2;
-                else
-                    tocentry.Compression = CompressionMethod.Uncompressed;
-            }
-            tocentry.Size = (uint)inData.Length;
-            tocentry.CompressedSize = (uint)array.Length;
-            tocentry.RawData = array;
-            Dirty = true;
-            m_toc.ResortOffsets();
-            LoggerAccessor.LogDebug("Updated file {0}", new object[]
-            {
-                tocentry.Path
-            });
-        }
-
-        public void Recompress(HashedFileName[] fileNames, CompressionMethod newMethod, ArchiveFlags newFlags)
-        {
-            foreach (HashedFileName hashedFileName in fileNames)
-            {
-                TOCEntry tocentry = m_toc[hashedFileName];
-                if (newMethod == tocentry?.Compression && BARHeader.Flags == newFlags)
-                    LoggerAccessor.LogDebug("Skipped " + hashedFileName, Array.Empty<object>());
-                else if (newMethod != CompressionMethod.Uncompressed && !ShouldCompress(tocentry.Path, BARAddFileOptions.Default))
-                    LoggerAccessor.LogDebug("Skipped " + hashedFileName, Array.Empty<object>());
-                else
-                {
-                    byte[] array = CompressionFactory.Decompress(tocentry, tocentry.Compression, m_header.Flags);
-                    tocentry.RawData = array ?? Array.Empty<byte>();
-                    byte[] array2 = CompressionFactory.Compress(tocentry, newMethod, newFlags);
-                    if (newMethod != CompressionMethod.Uncompressed && array2?.Length >= array?.Length && newMethod != CompressionMethod.Encrypted)
-                    {
-                        tocentry.Compression = CompressionMethod.Uncompressed;
-                        tocentry.CompressedSize = (uint)array.Length;
-                        tocentry.RawData = array;
-                        Dirty = true;
-                        m_toc.ResortOffsets();
-                        LoggerAccessor.LogDebug(string.Format("File {0} not recompressed because the size of the recompressed data is larger than the size of the uncompressed data", hashedFileName), Array.Empty<object>());
-                    }
-                    else
-                    {
-                        tocentry.Compression = newMethod;
-                        tocentry.CompressedSize = (uint)array2.Length;
-                        tocentry.RawData = array2;
-                        Dirty = true;
-                        m_toc.ResortOffsets();
-                        LoggerAccessor.LogDebug("Recompressed " + hashedFileName, Array.Empty<object>());
-                    }
-                }
-            }
-            BARHeader.Flags = newFlags;
-        }
-
-        public byte[] GetRawFileData(string FileName)
-        {
-            return GetRawFileData(new HashedFileName(new AfsHash(GetInBARPath(FileName)).Value));
-        }
-
-        public byte[] GetRawFileData(HashedFileName FileName)
-        {
-            TOCEntry tocentry = m_toc[FileName];
-            if (tocentry != null)
-                return tocentry.RawData;
-            return null;
-        }
-
-        public void ExtractToFile(HashedFileName FileName, string outDir)
-        {
-            TOCEntry tocentry = m_toc[FileName];
-            string path = string.Empty;
-            if (string.IsNullOrEmpty(tocentry.Path))
-                path = string.Format("{0}{1}{2}", outDir, Path.DirectorySeparatorChar, FileName);
-            else
-                path = string.Format("{0}{1}{2}", outDir, Path.DirectorySeparatorChar, tocentry.Path.Replace('/', Path.DirectorySeparatorChar));
-            string directoryName = Path.GetDirectoryName(path);
-            Directory.CreateDirectory(directoryName);
-            FileStream fileStream = File.Open(path, FileMode.Create);
-            byte[] data = tocentry.GetData(m_header.Flags);
-            fileStream.Write(data, 0, data.Length);
-            fileStream.Close();
-            LoggerAccessor.LogDebug("Extracted file {0}", new object[]
-            {
-                Path.GetFileName(path)
-            });
-        }
-
-        public void ExtractAll(string outDir)
-        {
-            foreach (object obj in m_toc)
-            {
-                TOCEntry tocentry = (TOCEntry)obj;
-                ExtractToFile(tocentry.FileName, outDir);
-            }
-        }
-
         public Hashtable GetFileTree()
         {
             Hashtable hashtable = new Hashtable();
@@ -1293,8 +1133,6 @@ namespace HomeTools.BARFramework
             }
         }
 
-        internal const long TE_DATA_CHUNKSIZE = 4194304L;
-
         protected string m_sourceFile = string.Empty;
 
         private string m_resourceRoot = string.Empty;
@@ -1315,20 +1153,10 @@ namespace HomeTools.BARFramework
 
         private bool m_keepExtension;
 
-        public bool IsEditMode;
-
         protected Stream m_outputStream;
 
         protected Stream m_outputStreamCopy;
 
         protected Stream m_sourceStream;
-
-        private delegate void LoadBARDelegate();
-
-        private delegate bool BARFileMatchDelegate(TOCEntry te);
-
-        private delegate void BarExtractAllDelegate(string outDir);
-
-        private delegate void BarRecompressDelegate(HashedFileName[] fileNames, CompressionMethod newMethod, ArchiveFlags newFlags);
     }
 }

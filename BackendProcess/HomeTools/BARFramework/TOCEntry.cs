@@ -1,4 +1,3 @@
-using EndianTools;
 using System;
 
 namespace HomeTools.BARFramework
@@ -157,11 +156,6 @@ namespace HomeTools.BARFramework
             m_iv = IV;
         }
 
-        internal byte[] GetRawDataWithEndianSwap()
-        {
-            return EndianUtils.EndianSwap(m_data);
-        }
-
         public override int GetHashCode()
         {
             return (int)m_fileNameHash;
@@ -173,7 +167,7 @@ namespace HomeTools.BARFramework
 
             try
             {
-                byte[] array = CompressionFactory.Decompress(this, Compression, flags);
+                byte[] array = CompressionFactory.Decompress(RawData, Compression, flags);
 
                 if (Compression == CompressionMethod.Encrypted && array != null && array.Length > (long)(ulong)m_compressedSize)
                 {

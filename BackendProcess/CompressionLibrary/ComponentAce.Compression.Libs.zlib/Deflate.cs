@@ -26,108 +26,6 @@ namespace ComponentAce.Compression.Libs.zlib
             }
         }
 
-        private const int MAX_MEM_LEVEL = 9;
-
-        private const int Z_DEFAULT_COMPRESSION = -1;
-
-        private const int MAX_WBITS = 15;
-
-        private const int DEF_MEM_LEVEL = 8;
-
-        private const int STORED = 0;
-
-        private const int FAST = 1;
-
-        private const int SLOW = 2;
-
-        private const int NeedMore = 0;
-
-        private const int BlockDone = 1;
-
-        private const int FinishStarted = 2;
-
-        private const int FinishDone = 3;
-
-        private const int PRESET_DICT = 32;
-
-        private const int Z_FILTERED = 1;
-
-        private const int Z_HUFFMAN_ONLY = 2;
-
-        private const int Z_DEFAULT_STRATEGY = 0;
-
-        private const int Z_NO_FLUSH = 0;
-
-        private const int Z_PARTIAL_FLUSH = 1;
-
-        private const int Z_SYNC_FLUSH = 2;
-
-        private const int Z_FULL_FLUSH = 3;
-
-        private const int Z_FINISH = 4;
-
-        private const int Z_OK = 0;
-
-        private const int Z_STREAM_END = 1;
-
-        private const int Z_NEED_DICT = 2;
-
-        private const int Z_ERRNO = -1;
-
-        private const int Z_STREAM_ERROR = -2;
-
-        private const int Z_DATA_ERROR = -3;
-
-        private const int Z_MEM_ERROR = -4;
-
-        private const int Z_BUF_ERROR = -5;
-
-        private const int Z_VERSION_ERROR = -6;
-
-        private const int INIT_STATE = 42;
-
-        private const int BUSY_STATE = 113;
-
-        private const int FINISH_STATE = 666;
-
-        private const int Z_DEFLATED = 8;
-
-        private const int STORED_BLOCK = 0;
-
-        private const int STATIC_TREES = 1;
-
-        private const int DYN_TREES = 2;
-
-        private const int Z_BINARY = 0;
-
-        private const int Z_ASCII = 1;
-
-        private const int Z_UNKNOWN = 2;
-
-        private const int Buf_size = 16;
-
-        private const int REP_3_6 = 16;
-
-        private const int REPZ_3_10 = 17;
-
-        private const int REPZ_11_138 = 18;
-
-        private const int MIN_MATCH = 3;
-
-        private const int MAX_MATCH = 258;
-
-        private const int MAX_BITS = 15;
-
-        private const int D_CODES = 30;
-
-        private const int BL_CODES = 19;
-
-        private const int LENGTH_CODES = 29;
-
-        private const int LITERALS = 256;
-
-        private const int END_BLOCK = 256;
-
         private static Config[] config_table;
 
         private static readonly string[] z_errmsg;
@@ -1049,11 +947,6 @@ namespace ComponentAce.Compression.Libs.zlib
             return deflateInit2(strm, level, 8, bits, 8, 0);
         }
 
-        internal int deflateInit(ZStream strm, int level)
-        {
-            return deflateInit(strm, level, 15);
-        }
-
         internal int deflateInit2(ZStream strm, int level, int method, int windowBits, int memLevel, int strategy)
         {
             int num = 0;
@@ -1105,72 +998,6 @@ namespace ComponentAce.Compression.Libs.zlib
             last_flush = 0;
             tr_init();
             lm_init();
-            return 0;
-        }
-
-        internal int deflateEnd()
-        {
-            if (status != 42 && status != 113 && status != 666)
-                return -2;
-            pending_buf = null;
-            head = null;
-            prev = null;
-            window = null;
-            if (status != 113)
-                return 0;
-            return -3;
-        }
-
-        internal int deflateParams(ZStream strm, int _level, int _strategy)
-        {
-            int result = 0;
-            if (_level == -1)
-                _level = 6;
-            if (_level < 0 || _level > 9 || _strategy < 0 || _strategy > 2)
-                return -2;
-            if (config_table[level].func != config_table[_level].func && strm.total_in != 0)
-                result = strm.deflate(1);
-            if (level != _level)
-            {
-                level = _level;
-                max_lazy_match = config_table[level].max_lazy;
-                good_match = config_table[level].good_length;
-                nice_match = config_table[level].nice_length;
-                max_chain_length = config_table[level].max_chain;
-            }
-            strategy = _strategy;
-            return result;
-        }
-
-        internal int deflateSetDictionary(ZStream strm, byte[] dictionary, int dictLength)
-        {
-            if (window != null && head != null && prev != null)
-            {
-                int num = dictLength;
-                int sourceIndex = 0;
-                if (dictionary == null || status != 42)
-                    return -2;
-                if (strm._adler != null)
-                    strm.adler = strm._adler.adler32(strm.adler, dictionary, 0, dictLength);
-                if (num < 3)
-                    return 0;
-                if (num > w_size - MIN_LOOKAHEAD)
-                {
-                    num = w_size - MIN_LOOKAHEAD;
-                    sourceIndex = dictLength - num;
-                }
-                Array.Copy(dictionary, sourceIndex, window, 0, num);
-                strstart = num;
-                block_start = num;
-                ins_h = window[0] & 0xFF;
-                ins_h = ((ins_h << hash_shift) ^ (window[1] & 0xFF)) & hash_mask;
-                for (int i = 0; i <= num - 3; i++)
-                {
-                    ins_h = ((ins_h << hash_shift) ^ (window[i + 2] & 0xFF)) & hash_mask;
-                    prev[i & w_mask] = head[ins_h];
-                    head[ins_h] = (short)i;
-                }
-            }
             return 0;
         }
 

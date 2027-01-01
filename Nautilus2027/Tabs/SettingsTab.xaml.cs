@@ -1,48 +1,14 @@
 using System;
 using System.Linq;
-using System.Text;
-using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Navigation;
-using System.Collections.Generic;
-using System.Text.RegularExpressions;
-using System.Security.Cryptography;
-using Microsoft.Win32;
-using Microsoft.WindowsAPICodePack.Dialogs;
-using System.Xml.Linq;
 using System.Diagnostics;
 using System.IO;
-using System.Threading.Tasks;
-using System.Windows.Threading;
 using ColorPicker;
 using System.Windows.Media.Imaging;
-using System.Threading;
-using Newtonsoft.Json;
-using Ookii.Dialogs.Wpf;
-using System.Collections.Concurrent;
-using System.Globalization;
-using System.Xml;
-using HomeTools.AFS;
-using HomeTools.BARFramework;
-using HomeTools.ChannelID;
-using HomeTools.UnBAR;
-using CustomLogger;
-using System.IO.Compression;
-using System.Net.Http;
-using System.Net;
-using Microsoft.Web.WebView2.Core;
-using System.Net.NetworkInformation;
-using Newtonsoft.Json.Linq;
-using System.Data;
-using System.Data.SQLite;
-using System.Buffers;
-using CsvHelper;
-using System.Collections.ObjectModel;
-using HomeTools.Crypto;
-using HomeTools.CDS;
 
 namespace Nautilus2027
 {
@@ -64,7 +30,6 @@ namespace Nautilus2027
             UiScaleCombo.SelectedItem = UiScaleCombo.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == settings.UiScalePercent.ToString()) ?? UiScaleCombo.Items[0];
             _loadingScale = false;
             ToggleSwitchLiteCatalogue.IsChecked = settings.LiteCatalogueEnabled;
-            ThemeColorPicker.SelectedColor = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(settings.ThemeColor);
             switch (settings.SaveDebugLogToggle)
             {
                 case SaveDebugLog.True:
@@ -287,7 +252,7 @@ namespace Nautilus2027
                 if (buttonStyle != null) change.Style = buttonStyle;
                 change.Click += (s, e) =>
                 {
-                    var folder = OpenFolderDialog(Directory.Exists(box.Text) ? box.Text : AppDomain.CurrentDomain.BaseDirectory);
+                    var folder = FileListTools.PickFolder(Directory.Exists(box.Text) ? box.Text : AppDomain.CurrentDomain.BaseDirectory);
                     if (folder != null) box.Text = folder;
                 };
                 panel.Children.Add(change);
@@ -314,28 +279,6 @@ namespace Nautilus2027
                 MessageBox.Show($"Error opening directory: {ex.Message}");
             }
         }
-
-        // Helper method to open the folder dialog and return the selected path
-        private string OpenFolderDialog(string initialDirectory)
-        {
-            using (var dialog = new CommonOpenFileDialog())
-            {
-                dialog.IsFolderPicker = true;
-                dialog.InitialDirectory = initialDirectory;
-                dialog.EnsurePathExists = true;
-
-                if (dialog.ShowDialog() == CommonFileDialogResult.Ok)
-                {
-#pragma warning disable CS8603 // Possible null reference return.
-                    return dialog.FileName;
-#pragma warning restore CS8603 // Possible null reference return.
-                }
-            }
-#pragma warning disable CS8603 // Possible null reference return.
-            return null;
-#pragma warning restore CS8603 // Possible null reference return.
-        }
-
 
         private void Hyperlink_RequestNavigate(object sender, RequestNavigateEventArgs e)
         {

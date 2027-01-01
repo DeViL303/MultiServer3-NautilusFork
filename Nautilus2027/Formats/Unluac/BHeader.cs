@@ -3,7 +3,6 @@
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -66,7 +65,7 @@ namespace Nautilus2027.Unluac
     public BHeader(ByteBuffer buffer, Configuration config) {
       this.config = config;
       // 4 byte Lua signature
-      for(int i = 0; i < signature.Length; i++) {
+      for(int i = 0; i < signature.Length; i++) { UnluacAbort.Check();
         if(buffer.get() != signature[i]) {
           throw new InvalidOperationException("The input file does not have the signature of a valid Lua file.");
         }
@@ -101,7 +100,7 @@ namespace Nautilus2027.Unluac
         Tokenizer t = new Tokenizer(System.IO.File.ReadAllBytes(config.typemap));
         string tok;
         Dictionary<int, Type> usertypemap = new Dictionary<int, Type>();
-        while((tok = t.next()) != null) {
+        while((tok = t.next()) != null) { UnluacAbort.Check();
           if(tok.Equals(".type")) {
             tok = t.next();
             if(tok == null) throw new Exception("Unexpected end of typemap file.");
@@ -127,7 +126,7 @@ namespace Nautilus2027.Unluac
         Tokenizer t = new Tokenizer(System.IO.File.ReadAllBytes(config.opmap));
         string tok;
         Dictionary<int, Op> useropmap = new Dictionary<int, Op>();
-        while((tok = t.next()) != null) {
+        while((tok = t.next()) != null) { UnluacAbort.Check();
           if(tok.Equals(".op")) {
             tok = t.next();
             if(tok == null) throw new Exception("Unexpected end of opmap file.");

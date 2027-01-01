@@ -1,47 +1,21 @@
 using System;
 using System.Linq;
-using System.Text;
-using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Navigation;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Security.Cryptography;
-using Microsoft.Win32;
-using Microsoft.WindowsAPICodePack.Dialogs;
 using System.Xml.Linq;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Threading;
-using ColorPicker;
-using System.Windows.Media.Imaging;
-using System.Threading;
-using Newtonsoft.Json;
-using Ookii.Dialogs.Wpf;
-using System.Collections.Concurrent;
-using System.Globalization;
 using System.Xml;
-using HomeTools.AFS;
-using HomeTools.BARFramework;
-using HomeTools.ChannelID;
-using HomeTools.UnBAR;
-using CustomLogger;
-using System.IO.Compression;
-using System.Net.Http;
-using System.Net;
-using Microsoft.Web.WebView2.Core;
-using System.Net.NetworkInformation;
-using Newtonsoft.Json.Linq;
 using System.Data;
 using System.Data.SQLite;
 using System.Buffers;
-using CsvHelper;
-using System.Collections.ObjectModel;
-using HomeTools.Crypto;
 using HomeTools.CDS;
 
 namespace Nautilus2027
@@ -386,15 +360,18 @@ namespace Nautilus2027
                     }
 
                     // Step 2: Fetch the Objects and their Metadata for the selected ObjectIndexes
+                    _hasOdcDigest = MainWindow.HasOdcDigestColumn(connection);
+                    _hasVersion = MainWindow.HasObjectsColumn(connection, "Version");
+                    _hasTimeStamp = MainWindow.HasObjectsColumn(connection, "ArchiveTimeStamp");
                     string query = @"
                 SELECT 
                     o.ObjectIndex, 
                     o.ObjectId, 
-                    o.Version, 
+                    " + (_hasVersion ? "o.Version" : "0 AS Version") + @", 
                     o.Location, 
                     o.InventoryEntryType, 
-                    o.ArchiveTimeStamp, 
-                    o.OdcSha1Digest, 
+                    " + (_hasTimeStamp ? "o.ArchiveTimeStamp" : "-1 AS ArchiveTimeStamp") + @", 
+                    " + (_hasOdcDigest ? "o.OdcSha1Digest" : "NULL AS OdcSha1Digest") + @", 
                     o.EntitlementIndex, 
                     o.RewardIndex, 
                     o.UserLocation, 
@@ -462,6 +439,8 @@ namespace Nautilus2027
 
 
         private string metaRowIdSelect = "m.rowid AS MetaRowId";
+        private volatile bool _hasOdcDigest = true; // false when the open catalogue has no OdcSha1Digest column (EBOOT v47+)
+        private volatile bool _hasVersion = true, _hasTimeStamp = true;   // Version / ArchiveTimeStamp columns there (EBOOT v48 lets them go)
         private int currentStartIndex = 0; // the first ObjectIndex asked for on the page shown
         private int currentCount = 25;      // how many objects the page shows
         private int lastShownIndex = -1;    // the last ObjectIndex on the page shown
@@ -638,8 +617,12 @@ namespace Nautilus2027
                             textBox.IsReadOnly = true;
                         }
 
+                        // a catalogue without one of the optional columns (EBOOT v47 / v48) has nothing to edit there
+                        bool noDigest = (column == "OdcSha1Digest" && !_hasOdcDigest) || (column == "Version" && !_hasVersion) || (column == "ArchiveTimeStamp" && !_hasTimeStamp);
+                        if (noDigest) { textBox.IsReadOnly = true; textBox.ToolTip = $"This catalogue has no {column} column (for EBOOT v48)"; }
+
                         // Make other fields editable including Version, KeyName, Value, SHA1, and Timestamp
-                        if (column == "Version" || column == "KeyName" || column == "Value" || column == "OdcSha1Digest" || column == "ArchiveTimeStamp")
+                        if (!noDigest && (column == "Version" || column == "KeyName" || column == "Value" || column == "OdcSha1Digest" || column == "ArchiveTimeStamp"))
                         {
                             // Store original key name and value
                             string originalKeyName = entry.ContainsKey("KeyName") ? entry["KeyName"] : string.Empty;
@@ -769,6 +752,11 @@ namespace Nautilus2027
 
                     string updateQuery = string.Empty;
                     SQLiteCommand command = new SQLiteCommand(connection);
+                    if ((columnName == "Version" || columnName == "ArchiveTimeStamp") && !MainWindow.HasObjectsColumn(connection, columnName))
+                    {
+                        Main.LogDebugInfo($"This catalogue has no {columnName} column, so there is nothing to change.");
+                        return;
+                    }
 
                     if (columnName == "ArchiveTimeStamp")
                     {
@@ -781,6 +769,11 @@ namespace Nautilus2027
                     }
                     else if (columnName == "OdcSha1Digest")
                     {
+                        if (!MainWindow.HasOdcDigestColumn(connection))
+                        {
+                            Main.LogDebugInfo("This catalogue has no OdcSha1Digest column, so there is no digest to change.");
+                            return;
+                        }
                         byte[] sha1Value = ConvertHexToByteArray(newValue);
                         updateQuery = $@"
                     UPDATE Objects
@@ -808,68 +801,6 @@ namespace Nautilus2027
             {
                 Main.LogDebugInfo($"Error updating database entry: {ex.Message}");
                 MessageBox.Show($"Error updating database entry: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
-
-        private async Task UpdateMetadataEntry(string objectIndex, string columnName, string newValue, string originalKeyName, string originalValue)
-        {
-            try
-            {
-                string connectionString = $"Data Source={Main.sqlFilePath};Version=3;";
-                using (SQLiteConnection connection = new SQLiteConnection(connectionString))
-                {
-                    await connection.OpenAsync();
-
-                    string updateQuery = $@"
-                UPDATE Metadata
-                SET {columnName} = @newValue
-                WHERE ObjectIndex = @objectIndex AND KeyName = @originalKeyName AND Value = @originalValue";
-
-                    SQLiteCommand command = new SQLiteCommand(updateQuery, connection);
-                    command.Parameters.AddWithValue("@newValue", newValue);
-                    command.Parameters.AddWithValue("@objectIndex", objectIndex);
-                    command.Parameters.AddWithValue("@originalKeyName", originalKeyName);
-                    command.Parameters.AddWithValue("@originalValue", originalValue);
-
-                    await command.ExecuteNonQueryAsync();
-
-                    Main.LogDebugInfo($"Metadata entry updated: ObjectIndex={objectIndex}, Column={columnName}, NewValue={newValue}");
-                }
-            }
-            catch (Exception ex)
-            {
-                Main.LogDebugInfo($"Error updating metadata entry: {ex.Message}");
-                MessageBox.Show($"Error updating metadata entry: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
-
-        private async Task DeleteMetadataEntry(string objectIndex, string keyName, string value)
-        {
-            try
-            {
-                string connectionString = $"Data Source={Main.sqlFilePath};Version=3;";
-                using (SQLiteConnection connection = new SQLiteConnection(connectionString))
-                {
-                    await connection.OpenAsync();
-
-                    string deleteQuery = $@"
-                DELETE FROM Metadata
-                WHERE ObjectIndex = @objectIndex AND KeyName = @keyName AND Value = @value";
-
-                    SQLiteCommand command = new SQLiteCommand(deleteQuery, connection);
-                    command.Parameters.AddWithValue("@objectIndex", objectIndex);
-                    command.Parameters.AddWithValue("@keyName", keyName);
-                    command.Parameters.AddWithValue("@value", value);
-
-                    await command.ExecuteNonQueryAsync();
-
-                    Main.LogDebugInfo($"Metadata entry deleted: ObjectIndex={objectIndex}, KeyName={keyName}, Value={value}");
-                }
-            }
-            catch (Exception ex)
-            {
-                Main.LogDebugInfo($"Error deleting metadata entry: {ex.Message}");
-                MessageBox.Show($"Error deleting metadata entry: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -1554,9 +1485,13 @@ VALUES (@objectIndex, @keyName, @value)";
                             if (objectReplaced) await DeleteItemByObjectIndex(connection, objectIndex);
 
                             // Insert main object entry
+                            // a catalogue without an optional column (EBOOT v47 / v48) just leaves it out
+                            bool withDigest = MainWindow.HasOdcDigestColumn(connection);
+                            bool withVersion = MainWindow.HasObjectsColumn(connection, "Version");
+                            bool withTimeStamp = MainWindow.HasObjectsColumn(connection, "ArchiveTimeStamp");
                             string insertQuery = @"
-                    INSERT INTO Objects (ObjectIndex, ObjectId, Version, Location, InventoryEntryType, ArchiveTimeStamp, OdcSha1Digest, EntitlementIndex, RewardIndex, UserLocation, UserDateLastUsed)
-                    VALUES (@objectIndex, @objectId, @version, @location, @entryType, @archiveTimeStamp, @odcSha1Digest, @entitlementIndex, @rewardIndex, @userLocation, @lastUsedDate)";
+                    INSERT INTO Objects (ObjectIndex, ObjectId, " + (withVersion ? "Version, " : "") + @"Location, InventoryEntryType, " + (withTimeStamp ? "ArchiveTimeStamp, " : "") + (withDigest ? "OdcSha1Digest, " : "") + @"EntitlementIndex, RewardIndex, UserLocation, UserDateLastUsed)
+                    VALUES (@objectIndex, @objectId, " + (withVersion ? "@version, " : "") + @"@location, @entryType, " + (withTimeStamp ? "@archiveTimeStamp, " : "") + (withDigest ? "@odcSha1Digest, " : "") + @"@entitlementIndex, @rewardIndex, @userLocation, @lastUsedDate)";
                             using (var insertCommand = new SQLiteCommand(insertQuery, connection))
                             {
                                 insertCommand.Parameters.AddWithValue("@objectIndex", objectIndex);
@@ -1845,11 +1780,11 @@ VALUES (@objectIndex, @keyName, @value)";
             SELECT 
                 ObjectIndex, 
                 ObjectId, 
-                Version, 
+                " + MainWindow.ObjectsColumnSelect(connection, "Version") + @", 
                 Location, 
                 InventoryEntryType, 
-                ArchiveTimeStamp, 
-                OdcSha1Digest, 
+                " + MainWindow.ObjectsColumnSelect(connection, "ArchiveTimeStamp") + @", 
+                " + MainWindow.OdcDigestSelect(connection) + @", 
                 EntitlementIndex, 
                 RewardIndex, 
                 UserLocation, 
@@ -1944,7 +1879,6 @@ VALUES (@objectIndex, @keyName, @value)";
             try
             {
                 using (var writer = new StreamWriter(csvFilePath))
-                using (var csv = new CsvWriter(writer, CultureInfo.InvariantCulture))
                 {
                     string connectionString = $"Data Source={Main.sqlFilePath};Version=3;";
                     using (SQLiteConnection connection = new SQLiteConnection(connectionString))
@@ -1955,11 +1889,11 @@ VALUES (@objectIndex, @keyName, @value)";
                     SELECT 
                         o.ObjectIndex, 
                         o.ObjectId, 
-                        o.Version, 
+                        " + MainWindow.ObjectsColumnSelect(connection, "Version", "o.") + @", 
                         o.Location, 
                         o.InventoryEntryType, 
-                        o.ArchiveTimeStamp, 
-                        o.OdcSha1Digest, 
+                        " + MainWindow.ObjectsColumnSelect(connection, "ArchiveTimeStamp", "o.") + @", 
+                        " + MainWindow.OdcDigestSelect(connection, "o.") + @", 
                         o.EntitlementIndex, 
                         o.RewardIndex, 
                         o.UserLocation, 
@@ -1979,39 +1913,33 @@ VALUES (@objectIndex, @keyName, @value)";
                                 {
                                     var sqliteReader = (SQLiteDataReader)reader;
 
-                                    if (!headerWritten)
-                                    {
-                                        for (int i = 0; i < sqliteReader.FieldCount; i++)
-                                        {
-                                            csv.WriteField(sqliteReader.GetName(i));
-                                        }
-                                        csv.NextRecord();
-                                        headerWritten = true;
-                                    }
+                                    if (!headerWritten) Csv.WriteRow(writer, Enumerable.Range(0, sqliteReader.FieldCount).Select(i => (object)sqliteReader.GetName(i)));
+                                    headerWritten = true;
 
+                                    var row = new List<object>();
                                     for (int i = 0; i < sqliteReader.FieldCount; i++)
                                     {
                                         var value = sqliteReader.GetValue(i);
 
                                         if (value is DBNull)
                                         {
-                                            csv.WriteField(string.Empty);
+                                            row.Add(string.Empty);
                                         }
                                         else if (value is byte[] blob)
                                         {
-                                            csv.WriteField(BitConverter.ToString(blob).Replace("-", "").ToUpper());
+                                            row.Add(BitConverter.ToString(blob).Replace("-", "").ToUpper());
                                         }
                                         else if ((value is int || value is long) && (sqliteReader.GetName(i) == "ArchiveTimeStamp" || sqliteReader.GetName(i) == "UserDateLastUsed"))
                                         {
                                             // Convert integer timestamps to hexadecimal strings (SQLite hands back Int64)
-                                            csv.WriteField(unchecked((uint)Convert.ToInt64(value)).ToString("X8"));
+                                            row.Add(unchecked((uint)Convert.ToInt64(value)).ToString("X8"));
                                         }
                                         else
                                         {
-                                            csv.WriteField(value);
+                                            row.Add(value);
                                         }
                                     }
-                                    csv.NextRecord();
+                                    Csv.WriteRow(writer, row);
                                 }
                             }
                         }

@@ -46,8 +46,6 @@ namespace HomeTools.SDAT
 
         public byte[] GetDigest() => digest;
 
-        public long GetLicense() => license;
-
         public long GetVersion() => version;
 
         private bool Validate() => magic[0] == 78 && magic[1] == 80 && magic[2] == 68 && magic[3] == 0 && unknown3.CompareTo(BigInteger.Zero) == 0 && unknown4.CompareTo(BigInteger.Zero) == 0;

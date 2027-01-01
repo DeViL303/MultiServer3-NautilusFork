@@ -160,7 +160,6 @@ namespace Nautilus2027.Formats
 
         // ------------------------------------------------------------------ small helpers for namespaced Home XML
 
-        public static IEnumerable<XElement> Named(XContainer x, string local) => x?.Descendants().Where(e => e.Name.LocalName == local) ?? Enumerable.Empty<XElement>();
         public static XElement Child(XElement x, string local) => x?.Elements().FirstOrDefault(e => e.Name.LocalName == local);
         public static string ChildText(XElement x, string local) => Child(x, local)?.Value?.Trim() ?? "";
         public static string Attr(XElement x, string local) => x?.Attributes().FirstOrDefault(a => a.Name.LocalName == local)?.Value;

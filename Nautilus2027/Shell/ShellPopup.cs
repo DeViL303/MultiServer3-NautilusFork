@@ -49,12 +49,25 @@ namespace Nautilus2027
             p._closeTimer.Stop();
             p._clickPath = null;
             p.Cursor = Cursors.Arrow;
-            p._close.Visibility = Visibility.Collapsed;
+            p._close.Visibility = Visibility.Visible;   // 1.40: while working, the X stops the job (it asks first)
+            p._close.ToolTip = "Stop this job";
             p._hashes.Visibility = Visibility.Collapsed;
             p._hashes.Children.Clear();
             p._bar.Visibility = Visibility.Visible;
             p._bar.IsIndeterminate = true;
             p.Set(message, detail);
+        }
+
+        /// <summary>
+        /// Shows the step a running job is on in the "Please wait" box's second line (nothing when the box isn't showing
+        /// "Please wait"). UI thread only (ShellRun.Progress gets there from any thread).
+        /// </summary>
+        public static void Step(string detail)
+        {
+            var p = _instance;
+            if (p == null || p._bar.Visibility != Visibility.Visible || string.IsNullOrEmpty(detail)) return;
+            p._detail.Text = detail;
+            p._detail.ToolTip = detail;
         }
 
         /// <summary>Shows the result for a few seconds; a click opens <paramref name="clickPath"/> (selected in Explorer).</summary>
@@ -110,6 +123,7 @@ namespace Nautilus2027
             p._bar.IsIndeterminate = false;
             p._bar.Visibility = Visibility.Collapsed;
             p._close.Visibility = Visibility.Visible;
+            p._close.ToolTip = "Close";
             p._hashes.Visibility = Visibility.Collapsed;
             p._hashes.Children.Clear();
             p.Set(message, detail);
@@ -156,7 +170,11 @@ namespace Nautilus2027
                 Background = Brushes.Transparent, Foreground = Dim, BorderThickness = new Thickness(0),
                 VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed, ToolTip = "Close", Focusable = false,
             };
-            _close.Click += (s, e) => Close();
+            _close.Click += (s, e) =>
+            {
+                if (_bar.Visibility == Visibility.Visible && ShellHost.IsWorker) ShellHost.AskStop();   // a job is running
+                else Close();
+            };
 
             var head = new DockPanel();
             DockPanel.SetDock(_close, Dock.Right);

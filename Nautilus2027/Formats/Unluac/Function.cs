@@ -2,8 +2,6 @@
 // Copyright (c) 2011-2020 tehtmi, with portions Copyright (c) 2014 Thomas Klaeger. MIT licence: see LICENSE-unluac.txt.
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -16,7 +14,7 @@ namespace Nautilus2027.Unluac
     public Function(LFunction function) {
       version = function.header.version;
       constants = new Constant[function.constants.Length];
-      for(int i = 0; i < constants.Length; i++) {
+      for(int i = 0; i < constants.Length; i++) { UnluacAbort.Check();
         constants[i] = new Constant(function.constants[i]);
       }
       extract = function.header.extractor;

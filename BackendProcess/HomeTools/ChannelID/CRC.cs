@@ -262,14 +262,6 @@ namespace HomeTools.ChannelID
            172
         };
 
-        public static byte Create(byte[] data)
-        {
-            byte num1 = 0;
-            foreach (byte num2 in data)
-                num1 = m_CRCTable[(num1 ^ num2) & byte.MaxValue];
-            return num1;
-        }
-
         public static byte Create(byte[] data, int startIndex, int Length)
         {
             byte num = 0;

@@ -3,7 +3,6 @@
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {

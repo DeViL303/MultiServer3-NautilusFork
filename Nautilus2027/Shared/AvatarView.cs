@@ -2,7 +2,6 @@
 using System;
 using System.Linq;
 using System.Numerics;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -57,6 +56,9 @@ namespace Nautilus2027
             get => _motion;
             set { _motion = value != null && value.Moves ? value : null; _stoppedAt = -1; _motionFrom = Time; Ask(); }
         }
+        /// <summary>An imported model in place of the avatar, on its skeleton; null = the avatar itself.</summary>
+        public AvatarGuest Guest { get => _guest; set { _guest = value; Ask(); } }
+        private AvatarGuest _guest;
         private static bool _preloading;
 
         /// <summary>After each picture, on the window's thread: names of worn items that aren't there, and of those still on their way.</summary>
@@ -173,8 +175,9 @@ namespace Nautilus2027
                             await Task.Run(() => Try(() =>
                             {
                                 var m = Model(who.IsFemale);
-                                m.Pose(who, _names, motion, at);
+                                if (_guest != null) _guest.Pose(m, who, motion, at); else m.Pose(who, _names, motion, at);
                                 pic = AvatarRenderer.Render(m, who, Camera(m, pxw / (double)pxh), pxw, pxh, fine, time);
+                                if (_guest != null) m.GuestsGone();
                             }));
                             if (broken) { _motion = null; _dirty = true; continue; }      // back to standing still
                             double took = Clock.Elapsed.TotalMilliseconds - began;
@@ -206,6 +209,7 @@ namespace Nautilus2027
                     AvatarRenderer.Picture px = null;
                     double now = Time, since = now - _motionFrom;
                     var doing = _motion;
+                    var guest = _guest;
                     string[] missing = null, coming = null;
                     string problem = null;
                     await Task.Run(() =>
@@ -216,9 +220,14 @@ namespace Nautilus2027
                             {
                                 var m = Model(a.IsFemale);
                                 if (m == null) { problem = "the model files aren't in " + AvatarModel.BodyFolder(a.IsFemale); return; }
-                                m.Pose(a, names);
-                                if (doing != null) m.Pose(a, names, doing, since);
+                                if (guest != null) guest.Pose(m, a, doing, since);
+                                else
+                                {
+                                    m.Pose(a, names);
+                                    if (doing != null) m.Pose(a, names, doing, since);
+                                }
                                 px = AvatarRenderer.Render(m, a, Camera(m, w / (double)h), w, h, smooth, now);
+                                if (guest != null) m.GuestsGone();
                                 missing = m.StandIns.ToArray(); coming = m.Coming.ToArray();
                             }
                             catch (Exception ex) { problem = ex.Message; DebugLog.Error("Avatar preview", null, ex); }
@@ -260,6 +269,35 @@ namespace Nautilus2027
                 var m = Model(a.IsFemale) ?? throw new System.IO.FileNotFoundException("The model files aren't in " + AvatarModel.BodyFolder(a.IsFemale));
                 m.Pose(a, names);
                 return AvatarExport.Glb(m, a, name);
+            }
+        }
+
+        /// <summary>A still picture of the avatar (or a guest) as BGRA, for menus. Runs on any thread.</summary>
+        public static byte[] Picture(AvatarFile a, bool names, bool whole, int w, int h, AvatarGuest guest = null)
+        {
+            lock (ModelGate)
+            {
+                var m = Model(a.IsFemale) ?? throw new System.IO.FileNotFoundException("The model files aren't in " + AvatarModel.BodyFolder(a.IsFemale));
+                if (guest != null) guest.Pose(m, a, null, 0); else m.Pose(a, names);
+                float shown = whole ? (m.Top - m.Bottom) * 1.08f : 0.42f * m.Size, away = AvatarCamera.NormalLens * shown / 2;
+                var c = new AvatarCamera { Yaw = 0.3f, Pitch = 0.04f, Lens = AvatarCamera.NormalLens, Distance = away + (whole ? 0 : 0.08f), Target = whole ? new Vector3(0, (m.Top + m.Bottom) / 2, 0) : m.FaceCentre - new Vector3(0, 0.005f, 0.05f) };
+                var o = AvatarRenderer.Render(m, a, c, w, h, true).Pixels;
+                if (guest != null) m.GuestsGone();
+                return o;
+            }
+        }
+
+        /// <summary>Meshes as they are, without a skeleton, seen from far away (so nothing looks smaller for being further back). Runs on any thread.</summary>
+        public static byte[] Still(bool female, System.Collections.Generic.List<AvatarMesh> meshes, Vector3 middle, float yaw, float tall, int w, int h)
+        {
+            lock (ModelGate)
+            {
+                var m = Model(female);
+                if (m == null) return new byte[4 * w * h];
+                m.Meshes = meshes;
+                var o = AvatarRenderer.Render(m, new AvatarFile { Rig = female ? AvatarFile.FemaleRig : AvatarFile.MaleRig }, new AvatarCamera { Target = middle, Yaw = yaw, Distance = 60, Lens = 120 / tall }, w, h, true).Pixels;
+                m.GuestsGone();
+                return o;
             }
         }
 

@@ -242,7 +242,7 @@ namespace Nautilus2027.Formats
                 };
                 foreach (string arg in new[] { "-hide_banner", "-loglevel", "error", "-y", "-i", wavPath, "-vn", "-c:a", "libmp3lame", "-q:a", "2", partialPath })
                     info.ArgumentList.Add(arg);
-                using var process = Process.Start(info);
+                using var process = ProcessGuard.Start(info);   // ends with Nautilus (1.40)
                 if (process == null) throw new InvalidOperationException("ffmpeg could not be started");
                 string error = process.StandardError.ReadToEnd();
                 process.WaitForExit();

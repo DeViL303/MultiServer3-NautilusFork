@@ -632,7 +632,60 @@ namespace Nautilus2027.Formats.Home
             foreach (var tex in objects.Children.Where(o => o.Name == "Texture" && o.Props.Count > 0)) TexImage(tex);
             // skin weights (joint numbers in the order of the skeleton made from this file)
             var skinNotes = new List<string>();
-            var skins = ReadSkins(bytes, objects, conns, out uint skeletonKey, out int skeletonJoints, skinNotes);
+            var skins = ReadSkins(bytes, objects, conns, out uint skeletonKey, out int skeletonJoints, out var skeleton, out var jointIndex, skinNotes);
+            // the bone a mesh without skin weights hangs on, or -1
+            int JointOver(FbxNode m)
+            {
+                for (int guard = 0; m != null && guard < 512; guard++)
+                {
+                    if (jointIndex.TryGetValue(Key(m.Props[0]), out int j)) return j;
+                    m = parentsOf.TryGetValue(Key(m.Props[0]), out var pl) ? pl.Select(p => byId.TryGetValue(p.Id, out var pn) && pn.Name == "Model" ? pn : null).FirstOrDefault(x => x != null) : null;
+                }
+                return -1;
+            }
+
+            // blend shapes: Geometry (mesh) <- Deformer "BlendShape" <- Deformer "BlendShapeChannel" <- Geometry "Shape" (offsets per control point)
+            var shapeNotes = new HashSet<string>();
+            int shapeKeys = 0;
+            List<(string Name, Dictionary<int, double[]> D)> ShapesOf(FbxNode geo)
+            {
+                var outS = new List<(string, Dictionary<int, double[]>)>();
+                bool Is(FbxNode n, string kind) => n.Props.Count > 2 && Text(n.Props[2]) == kind;
+                foreach (var (bs, _) in Kids(geo.Props[0], "Deformer").Where(d => Is(d.Node, "BlendShape")))
+                    foreach (var (ch, _) in Kids(bs.Props[0], "Deformer").Where(d => Is(d.Node, "BlendShapeChannel")))
+                    {
+                        var targets = Kids(ch.Props[0], "Geometry").Where(g => Is(g.Node, "Shape")).Select(g => g.Node).ToList();
+                        if (targets.Count == 0) continue;
+                        var shape = targets[targets.Count - 1];   // in-between shapes come first, the full one last
+                        string raw = ObjName(ch.Props.Count > 1 ? ch.Props[1] : "");
+                        if (raw.Length == 0) raw = ObjName(shape.Props.Count > 1 ? shape.Props[1] : "");
+                        string name = HmFaceShapes.Clean(raw);
+                        if (name != raw) shapeNotes.Add($"blend shape \"{raw}\" is written as {name}");
+                        if (targets.Count > 1) shapeNotes.Add($"blend shape {name} has in-between shapes; Home has none, so only the full shape is used");
+                        var ix = ChildVal(shape, "Indexes", null) as double[] ?? Array.Empty<double>();
+                        var v = ChildVal(shape, "Vertices", null) as double[] ?? Array.Empty<double>();
+                        var d = new Dictionary<int, double[]>();
+                        for (int k = 0; k < ix.Length && 3 * k + 2 < v.Length; k++)
+                            if (v[3 * k] != 0 || v[3 * k + 1] != 0 || v[3 * k + 2] != 0) d[(int)ix[k]] = new[] { v[3 * k], v[3 * k + 1], v[3 * k + 2] };
+                        if (d.Count == 0) { shapeNotes.Add($"blend shape {name} doesn't move anything on {ObjName(geo.Props.Count > 1 ? geo.Props[1] : "")}; left out"); continue; }
+                        outS.Add((name, d));
+                    }
+                return outS;
+            }
+            var shapesByGeo = meshModels.Select(mm => mm.Geo).Distinct().ToDictionary(g => g, ShapesOf);
+            shapeKeys = shapesByGeo.Values.SelectMany(l => l.Select(s => s.Name)).Distinct().Count();
+            List<SourceShape> PartShapes(FbxNode geo, double[] M, IList<int> ctrl)
+            {
+                List<SourceShape> list = null;
+                foreach (var (name, d) in shapesByGeo[geo])
+                {
+                    var s = new SourceShape { Name = name };
+                    for (int v = 0; v < ctrl.Count; v++)
+                        if (d.TryGetValue(ctrl[v], out var o)) s.Add(v, Mat4.Vector(M, o[0], o[1], o[2]));
+                    if (!SourceShape.AddTo(ref list, s)) shapeNotes.Add($"there are two blend shapes called {name}; only the first one is used");
+                }
+                return list;
+            }
 
             string F4(double x) => x.ToString("F4", CultureInfo.InvariantCulture);
             string F5(double x) => x.ToString("F5", CultureInfo.InvariantCulture);
@@ -677,6 +730,7 @@ namespace Nautilus2027.Formats.Home
                         if (exact != null)
                         {
                             exact.HomeJson = homeMesh;
+                            exact.Shapes = PartShapes(geo, M, Enumerable.Range(0, exact.P.Count).ToList());
                             parts.Add(exact);
                             continue;
                         }
@@ -738,6 +792,9 @@ namespace Nautilus2027.Formats.Home
                                 J = e.Ctrl.Select(c => (int[])geoSkin[c].J.Clone()).ToList(),
                                 W = e.Ctrl.Select(c => (double[])geoSkin[c].W.Clone()).ToList(),
                             };
+                        else if (geoSkin == null && JointOver(m) is int over && over >= 0)       // it goes wherever that bone goes
+                            e.Part.Skin = new SourceSkin { J = e.Ctrl.Select(_ => new[] { over, 0, 0, 0 }).ToList(), W = e.Ctrl.Select(_ => new double[] { 1, 0, 0, 0 }).ToList() };
+                        e.Part.Shapes = PartShapes(geo, M, e.Ctrl);
                         parts.Add(e.Part);
                     }
                 }
@@ -748,8 +805,8 @@ namespace Nautilus2027.Formats.Home
             notes.AddRange(skinNotes);
             if (skins.Count > 0)
                 notes.Add($"skin weights read for {skins.Count} mesh(es) (skeleton key 0x{skeletonKey:x8}, {skeletonJoints} joints - make the .SKN / .ANI from this same file on the ANI / SKN tab)");
-            if (objects.Children.Any(o => o.Name == "Geometry" && o.Props.Count > 2 && Text(o.Props[2]) == "Shape"))
-                notes.Add("FBX contains blend shapes, which Home models don't have; only the base mesh is converted.");
+            if (shapeKeys > 0) notes.Add($"{shapeKeys} blend shape(s) read");
+            notes.AddRange(shapeNotes);
             string homeModel = meshModels.Select(mm => UserStr(Props70(mm.M), "home_model")).FirstOrDefault(x => x != null);
             top.TryGetValue("FBXHeaderExtension", out var hdr);
             string creator = Text(ChildVal(hdr, "Creator", ""));
@@ -765,8 +822,14 @@ namespace Nautilus2027.Formats.Home
                 HomeJson = homeModel,
                 SkeletonKey = skins.Count > 0 ? skeletonKey : (uint?)null,
                 SkeletonJoints = skins.Count > 0 ? skeletonJoints : 0,
+                Skeleton = skins.Count > 0 ? skeleton : null,
             };
-            doc.Collect = Collect;
+            doc.Collect = mode =>
+            {
+                var parts = Collect(mode);
+                foreach (var n in shapeNotes) if (!notes.Contains(n)) notes.Add(n);   // found while collecting
+                return parts;
+            };
             return doc;
         }
     }

@@ -1,9 +1,7 @@
 // C# port of unluac (https://sourceforge.net/projects/unluac/, git mirror commit b10935c, 2023-12-24).
 // Copyright (c) 2011-2020 tehtmi, with portions Copyright (c) 2014 Thomas Klaeger. MIT licence: see LICENSE-unluac.txt.
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
-using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -15,7 +13,7 @@ namespace Nautilus2027.Unluac
      */
     public static void printSequence(Decompiler d, Output @out, List<Statement> stmts) {
       int n = stmts.Count;
-      for(int i = 0; i < n; i++) {
+      for(int i = 0; i < n; i++) { UnluacAbort.Check();
         bool last = (i + 1 == n);
         Statement stmt = stmts[i];
         if(stmt.beginsWithParen() && (i > 0 || d.getVersion().allowpreceedingsemicolon.get())) {

@@ -3,7 +3,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:Nautilus2027"
              xmlns:colorpicker="clr-namespace:ColorPicker;assembly=ColorPicker"
-             xmlns:xctk="http://schemas.xceed.com/wpf/xaml/toolkit"
              xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf">
     <UserControl.Resources>
         <ResourceDictionary>
@@ -39,6 +38,8 @@
         <StackPanel Orientation="Horizontal" Margin="0,6,0,0" HorizontalAlignment="Center">
             <Button x:Name="CopyButton" Content="Copy" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="CopySHA1Button_Click"/>
             <Button x:Name="ClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearSHA1Button_Click"/>
+            <Button x:Name="HeatScanButton" Content="Heat Scan..." Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="HeatScanButton_Click"
+                    ToolTip="Work out the main, host and video memory every clothing item and portable of a catalogue needs (from its object.bar on the CDN) and write it into a new catalogue."/>
         </StackPanel>
 
         <!-- File List Box -->

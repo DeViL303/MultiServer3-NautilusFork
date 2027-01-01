@@ -23,8 +23,15 @@ namespace Nautilus2027
 
         // ------------------------------------------------------------------ BAR / SDAT / SHARC
 
-        /// <summary>Unpack and Map each archive (or each archive found in the folders) into a folder next to it.</summary>
-        public static async Task Unpack(string[] items, bool coredata)
+        /// <summary>
+        /// Extract Here: each archive (or each archive found in the selected folders) into a folder named like it, next to it.
+        /// The mapper tries normal mapping, then the COREDATA file names, then a guessed UUID, on whatever is still unmapped
+        /// (v1.38: one mode; no Coredata Mode entry).
+        /// </summary>
+        public static Task Extract(string[] items) => ExtractArchives(items, null);
+
+        /// <summary>Extract to...: asks for a folder once, then extracts each archive into a folder named like it there.</summary>
+        public static async Task ExtractTo(string[] items)
         {
             var tab = W.ArchiveToolTabView;
             var archives = ShellRun.Expand(items, ArchiveExtensions);
@@ -33,10 +40,27 @@ namespace Nautilus2027
                 ShellRun.Note(tab.ArchiveUnpackerTextBox, "-- Right-click: no BAR / SDAT / SHARC files found.");
                 return;
             }
-            // Repack All / Offline Mode would change what is made: off for these jobs; Coredata Mode as the menu entry says
+            string dest = AskFolder("ExtractTo", archives, archives.Count == 1 ? $"Extract {Path.GetFileName(archives[0])} to" : $"Extract {archives.Count} archives to");
+            if (dest == null)
+            {
+                ShellRun.Note(tab.ArchiveUnpackerTextBox, "-- Extract to: no folder chosen, nothing extracted.");
+                return;
+            }
+            await ExtractArchives(archives.ToArray(), dest);
+        }
+
+        private static async Task ExtractArchives(string[] items, string destDir)
+        {
+            var tab = W.ArchiveToolTabView;
+            var archives = ShellRun.Expand(items, ArchiveExtensions);
+            if (archives.Count == 0)
+            {
+                ShellRun.Note(tab.ArchiveUnpackerTextBox, "-- Right-click: no BAR / SDAT / SHARC files found.");
+                return;
+            }
+            // Repack All / Offline Mode would change what is made: off for these jobs
             var toggles = new List<(CheckBox Box, bool Value)>
             {
-                (tab.CheckBoxArchiveMapperCoredata, coredata),
                 (tab.CheckBoxArchiveMapperRepackAll, false),
                 (tab.CheckBoxArchiveMapperOfflineMode, false),
             };
@@ -44,13 +68,38 @@ namespace Nautilus2027
             {
                 foreach (string archive in archives)
                 {
-                    await ShellRun.Staged("BAR_SDAT_SHARC", ShellRun.BesideInput(archive), async () =>
+                    string dest = destDir ?? ShellRun.BesideInput(archive);
+                    ShellRun.Progress("Extracting " + Path.GetFileName(archive) + "...");
+                    await ShellRun.Staged("BAR_SDAT_SHARC", dest, async () =>
                     {
                         ShellRun.SetList(tab.ArchiveUnpackerTextBox, new[] { archive });
                         await tab.ArchiveUnpackerExecuteButtonClickAsync();
-                    }, staging => ShellRun.MoveOutUnpacked(staging, archive), tab.ArchiveUnpackerTextBox);
+                    }, staging => ShellRun.MoveOutExtracted(staging, dest, archive), tab.ArchiveUnpackerTextBox);
                 }
             });
+        }
+
+        // the last folder chosen for Extract to...: a selection Explorer hands over in parts is asked about once
+        private static (string Kind, string Folder, DateTime When) _lastPick;
+
+        /// <summary>
+        /// Asks where to extract to (Windows' folder picker, opening in the first item's folder); null when cancelled. The
+        /// "Please wait" box steps aside while it is open.
+        /// </summary>
+        private static string AskFolder(string kind, IList<string> items, string title)
+        {
+            if (_lastPick.Kind == kind && DateTime.Now - _lastPick.When < TimeSpan.FromSeconds(5) && Directory.Exists(_lastPick.Folder))
+                return _lastPick.Folder;
+            bool popup = ShellPopup.IsOpen;
+            if (popup) ShellPopup.CloseNow();
+            var dialog = new Ookii.Dialogs.Wpf.VistaFolderBrowserDialog { Description = title, UseDescriptionForTitle = true };
+            string start = ShellRun.BesideInput(items[0]);
+            if (Directory.Exists(start)) dialog.SelectedPath = Path.TrimEndingDirectorySeparator(start) + Path.DirectorySeparatorChar;
+            bool ok = (W != null && W.IsVisible ? dialog.ShowDialog(W) : dialog.ShowDialog()) == true && !string.IsNullOrEmpty(dialog.SelectedPath);
+            if (popup) ShellPopup.Working("Please wait...  " + title, items.Count == 1 ? Path.GetFileName(items[0]) : $"{items.Count} items");
+            if (!ok) return null;
+            _lastPick = (kind, dialog.SelectedPath, DateTime.Now);
+            return dialog.SelectedPath;
         }
 
         /// <summary>Create an archive of the given type from each folder, next to the folder (folder name + extension).</summary>
@@ -141,6 +190,28 @@ namespace Nautilus2027
         {
             var t = W.ModelToolTabView;
             return ConvertWith(f, t.MDLToolTextBox, ModelConverter.ModelExtensions, t, "ModelTarget", target, () => t.ModelConvertButton_ClickAsync(true));
+        }
+
+        /// <summary>Models with their own skeleton (SKN) and animations (ANI), as "Convert it completely" in the window.</summary>
+        public static Task ModelWithBones(string[] f)
+        {
+            var t = W.ModelToolTabView;
+            return ConvertWith(f, t.MDLToolTextBox, new[] { ".glb", ".gltf", ".fbx" }, t, "ModelTarget", "MDL", () => t.ModelConvertButton_ClickAsync(true, true));
+        }
+
+        /// <summary>The rig editor for each model, one after the other: for a full body suit, or for an MDL on the avatar's skeleton next to the model.</summary>
+        public static async Task RigModel(string[] items, bool suit)
+        {
+            var t = W.ModelToolTabView; var list = t.MDLToolTextBox;
+            foreach (string file in ShellRun.Expand(items, ".glb", ".gltf", ".fbx", ".obj"))
+            {
+                string folder = ShellRun.BesideInput(file);
+                ShellRun.SetList(list, new[] { file });
+                var job = await t.RigAsync(file, suit);
+                if (job == null) continue;          // closed
+                if (job.Suit != null) { ShellRun.Made.Add(job.Suit); ShellRun.Note(list, "-- Saved: " + job.Suit); continue; }
+                await ShellRun.Staged(null, folder, () => t.RigConvertAsync(file, job, ShellRun.OutputFor(file)), staging => ShellRun.MoveOut(staging, folder, new[] { file }, null), list);
+            }
         }
 
         public static Task CollisionTo(string[] f, string target)
@@ -251,20 +322,39 @@ namespace Nautilus2027
 
         // ------------------------------------------------------------------ soundbanks
 
-        /// <summary>Unpack and Map each BNK / SMT into a folder next to it.</summary>
-        public static async Task UnpackBank(string[] items)
+        /// <summary>Extract Here: each BNK / SMT into a folder named like it (" (1)"... when taken), next to it.</summary>
+        public static Task ExtractBank(string[] items) => ExtractBanks(items, null);
+
+        /// <summary>Extract to...: asks for a folder once, then extracts each BNK / SMT into a folder named like it there.</summary>
+        public static async Task ExtractBankTo(string[] items)
         {
             var t = W.SoundbankTabView;
             var files = ShellRun.Expand(items, ".bnk", ".smt");
             if (files.Count == 0) return;
-            foreach (var folder in ShellRun.ByFolder(files))
+            string dest = AskFolder("ExtractBankTo", files, files.Count == 1 ? $"Extract {Path.GetFileName(files[0])} to" : $"Extract {files.Count} soundbanks to");
+            if (dest == null)
             {
-                var groupFiles = folder.ToList();
-                await ShellRun.Staged(null, folder.Key, async () =>
+                ShellRun.Note(t.SoundbankUnpackerTextBox, "-- Extract to: no folder chosen, nothing extracted.");
+                return;
+            }
+            await ExtractBanks(files.ToArray(), dest);
+        }
+
+        private static async Task ExtractBanks(string[] items, string destDir)
+        {
+            var t = W.SoundbankTabView;
+            var files = ShellRun.Expand(items, ".bnk", ".smt");
+            if (files.Count == 0) return;
+            foreach (string file in files)
+            {
+                string dest = destDir ?? ShellRun.BesideInput(file);
+                ShellRun.Progress("Extracting " + Path.GetFileName(file) + "...");
+                await ShellRun.Staged(null, dest, async () =>
                 {
-                    ShellRun.SetList(t.SoundbankUnpackerTextBox, groupFiles);
+                    ShellRun.SetList(t.SoundbankUnpackerTextBox, new[] { file });
                     await t.SoundbankUnpackButtonClickAsync(true);
-                }, staging => ShellRun.MoveOut(staging, folder.Key, groupFiles, null), t.SoundbankUnpackerTextBox);
+                }, staging => ShellRun.MoveOutAsFolder(dest, ShellRun.ExtractedName(file), Directory.GetDirectories(staging), Directory.GetFiles(staging)),
+                t.SoundbankUnpackerTextBox);
             }
         }
 
@@ -442,8 +532,8 @@ namespace Nautilus2027
         }
 
         /// <summary>
-        /// Decrypts an encrypted scene list next to it as NAME_decrypted.xml. Scene lists carry no SHA1, so this uses the
-        /// same key search as the CDN Audit tab. The decrypted file's SHA1 (for the TSS) is shown in the popup to copy.
+        /// Decrypts an encrypted scene list next to it as NAME_decrypted.xml. Scene lists carry no SHA1, so this searches
+        /// for the key itself. The decrypted file's SHA1 (for the TSS) is shown in the popup to copy.
         /// </summary>
         public static async Task SceneListDecrypt(string[] items)
         {

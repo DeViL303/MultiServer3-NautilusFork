@@ -1,281 +1,160 @@
 using CustomLogger;
-using Org.BouncyCastle.Crypto.Parameters;
-using Org.BouncyCastle.Crypto;
-using Org.BouncyCastle.Security;
-using EndianTools;
-using System.Text;
 using System;
-using NetworkLibrary.Extension;
-using System.Threading.Tasks;
+using System.Buffers.Binary;
+using System.Numerics;
+using System.Security.Cryptography;
 
 namespace HomeTools.Crypto
 {
-    public class LIBSECURE
+    /// <summary>
+    /// The ciphers Home's files use: Blowfish (CDS files, old BARs), XTEA (SHARC entries) and AES (SHARC headers), all in counter mode.
+    /// In that mode encrypting and decrypting are the same thing. A wrong key or IV is logged and gives null.
+    /// </summary>
+    public static class LIBSECURE
     {
-        public static Task<byte[]> InitiateXTEABufferAsync(byte[] FileBytes, byte[] KeyBytes, byte[] m_iv, string mode, bool memxor = true, bool encrypt = false)
+        public static byte[] InitiateBlowfishBuffer(byte[] FileBytes, byte[] KeyBytes, byte[] m_iv) =>
+            Fits("Blowfish", KeyBytes.Length == 32, m_iv, 8) ? Counter(FileBytes, m_iv, new Blowfish(KeyBytes).Encrypt) : null;
+
+        public static byte[] InitiateXTEABuffer(byte[] FileBytes, byte[] KeyBytes, byte[] m_iv) =>
+            Fits("XTEA", KeyBytes.Length == 16, m_iv, 8) ? Counter(FileBytes, m_iv, Xtea(KeyBytes)) : null;
+
+        public static byte[] InitiateAESBuffer(byte[] FileBytes, byte[] KeyBytes, byte[] m_iv)
         {
-            if (KeyBytes.Length == 16)
+            if (!Fits("AES", KeyBytes.Length >= 16, m_iv, 16)) return null;
+
+            // the counter for each block, encrypted, is what the file is XORed with
+            byte[] stream = new byte[(FileBytes.Length + 15) / 16 * 16], counter = (byte[])m_iv.Clone();
+            for (int i = 0; i < stream.Length; i += 16)
             {
-                // Create the cipher
-                IBufferedCipher cipher = CipherUtilities.GetCipher($"LIBSECUREXTEA/{mode}/NOPADDING");
-
-                if (mode == "CTR" || mode == "CBC")
-                {
-                    if (m_iv == null || m_iv.Length != 8)
-                    {
-                        LoggerAccessor.LogError("[LIBSECURE] - InitiateXTEABuffer - Invalid IV!");
-                        return null;
-                    }
-
-                    cipher.Init(encrypt, new ParametersWithIV(new KeyParameter(EndianUtils.EndianSwap(KeyBytes)), EndianUtils.EndianSwap(m_iv)));
-                }
-                else
-                    cipher.Init(encrypt, new KeyParameter(EndianUtils.EndianSwap(KeyBytes)));
-
-                // Encrypt the plaintext
-                byte[] ciphertextBytes = new byte[cipher.GetOutputSize(FileBytes.Length)];
-                int ciphertextLength = cipher.ProcessBytes(memxor ? new byte[FileBytes.Length] : EndianUtils.EndianSwap(FileBytes), 0, FileBytes.Length, ciphertextBytes, 0); // Little optimization for nulled bytes array, no need to endian swap a bunch of nulls.
-                cipher.DoFinal(ciphertextBytes, ciphertextLength);
-
-                cipher = null;
-
-                return Task.FromResult(memxor ? Crypt_Decrypt(FileBytes, EndianUtils.EndianSwap(ciphertextBytes), 8) : EndianUtils.EndianSwap(ciphertextBytes));
+                counter.CopyTo(stream, i);
+                ToolsImplementation.IncrementIVBytes(counter, 1);
             }
-            else
-                LoggerAccessor.LogError("[LIBSECURE] - InitiateXTEABuffer - Invalid KeyByes!");
+            using (Aes aes = Aes.Create())
+            {
+                aes.Key = KeyBytes;
+                stream = aes.EncryptEcb(stream, PaddingMode.None);
+            }
 
-            return Task.FromResult<byte[]>(null);
+            byte[] result = new byte[FileBytes.Length];
+            for (int i = 0; i < result.Length; i++) result[i] = (byte)(FileBytes[i] ^ stream[i]);
+            return result;
         }
 
-        public static byte[] InitiateBlowfishBuffer(byte[] FileBytes, byte[] KeyBytes, byte[] m_iv, string mode, bool memxor = true, bool encrypt = false)
+        /// <summary>One 8 byte block decrypted on its own: finds the IV when the start of the file is known (CDS brute force).</summary>
+        public static byte[] DecryptBlowfishBlock(byte[] block, byte[] KeyBytes)
         {
-            if (KeyBytes.Length == 32)
-            {
-                // Create the cipher
-                IBufferedCipher cipher = CipherUtilities.GetCipher($"Blowfish/{mode}/NOPADDING");
-
-                if (mode == "CTR" || mode == "CBC")
-                {
-                    if (m_iv == null || m_iv.Length != 8)
-                    {
-                        LoggerAccessor.LogError("[LIBSECURE] - InitiateBlowfishBuffer - Invalid IV!");
-                        return null;
-                    }
-
-                    cipher.Init(encrypt, new ParametersWithIV(new KeyParameter(KeyBytes), m_iv));
-                }
-                else
-                    cipher.Init(encrypt, new KeyParameter(KeyBytes));
-
-                // Encrypt the plaintext
-                byte[] ciphertextBytes = new byte[cipher.GetOutputSize(FileBytes.Length)];
-                int ciphertextLength = cipher.ProcessBytes(memxor ? new byte[FileBytes.Length] : FileBytes, 0, FileBytes.Length, ciphertextBytes, 0);
-                cipher.DoFinal(ciphertextBytes, ciphertextLength);
-
-                cipher = null;
-
-                return memxor ? Crypt_Decrypt(FileBytes, ciphertextBytes, 8) : ciphertextBytes;
-            }
-            else
-                LoggerAccessor.LogError("[LIBSECURE] - InitiateBlowfishBuffer - Invalid KeyByes!");
-
-            return null;
+            byte[] result = new byte[8];
+            BinaryPrimitives.WriteUInt64BigEndian(result, new Blowfish(KeyBytes).Decrypt(BinaryPrimitives.ReadUInt64BigEndian(block)));
+            return result;
         }
 
-        public static byte[] InitiateAESBuffer(byte[] FileBytes, byte[] KeyBytes, byte[] m_iv, string mode, bool memxor = true, bool encrypt = false)
+        private static bool Fits(string cipher, bool key, byte[] iv, int ivLength)
         {
-            if (KeyBytes.Length >= 16)
-            {
-                // Create the cipher
-                IBufferedCipher cipher = CipherUtilities.GetCipher($"AES/{mode}/NOPADDING");
-
-                if (mode == "CTR" || mode == "CBC")
-                {
-                    if (m_iv == null || m_iv.Length != 16)
-                    {
-                        LoggerAccessor.LogError("[LIBSECURE] - InitiateAESBuffer - Invalid IV!");
-                        return null;
-                    }
-
-                    cipher.Init(encrypt, new ParametersWithIV(new KeyParameter(KeyBytes), m_iv));
-                }
-                else
-                    cipher.Init(encrypt, new KeyParameter(KeyBytes));
-
-                // Encrypt the plaintext
-                byte[] ciphertextBytes = new byte[cipher.GetOutputSize(FileBytes.Length)];
-                int ciphertextLength = cipher.ProcessBytes(memxor ? new byte[FileBytes.Length] : FileBytes, 0, FileBytes.Length, ciphertextBytes, 0);
-                cipher.DoFinal(ciphertextBytes, ciphertextLength);
-
-                cipher = null;
-
-                return memxor ? Crypt_Decrypt(FileBytes, ciphertextBytes, 16) : ciphertextBytes;
-            }
-            else
-                LoggerAccessor.LogError("[LIBSECURE] - InitiateAESBuffer - Invalid KeyByes!");
-
-            return null;
+            bool fits = key && iv != null && iv.Length == ivLength;
+            if (!fits) LoggerAccessor.LogError($"[LIBSECURE] - {cipher} - Invalid {(key ? "IV" : "key")}!");
+            return fits;
         }
 
-        public static string MemXOR(string IV, string block, int blocksize)
+        private static byte[] Counter(byte[] data, byte[] iv, Func<ulong, ulong> encrypt)
         {
-            StringBuilder CryptoBytes = new StringBuilder();
-
-            try
+            byte[] result = new byte[data.Length];
+            ulong counter = BinaryPrimitives.ReadUInt64BigEndian(iv);
+            int i = 0;
+            for (; i + 8 <= data.Length; i += 8)
+                BinaryPrimitives.WriteUInt64BigEndian(result.AsSpan(i), BinaryPrimitives.ReadUInt64BigEndian(data.AsSpan(i)) ^ encrypt(counter++));
+            if (i < data.Length)
             {
-                switch (blocksize)
-                {
-                    case 2:
-                        for (int i = 1; i != 0; --i)
-                        {
-                            string BlockIV = IV.Substring(0, 4);
-                            string CipherBlock = block.Substring(0, 4);
-                            IV = IV.Substring(4);
-                            block = block.Substring(4);
-
-                            CryptoBytes.Append(OtherExtensions.ByteArrayToHexString(OtherExtensions.HexStringToByteArray(
-                                    ((ushort)(Convert.ToUInt16(BlockIV, 16) ^ Convert.ToUInt16(CipherBlock, 16))).ToString("X4"))));
-                        }
-                        break;
-                    case 4:
-                        for (int i = 2; i != 0; --i)
-                        {
-                            string BlockIV = IV.Substring(0, 4);
-                            string CipherBlock = block.Substring(0, 4);
-                            IV = IV.Substring(4);
-                            block = block.Substring(4);
-
-                            CryptoBytes.Append(OtherExtensions.ByteArrayToHexString(OtherExtensions.HexStringToByteArray(
-                                    ((ushort)(Convert.ToUInt16(BlockIV, 16) ^ Convert.ToUInt16(CipherBlock, 16))).ToString("X4"))));
-                        }
-                        break;
-                    case 8:
-                        for (int i = 4; i != 0; --i)
-                        {
-                            string BlockIV = IV.Substring(0, 4);
-                            string CipherBlock = block.Substring(0, 4);
-                            IV = IV.Substring(4);
-                            block = block.Substring(4);
-
-                            CryptoBytes.Append(OtherExtensions.ByteArrayToHexString(OtherExtensions.HexStringToByteArray(
-                                    ((ushort)(Convert.ToUInt16(BlockIV, 16) ^ Convert.ToUInt16(CipherBlock, 16))).ToString("X4"))));
-                        }
-                        break;
-                    case 16:
-                        for (int i = 8; i != 0; --i)
-                        {
-                            string BlockIV = IV.Substring(0, 4);
-                            string CipherBlock = block.Substring(0, 4);
-                            IV = IV.Substring(4);
-                            block = block.Substring(4);
-
-                            CryptoBytes.Append(OtherExtensions.ByteArrayToHexString(OtherExtensions.HexStringToByteArray(
-                                    ((ushort)(Convert.ToUInt16(BlockIV, 16) ^ Convert.ToUInt16(CipherBlock, 16))).ToString("X4"))));
-                        }
-                        break;
-                }
+                ulong last = encrypt(counter);
+                for (int shift = 56; i < data.Length; i++, shift -= 8) result[i] = (byte)(data[i] ^ (byte)(last >> shift));
             }
-            catch (Exception ex)
-            {
-                LoggerAccessor.LogError($"[LIBSECURE] - Error In MemXOR: {ex}");
-            }
-
-            return CryptoBytes.ToString();
+            return result;
         }
 
-        private static byte[] Crypt_Decrypt(byte[] fileBytes, byte[] IVA, int blockSize)
+        /// <summary>XTEA as Sony's libsecure has it: 16 rounds, and the bytes of key, IV and output the other way round in each word.</summary>
+        private static Func<ulong, ulong> Xtea(byte[] key)
         {
-            StringBuilder hexStr = new StringBuilder();
-            byte[] CipheredFileBytes = null;
-            int totalProcessedBytes = 0;
-            int totalBytes = fileBytes.Length;
+            uint[] k = new uint[4];
+            for (int i = 0; i < 4; i++) k[i] = BinaryPrimitives.ReadUInt32LittleEndian(key.AsSpan(i * 4));
 
-            while (totalProcessedBytes <= totalBytes)
+            return block =>
             {
-                int Blksize = Math.Min(blockSize, totalBytes - totalProcessedBytes);
-
-                byte[] ivBlk = new byte[blockSize];
-                if (Blksize < blockSize)
-                    Array.Copy(IVA, totalProcessedBytes, ivBlk, 0, Blksize);
-                else
-                    Array.Copy(IVA, totalProcessedBytes, ivBlk, 0, ivBlk.Length);
-
-                byte[] block = new byte[blockSize];
-                if (Blksize < blockSize)
-                    Array.Copy(fileBytes, totalProcessedBytes, block, 0, Blksize);
-                else
-                    Array.Copy(fileBytes, totalProcessedBytes, block, 0, block.Length);
-
-                int BytesToFill = blockSize - Blksize;
-
-                if (BytesToFill != 0)
+                uint a = BinaryPrimitives.ReverseEndianness((uint)(block >> 32)), b = BinaryPrimitives.ReverseEndianness((uint)block), sum = 0;
+                for (int round = 0; round < 16; round++)
                 {
-                    byte[] ISO97971 = new byte[BytesToFill];
+                    a += ((b << 4 ^ b >> 5) + b) ^ (sum + k[sum & 3]);
+                    sum += 0x9E3779B9;
+                    b += ((a << 4 ^ a >> 5) + a) ^ (sum + k[sum >> 11 & 3]);
+                }
+                return (ulong)BinaryPrimitives.ReverseEndianness(a) << 32 | BinaryPrimitives.ReverseEndianness(b);
+            };
+        }
 
-                    for (int j = 0; j < BytesToFill; j++)
+        private sealed class Blowfish
+        {
+            // Blowfish starts from the digits of pi: 18 words, then four tables of 256
+            private static readonly uint[] Pi = PiDigits(18 + 4 * 256);
+
+            private readonly uint[] _p = Pi.AsSpan(0, 18).ToArray(), _s = Pi.AsSpan(18).ToArray();
+
+            public Blowfish(byte[] key)
+            {
+                for (int i = 0, k = 0; i < _p.Length; i++)
+                {
+                    uint word = 0;
+                    for (int n = 0; n < 4; n++, k++) word = word << 8 | key[k % key.Length];
+                    _p[i] ^= word;
+                }
+                ulong block = 0;
+                foreach (uint[] table in new[] { _p, _s })
+                {
+                    for (int i = 0; i < table.Length; i += 2)
                     {
-                        if (j == 0)
-                            ISO97971[j] = 0x80;
-                        else if (j == BytesToFill - 1)
-                            ISO97971[j] = 0x01;
-                        else
-                            ISO97971[j] = 0x00;
+                        block = Encrypt(block);
+                        table[i] = (uint)(block >> 32);
+                        table[i + 1] = (uint)block;
                     }
-
-                    Array.Copy(ISO97971, 0, block, block.Length - BytesToFill, BytesToFill);
-
-                    hexStr.Append(MemXOR(OtherExtensions.ByteArrayToHexString(ivBlk), OtherExtensions.ByteArrayToHexString(block), blockSize).Substring(0, BytesToFill * 2));
                 }
-                else
-                    hexStr.Append(MemXOR(OtherExtensions.ByteArrayToHexString(ivBlk), OtherExtensions.ByteArrayToHexString(block), blockSize));
-
-                totalProcessedBytes += blockSize;
             }
 
-            CipheredFileBytes = OtherExtensions.HexStringToByteArray(hexStr.ToString());
+            public ulong Encrypt(ulong block) => Run(block, 0, 1);
+            public ulong Decrypt(ulong block) => Run(block, 17, -1);
 
-            hexStr = null;
-
-            if (CipheredFileBytes.Length > fileBytes.Length)
+            private ulong Run(ulong block, int at, int step)
             {
-                byte[] ResultTrimmedArray = new byte[fileBytes.Length];
-                Buffer.BlockCopy(CipheredFileBytes, 0, ResultTrimmedArray, 0, ResultTrimmedArray.Length);
-                return ResultTrimmedArray;
-            }
-            else if (CipheredFileBytes.Length < fileBytes.Length)
-            {
-                int difference = fileBytes.Length - CipheredFileBytes.Length;
-                byte[] ResultAppendedArray = new byte[fileBytes.Length];
-
-                byte[] ivBlk = new byte[blockSize];
-                Array.Copy(IVA, IVA.Length - difference, ivBlk, 0, difference);
-
-                byte[] block = new byte[blockSize];
-                Array.Copy(fileBytes, fileBytes.Length - difference, block, 0, difference);
-
-                int BytesToFill = blockSize - difference;
-
-                byte[] ISO97971 = new byte[BytesToFill];
-
-                for (int j = 0; j < BytesToFill; j++)
+                uint[] p = _p, s = _s;
+                uint a = (uint)(block >> 32), b = (uint)block;
+                for (int round = 0; round < 16; round++, at += step)
                 {
-                    if (j == 0)
-                        ISO97971[j] = 0x80;
-                    else if (j == BytesToFill - 1)
-                        ISO97971[j] = 0x01;
-                    else
-                        ISO97971[j] = 0x00;
+                    a ^= p[at];
+                    b ^= ((s[a >> 24] + s[256 + (a >> 16 & 255)]) ^ s[512 + (a >> 8 & 255)]) + s[768 + (a & 255)];
+                    (a, b) = (b, a);
                 }
-
-                Array.Copy(ISO97971, 0, block, block.Length - BytesToFill, BytesToFill);
-
-                Buffer.BlockCopy(CipheredFileBytes, 0, ResultAppendedArray, 0, CipheredFileBytes.Length);
-                Buffer.BlockCopy(OtherExtensions.HexStringToByteArray(MemXOR(OtherExtensions.ByteArrayToHexString(ivBlk),
-                    OtherExtensions.ByteArrayToHexString(block), blockSize)), 0, ResultAppendedArray, CipheredFileBytes.Length, difference);
-                return ResultAppendedArray;
+                return (ulong)(b ^ p[at + step]) << 32 | (a ^ p[at]);
             }
 
-            return CipheredFileBytes;
+            /// <summary>The first words of pi after the point: 16 atan(1/5) - 4 atan(1/239).</summary>
+            private static uint[] PiDigits(int words)
+            {
+                int bits = words * 32;
+                const int spare = 64;
+                BigInteger one = BigInteger.One << (bits + spare);
+
+                BigInteger Atan(int x)
+                {
+                    BigInteger power = one / x, sum = power;
+                    for (int n = 3, sign = -1; !power.IsZero; n += 2, sign = -sign)
+                    {
+                        power /= x * x;
+                        sum += sign * (power / n);
+                    }
+                    return sum;
+                }
+
+                byte[] digits = ((16 * Atan(5) - 4 * Atan(239) - 3 * one) >> spare).ToByteArray(isUnsigned: true, isBigEndian: true);
+                uint[] result = new uint[words];
+                for (int i = 0; i < words; i++) result[i] = BinaryPrimitives.ReadUInt32BigEndian(digits.AsSpan(digits.Length - (words - i) * 4));
+                return result;
+            }
         }
     }
 }

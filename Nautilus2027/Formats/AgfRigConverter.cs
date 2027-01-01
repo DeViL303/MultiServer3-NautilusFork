@@ -17,9 +17,7 @@ namespace Nautilus2027.Formats
     public static class AgfRigConverter
     {
         public static readonly string[] AgfExtensions = { ".agf", ".png", ".tga", ".bmp", ".jpg", ".jpeg", ".tif", ".tiff" };
-        public static readonly string[] AgfTargets = { "AGF", "PNG" };
         public static readonly string[] RigExtensions = { ".rig", ".json" };
-        public static readonly string[] RigTargets = { "RIG", "JSON" };
 
         private static string Ext(string p) => Path.GetExtension(p).ToLowerInvariant();
 

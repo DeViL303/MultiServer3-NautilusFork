@@ -3,7 +3,6 @@
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -49,7 +48,7 @@ namespace Nautilus2027.Unluac
       LFunctionParseState s = new LFunctionParseState();
       parse_main(buffer, header, s);
       int[] lines = new int[s.lines.length.asInt()];
-      for(int i = 0; i < lines.Length; i++) {
+      for(int i = 0; i < lines.Length; i++) { UnluacAbort.Check();
         lines[i] = s.lines.get(i).asInt();
       }
       LAbsLineInfo[] abslineinfo = null;
@@ -57,7 +56,7 @@ namespace Nautilus2027.Unluac
         abslineinfo = s.abslineinfo.asArray(new LAbsLineInfo[s.abslineinfo.length.asInt()]);
       }
       LFunction lfunc = new LFunction(header, s.name, s.lineBegin, s.lineEnd, s.code, lines, abslineinfo, s.locals.asArray(new LLocal[Math.Max(0, s.locals.length.asInt())]), s.constants.asArray(new LObject[Math.Max(0, s.constants.length.asInt())]), s.upvalues, s.functions.asArray(new LFunction[Math.Max(0, s.functions.length.asInt())]), s.maximumStackSize, s.lenUpvalues, s.lenParameter, s.vararg);
-      foreach(LFunction child in lfunc.functions) {
+      foreach(LFunction child in lfunc.functions) { UnluacAbort.Check();
         child.parent = lfunc;
       }
       if(s.lines.length.asInt() == 0 && s.locals.length.asInt() == 0) {
@@ -76,7 +75,7 @@ namespace Nautilus2027.Unluac
       }
       s.length = header.integer.parse(buffer, header).asInt();
       s.code = new int[s.length];
-      for(int i = 0; i < s.length; i++) {
+      for(int i = 0; i < s.length; i++) { UnluacAbort.Check();
         s.code[i] = buffer.getInt();
         if(header.debug) {
           int codepoint = s.code[i];
@@ -107,7 +106,7 @@ namespace Nautilus2027.Unluac
   
     protected void create_upvalues(ByteBuffer buffer, BHeader header, LFunctionParseState s) {
       s.upvalues = new LUpvalue[s.lenUpvalues];
-      for(int i = 0; i < s.lenUpvalues; i++) {
+      for(int i = 0; i < s.lenUpvalues; i++) { UnluacAbort.Check();
         s.upvalues[i] = new LUpvalue();
       }
     }
@@ -136,7 +135,7 @@ namespace Nautilus2027.Unluac
         Console.WriteLine("-- beginning to parse upvalue names list");
       }
       BList<LString> upvalueNames = header.@string.parseList(buffer, header, header.version.upvaluelengthmode.get(), new BInteger(s.lenUpvalues));
-      for(int i = 0; i < Math.Min(s.upvalues.Length, upvalueNames.length.asInt()); i++) {
+      for(int i = 0; i < Math.Min(s.upvalues.Length, upvalueNames.length.asInt()); i++) { UnluacAbort.Check();
         s.upvalues[i].bname = upvalueNames.get(i);
         s.upvalues[i].name = s.upvalues[i].bname.deref();
       }

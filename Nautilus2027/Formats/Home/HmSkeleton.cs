@@ -26,6 +26,8 @@ namespace Nautilus2027.Formats.Home
         /// <summary>The w of the stored translation / scale vectors (kept for an exact rewrite).</summary>
         public float TW, SW;
         public string Name => HmSkeleton.JointLabel(Hash);
+        /// <summary>The name in the FBX / GLB it was read from; an SKN has only the hash.</summary>
+        public string Label;
     }
 
     public sealed class HmSkeletonFile

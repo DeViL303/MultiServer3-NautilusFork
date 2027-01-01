@@ -20,17 +20,7 @@ namespace HomeTools.BARFramework
 
         public abstract void Write(uint val);
 
-        public abstract void Write(ushort val);
-
         public abstract void Write(int val);
-
-        public abstract void Write(short val);
-
-        public abstract void Write(float val);
-
-        public abstract void Write(long val);
-
-        public abstract void Write(ulong val);
 
         public void Close()
         {

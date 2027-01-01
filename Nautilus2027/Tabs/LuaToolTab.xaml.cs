@@ -1,48 +1,17 @@
 using System;
 using System.Linq;
 using System.Text;
-using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Navigation;
 using System.Collections.Generic;
-using System.Text.RegularExpressions;
-using System.Security.Cryptography;
-using Microsoft.Win32;
-using Microsoft.WindowsAPICodePack.Dialogs;
-using System.Xml.Linq;
-using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Threading;
-using ColorPicker;
-using System.Windows.Media.Imaging;
 using System.Threading;
-using Newtonsoft.Json;
 using Ookii.Dialogs.Wpf;
-using System.Collections.Concurrent;
-using System.Globalization;
-using System.Xml;
-using HomeTools.AFS;
-using HomeTools.BARFramework;
-using HomeTools.ChannelID;
-using HomeTools.UnBAR;
-using CustomLogger;
-using System.IO.Compression;
-using System.Net.Http;
-using System.Net;
-using Microsoft.Web.WebView2.Core;
-using System.Net.NetworkInformation;
-using Newtonsoft.Json.Linq;
 using System.Data;
-using System.Data.SQLite;
 using System.Buffers;
-using CsvHelper;
-using System.Collections.ObjectModel;
-using HomeTools.Crypto;
-using HomeTools.CDS;
 
 namespace Nautilus2027
 {
@@ -279,22 +248,6 @@ namespace Nautilus2027
         }
 
 
-        private string ProcessCompileLUAErrorMessage(string errorMessage)
-        {
-            int lastIndex = errorMessage.LastIndexOf(':');
-            if (lastIndex >= 0)
-            {
-                int secondLastIndex = errorMessage.LastIndexOf(':', lastIndex - 1);
-                if (secondLastIndex >= 0)
-                {
-                    string errorPart = errorMessage.Substring(secondLastIndex + 1).Trim();
-                    return $"at Line {errorPart}";
-                }
-            }
-            return errorMessage;
-        }
-
-
 
         private async Task<(int successCount, int failureCount, string resultText)> LUACompilerParseOnlyAsync(string file, CancellationToken cancellationToken)
         {
@@ -320,38 +273,21 @@ namespace Nautilus2027
         }
 
 
-        private string ProcessLUAPARSEErrorMessage(string errorMessage)
-        {
-            // Find the last colon
-            int lastIndex = errorMessage.LastIndexOf(':');
-
-            if (lastIndex >= 0)
-            {
-                // Find the second-to-last colon before the last colon
-                int secondLastIndex = errorMessage.LastIndexOf(':', lastIndex - 1);
-
-                if (secondLastIndex >= 0)
-                {
-                    // Extract the relevant part of the error message
-                    string errorPart = errorMessage.Substring(secondLastIndex + 1).Trim();
-
-                    // Return the formatted error message
-                    return $"at Line {errorPart}";
-                }
-            }
-
-            // If the format is not as expected, return the original message
-            return errorMessage;
-        }
 
 
-
+        private static readonly string[] LuaExtensions = { ".lua" }, LuacExtensions = { ".luac" };
 
         private void LuaDragDropHandler(object sender, DragEventArgs e)
         {
             if (DropData.HasFiles(e.Data))
             {
                 string[] droppedItems = DropData.GetFiles(e.Data);
+                if (FileListTools.HasArchive(droppedItems))
+                {
+                    // objects / scenes (zip, BAR, SDAT, SHARC): unpacked (BARs mapped), the LUA files picked from them
+                    FileListTools.AddFilesOrObjects(droppedItems, LuaExtensions, LUACompilerTextBox, LUACompilerDragAreaText, "LUA Compiler");
+                    return;
+                }
                 List<string> validFiles = new List<string>();
                 string message = string.Empty;
                 int displayTime = 2000; // Default to 2 seconds
@@ -422,7 +358,7 @@ namespace Nautilus2027
 
             var openFileDialog = new VistaOpenFileDialog
             {
-                Filter = "LUA files (*.lua)|*.lua",
+                Filter = "LUA files and Home archives|*.lua;*.zip;*.bar;*.sdat;*.sharc|LUA files (*.lua)|*.lua|" + FileListTools.ArchiveFilter,
                 Multiselect = true
             };
 
@@ -440,6 +376,12 @@ namespace Nautilus2027
             if (result == true)
             {
                 var selectedFiles = openFileDialog.FileNames;
+                if (FileListTools.HasArchive(selectedFiles))
+                {
+                    // objects / scenes (zip, BAR, SDAT, SHARC): unpacked, the LUA files picked from them
+                    FileListTools.AddFilesOrObjects(selectedFiles, LuaExtensions, LUACompilerTextBox, LUACompilerDragAreaText, "LUA Compiler");
+                    return;
+                }
 
                 if (selectedFiles.Any())
                 {
@@ -710,6 +652,12 @@ namespace Nautilus2027
             if (DropData.HasFiles(e.Data))
             {
                 string[] droppedItems = DropData.GetFiles(e.Data);
+                if (FileListTools.HasArchive(droppedItems))
+                {
+                    // objects / scenes (zip, BAR, SDAT, SHARC): unpacked (BARs mapped), the LUAC files picked from them
+                    FileListTools.AddFilesOrObjects(droppedItems, LuacExtensions, LUACDecompilerTextBox, LUACDecompilerDragAreaText, "LUAC Decompiler");
+                    return;
+                }
                 List<string> validFiles = new List<string>();
                 string message = string.Empty;
                 int displayTime = 2000; // Default to 2 seconds
@@ -780,7 +728,7 @@ namespace Nautilus2027
 
             var openFileDialog = new VistaOpenFileDialog
             {
-                Filter = "LUAC files (*.luac)|*.luac",
+                Filter = "LUAC files and Home archives|*.luac;*.zip;*.bar;*.sdat;*.sharc|LUAC files (*.luac)|*.luac|" + FileListTools.ArchiveFilter,
                 Multiselect = true
             };
 
@@ -798,6 +746,12 @@ namespace Nautilus2027
             if (result == true)
             {
                 var selectedFiles = openFileDialog.FileNames;
+                if (FileListTools.HasArchive(selectedFiles))
+                {
+                    // objects / scenes (zip, BAR, SDAT, SHARC): unpacked, the LUAC files picked from them
+                    FileListTools.AddFilesOrObjects(selectedFiles, LuacExtensions, LUACDecompilerTextBox, LUACDecompilerDragAreaText, "LUAC Decompiler");
+                    return;
+                }
 
                 if (selectedFiles.Any())
                 {

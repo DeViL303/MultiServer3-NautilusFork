@@ -18,32 +18,7 @@ namespace HomeTools.BARFramework
             m_bw.Write(val);
         }
 
-        public override void Write(ushort val)
-        {
-            m_bw.Write(val);
-        }
-
         public override void Write(int val)
-        {
-            m_bw.Write(val);
-        }
-
-        public override void Write(short val)
-        {
-            m_bw.Write(val);
-        }
-
-        public override void Write(float val)
-        {
-            m_bw.Write(val);
-        }
-
-        public override void Write(long val)
-        {
-            m_bw.Write(val);
-        }
-
-        public override void Write(ulong val)
         {
             m_bw.Write(val);
         }

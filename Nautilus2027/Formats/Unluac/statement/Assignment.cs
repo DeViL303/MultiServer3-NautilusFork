@@ -3,7 +3,6 @@
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -24,10 +23,10 @@ namespace Nautilus2027.Unluac
   
       public override void walk(Walker w) {
       w.visitStatement(this);
-      foreach(Target target in targets) {
+      foreach(Target target in targets) { UnluacAbort.Check();
         target.walk(w);
       }
-      foreach(Expression expression in values) {
+      foreach(Expression expression in values) { UnluacAbort.Check();
         expression.walk(w);
       }
     }
@@ -57,7 +56,7 @@ namespace Nautilus2027.Unluac
     }
   
     public virtual bool assignsTarget(Declaration decl) {
-      foreach(Target target in targets) {
+      foreach(Target target in targets) { UnluacAbort.Check();
         if(target.isDeclaration(decl)) {
           return true;
         }
@@ -122,7 +121,7 @@ namespace Nautilus2027.Unluac
   
     public virtual Expression getValue(int target) {
       int index = 0;
-      foreach(Target t in targets) {
+      foreach(Target t in targets) { UnluacAbort.Check();
         if(t.isLocal() && t.getIndex() == target) {
           return values[index];
         }
@@ -133,7 +132,7 @@ namespace Nautilus2027.Unluac
   
     public virtual void replaceValue(int target, Expression value) {
       int index = 0;
-      foreach(Target t in targets) {
+      foreach(Target t in targets) { UnluacAbort.Check();
         if(t.isLocal() && t.getIndex() == target) {
           values[index] = value;
           //lines[index] = line;
@@ -146,9 +145,9 @@ namespace Nautilus2027.Unluac
   
     public virtual bool assignListEquals(List<Declaration> decls) {
       if(decls.Count != targets.Count) return false;
-      foreach(Target target in targets) {
+      foreach(Target target in targets) { UnluacAbort.Check();
         bool found = false;
-        foreach(Declaration decl in decls) {
+        foreach(Declaration decl in decls) { UnluacAbort.Check();
           if(target.isDeclaration(decl)) {
             found = true;
             break;
@@ -169,16 +168,16 @@ namespace Nautilus2027.Unluac
     }
   
     public virtual bool assigns(Declaration decl) {
-      foreach(Target target in targets) {
+      foreach(Target target in targets) { UnluacAbort.Check();
         if(target.isDeclaration(decl)) return true;
       }
       return false;
     }
   
     public virtual bool canDeclare(List<Declaration> locals) {
-      foreach(Target target in targets) {
+      foreach(Target target in targets) { UnluacAbort.Check();
         bool isNewLocal = false;
-        foreach(Declaration decl in locals) {
+        foreach(Declaration decl in locals) { UnluacAbort.Check();
           if(target.isDeclaration(decl)) {
             isNewLocal = true;
             break;
@@ -215,7 +214,7 @@ namespace Nautilus2027.Unluac
         }
         if(!functionSugar) {
           targets[0].print(d, @out, _declare);
-          for(int i = 1; i < targets.Count; i++) {
+          for(int i = 1; i < targets.Count; i++) { UnluacAbort.Check();
             @out.print(", ");
             targets[i].print(d, @out, _declare);
           }
@@ -232,7 +231,7 @@ namespace Nautilus2027.Unluac
             } else {
           
               bool include = false;
-              for(int i = size - 1; i >= 0; i--) {
+              for(int i = size - 1; i >= 0; i--) { UnluacAbort.Check();
                 Expression value = values[i];
                 if(include || !value.isNil() || value.getConstantIndex() != -1) {
                   include = true;

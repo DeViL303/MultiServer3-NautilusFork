@@ -44,12 +44,12 @@ namespace Nautilus2027.Formats.Home
             public void Dispose() { _a?.Invoke(); _a = null; }
         }
 
-        /// <summary>Blend shapes and cloth hold extra position data this doesn't rewrite, so those meshes can't be scaled.
+        /// <summary>Cloth holds extra position data this doesn't rewrite, so those meshes can't be scaled.
         /// Skinned meshes can: scale their skeleton (SKN) and clips (ANI) by the same amount.</summary>
         public static void CheckScalable(HmModel m)
         {
             if (m.Meshes.Any(me => me.HasDeformers))
-                throw new NotSupportedException("This model has blend shapes or cloth, whose extra position data can't be scaled; use 100% for this one.");
+                throw new NotSupportedException("This model has cloth, whose extra position data can't be scaled; use 100% for this one.");
         }
 
         public static bool IsSkinned(HmModel m)
@@ -211,6 +211,11 @@ namespace Nautilus2027.Formats.Home
                     }
                 }
             }
+            foreach (var sh in me.Shapes)
+            {
+                for (int i = 0; i < sh.Offsets.Length; i++) sh.Offsets[i] = (float)(sh.Offsets[i] * s);
+                sh.Scale = 0;
+            }
             if (me.Bound != null && me.Bound.Length == 4) me.Bound = ScaleSphere(me.Bound, s);
         }
 
@@ -228,6 +233,7 @@ namespace Nautilus2027.Formats.Home
                     if (!done.Add(p)) continue;
                     if (p.Skin != null && !allowSkinned) throw new NotSupportedException("This model is skinned: scaled GLB / FBX output would need its skeleton scaled too, which this path doesn't do. Convert it to MDL (then scale its SKN and ANI by the same amount on the ANI / SKN tab), or use 100%.");
                     for (int i = 0; i < p.P.Count; i++) p.P[i] = new V3(p.P[i].X * s, p.P[i].Y * s, p.P[i].Z * s);
+                    p.Shapes = p.Shapes?.Select(x => x.Map(d => d * s)).ToList();
                 }
                 return parts;
             };

@@ -29,6 +29,7 @@ namespace Nautilus2027
         public bool SeparatorBefore;
         public string[] OnlyFor;        // only these extensions of the type (null = all)
         public Func<string[], Task> Run;
+        public bool Window;             // works in a window of its own (the rig editor) instead of in the background
         public string OutExt;           // a converter's output: ".glb" -> FOO.glb, "/" -> a folder FOO (see ShellMenu.Predictor)
         /// <summary>The outputs expected for one selected item: empty placeholders are put there straight away (ShellRun).</summary>
         public Func<string, IEnumerable<(string Path, bool Folder)>> Outputs;
@@ -53,6 +54,9 @@ namespace Nautilus2027
         private const string VerbName = "Nautilus2027.Tools";
         private const string MenuTitle = "Nautilus Tools";
         public const string ArgumentSwitch = "--shell";
+        private const string Models = "model3d";
+        /// <summary>Goes up when the entries change: a menu in the registry with a lower number is written again. 1: GLB / FBX / OBJ on by default, with full body suits.</summary>
+        private const int Version = 2;   // 2 (v1.38): Extract Here / Extract to... (no Unpack and Map, no Coredata Mode); older menus are rewritten
         /// <summary>The one entry that opens the Nautilus window (on the Avatar tab) instead of running in the background.</summary>
         public const string EditAvatar = "av.edit";
 
@@ -76,8 +80,8 @@ namespace Nautilus2027
             T("luac", "LUAC compiled scripts", true, ".luac"),
             T("hcdb", "HCDB databases", true, ".hcdb"),
             T("sdcodc", "SDC / ODC files (CDS)", true, ".sdc", ".odc"),
+            T(Models, "GLB / glTF / FBX / OBJ models (to MDL, full body suits, HKX, ANI, SKN)", true, ".glb", ".gltf", ".fbx", ".obj"),
             // common formats other programs use too: off unless ticked
-            T("model3d", "GLB / glTF / FBX / OBJ models (to MDL, HKX, ANI, SKN)", false, ".glb", ".gltf", ".fbx", ".obj"),
             T("images", "PNG / TGA / BMP / JPG / TIFF images (to AGF)", false, ".png", ".tga", ".bmp", ".jpg", ".jpeg", ".tif", ".tiff"),
             T("audio", "WAV / FLAC / MP3 sounds (new soundbank)", false, ".wav", ".flac", ".mp3"),
             T("json", "JSON (Nautilus exports back to Home formats)", false, ".json"),
@@ -96,8 +100,8 @@ namespace Nautilus2027
                 new ShellAction { Id = id, Label = label, Type = type, Tab = tab, Run = run, SeparatorBefore = sep, OnlyFor = only, OutExt = outExt, Show = show };
 
             // BAR / SDAT / SHARC
-            yield return A("a.unpack", "Unpack and Map", "archives", "ArchiveTool", p => ShellJobs.Unpack(p, false));
-            yield return A("a.unpackcore", "Unpack and Map (Coredata Mode)", "archives", "ArchiveTool", p => ShellJobs.Unpack(p, true));
+            yield return A("a.unpack", "Extract Here", "archives", "ArchiveTool", ShellJobs.Extract);
+            yield return Opens(A("a.extractto", "Extract to...", "archives", "ArchiveTool", ShellJobs.ExtractTo));
 
             // folders
             yield return A("f.bar", "Create BAR", "folders", "ArchiveTool", p => ShellJobs.Create(p, ArchiveTypeSetting.BAR));
@@ -107,7 +111,7 @@ namespace Nautilus2027
             yield return A("f.coresharc", "Create CORE SHARC", "folders", "ArchiveTool", p => ShellJobs.Create(p, ArchiveTypeSetting.CORE_SHARC));
             yield return A("f.configsharc", "Create CONFIG SHARC", "folders", "ArchiveTool", p => ShellJobs.Create(p, ArchiveTypeSetting.CONFIG_SHARC));
             yield return A("f.bnk", "Create BNK (Pack Soundbank)", "folders", "SoundbankTool", ShellJobs.PackBank, sep: true);
-            yield return A("f.unpack", "Unpack and Map All Archives Inside", "folders", "ArchiveTool", p => ShellJobs.Unpack(p, false), sep: true);
+            yield return A("f.unpack", "Extract All Archives Inside (each next to itself)", "folders", "ArchiveTool", ShellJobs.Extract, sep: true);
             yield return A("f.lua", "Compile All LUA Inside", "folders", "LUACTool", ShellJobs.CompileLua);
             yield return A("f.luac", "Decompile All LUAC Inside", "folders", "LUACTool", ShellJobs.DecompileLuac);
             yield return A("f.hcdb", "Decrypt All HCDB Inside to SQL", "folders", "HCDBTool", ShellJobs.HcdbToSql);
@@ -172,7 +176,8 @@ namespace Nautilus2027
             yield return A("av.outfit", "Export Outfit Only", "avtr", "AvatarTool", p => ShellJobs.AvatarTo(p, "OUTFIT"), outExt: "_OUTFIT.AVTR");
 
             // soundbanks
-            yield return A("bk.unpack", "Unpack and Map", "bnk", "SoundbankTool", ShellJobs.UnpackBank);
+            yield return A("bk.unpack", "Extract Here", "bnk", "SoundbankTool", ShellJobs.ExtractBank);
+            yield return Opens(A("bk.extractto", "Extract to...", "bnk", "SoundbankTool", ShellJobs.ExtractBankTo));
             yield return A("bk.preview", "Preview", "bnk", "SoundbankTool", ShellJobs.PreviewBank, sep: true);
 
             // LUA / LUAC, HCDB, CDS
@@ -189,12 +194,20 @@ namespace Nautilus2027
 
             // GLB / FBX / OBJ, images, sounds
             var animated = new[] { ".glb", ".gltf", ".fbx" };
-            yield return A("g.mdl", "Convert to MDL (HM)", "model3d", "ModelTool", p => ShellJobs.ModelTo(p, "MDL"), outExt: "/");
-            yield return A("g.mr04", "Convert to MDL (MR04 GDC)", "model3d", "ModelTool", p => ShellJobs.ModelTo(p, "MDL_MR04"), outExt: "/");
-            yield return A("g.hkx", "Make Collision (HKX 5.0)", "model3d", "ModelTool", p => ShellJobs.CollisionTo(p, "HKX"), outExt: ".HKX");
-            yield return A("g.ani", "Convert to ANI", "model3d", "AnimationTool", p => ShellJobs.AnimationTo(p, "ANI"), sep: true, only: animated, outExt: ".ANI");
-            yield return A("g.skn", "Convert to SKN", "model3d", "AnimationTool", p => ShellJobs.SkeletonTo(p, "SKN"), only: animated, outExt: ".SKN");
-            yield return A("g.preview", "Preview", "model3d", "ModelTool", ShellJobs.PreviewModel, sep: true);
+            ShellAction Opens(ShellAction a) { a.Window = true; return a; }
+            string[] Not(string ext) => new[] { ".glb", ".gltf", ".fbx", ".obj" }.Where(x => x != ext).ToArray();
+            yield return Opens(A("g.suit", "Create Full Body Suit...", Models, "ModelTool", p => ShellJobs.RigModel(p, true)));
+            yield return Opens(A("g.rig", "Rig for Avatar (MDL with LODs)...", Models, "ModelTool", p => ShellJobs.RigModel(p, false)));
+            yield return A("g.mdl", "Convert to MDL (HM)", Models, "ModelTool", p => ShellJobs.ModelTo(p, "MDL"), sep: true, outExt: "/");
+            yield return A("g.own", "Convert to MDL with Skeleton and Animations", Models, "ModelTool", ShellJobs.ModelWithBones, only: animated, outExt: "/");
+            yield return A("g.mr04", "Convert to MDL (MR04 GDC)", Models, "ModelTool", p => ShellJobs.ModelTo(p, "MDL_MR04"), outExt: "/");
+            yield return A("g.glb", "Convert to GLB", Models, "ModelTool", p => ShellJobs.ModelTo(p, "GLB"), sep: true, only: Not(".glb"), outExt: ".glb");
+            yield return A("g.fbx", "Convert to FBX", Models, "ModelTool", p => ShellJobs.ModelTo(p, "FBX"), only: Not(".fbx"), outExt: ".fbx");
+            yield return A("g.obj", "Convert to OBJ", Models, "ModelTool", p => ShellJobs.ModelTo(p, "OBJ"), only: Not(".obj"), outExt: ".obj");
+            yield return A("g.hkx", "Make Collision (HKX 5.0)", Models, "ModelTool", p => ShellJobs.CollisionTo(p, "HKX"), sep: true, outExt: ".HKX");
+            yield return A("g.ani", "Convert to ANI", Models, "AnimationTool", p => ShellJobs.AnimationTo(p, "ANI"), only: animated, outExt: ".ANI");
+            yield return A("g.skn", "Convert to SKN", Models, "AnimationTool", p => ShellJobs.SkeletonTo(p, "SKN"), only: animated, outExt: ".SKN");
+            yield return A("g.preview", "Preview", Models, "ModelTool", ShellJobs.PreviewModel, sep: true);
             yield return A("im.agf", "Convert to AGF", "images", "AgfRigTool", p => ShellJobs.AgfTo(p, "AGF"), outExt: ".AGF");
             yield return A("au.bnk", "Create Soundbank (BNK)", "audio", "SoundbankTool", ShellJobs.NewBank);
 
@@ -237,9 +250,9 @@ namespace Nautilus2027
             string[] cds = { ".sdc", ".odc", ".xml" };
             switch (a.Id)
             {
-                case "a.unpack": case "a.unpackcore": case "f.unpack":
+                case "a.unpack": case "f.unpack":
                     return input => ShellRun.Expand(new[] { input }, ShellJobs.ArchiveExtensions)
-                        .Select(f => (System.IO.Path.Combine(Dir(f), ShellRun.UnpackedName(f)), true));
+                        .Select(f => (System.IO.Path.Combine(Dir(f), ShellRun.ExtractedName(f)), true));
                 case "f.bar": return ArchiveOf(".BAR");
                 case "f.bars": return ArchiveOf(".bar");
                 case "f.sdat": case "f.sdatsharc": return ArchiveOf(".sdat");
@@ -260,7 +273,7 @@ namespace Nautilus2027
                 case "f.cdsenc": case "cds.enc": case "x.enc": case "x.slenc": return SameName(cds, "_encrypted");
                 case "x.sldec": return SameName(cds, "_decrypted");
                 case "f.cdsdec": case "cds.dec": case "x.dec": return SameName(cds, "_decrypted");
-                case "bk.unpack": return input => new[] { (System.IO.Path.Combine(Dir(input), Stem(input)), true) };
+                case "bk.unpack": return input => new[] { (System.IO.Path.Combine(Dir(input), ShellRun.ExtractedName(input)), true) };
             }
             if (a.OutExt == "/") return input => new[] { (System.IO.Path.Combine(Dir(input), Stem(input)), true) };   // MDL + TEXTURES folder
             if (a.OutExt != null) return input => new[] { (System.IO.Path.Combine(Dir(input), Stem(input) + a.OutExt), false) };
@@ -276,8 +289,12 @@ namespace Nautilus2027
             input => ShellRun.Expand(new[] { input }, inputs).Select(f =>
                 (System.IO.Path.Combine(Dir(f), System.IO.Path.GetFileNameWithoutExtension(f) + suffix + System.IO.Path.GetExtension(f)), false));
 
-        public static ShellAction FindAction(string id) =>
-            Actions.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
+        public static ShellAction FindAction(string id)
+        {
+            // a menu written by v1.37 or older may still have the Coredata Mode entry until it is rewritten: same job now
+            if (string.Equals(id, "a.unpackcore", StringComparison.OrdinalIgnoreCase)) id = "a.unpack";
+            return Actions.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
+        }
 
         // ------------------------------------------------------------------ settings
 
@@ -325,7 +342,8 @@ namespace Nautilus2027
             {
                 foreach (string ext in type.Folders ? new string[] { null } : type.Extensions)
                 {
-                    var actions = Actions.Where(a => a.Type == type.Id && (a.OnlyFor == null || (ext != null && a.OnlyFor.Contains(ext, StringComparer.OrdinalIgnoreCase)))).ToList();
+                    bool Fits(ShellAction a) => a.Type == type.Id && (a.OnlyFor == null || (ext != null && a.OnlyFor.Contains(ext, StringComparer.OrdinalIgnoreCase)));
+                    var actions = Actions.Where(Fits).ToList();
                     if (actions.Count == 0) continue;
                     string keyPath = ClassesRoot + (type.Folders ? "Directory" : @"SystemFileAssociations\" + ext) + @"\shell\" + VerbName;
                     using (RegistryKey verb = Registry.CurrentUser.CreateSubKey(keyPath))
@@ -333,15 +351,20 @@ namespace Nautilus2027
                         verb.SetValue("MUIVerb", MenuTitle);
                         verb.SetValue("Icon", exe + ",0");
                         verb.SetValue("SubCommands", "");
+                        verb.SetValue("NautilusMenu", Version, RegistryValueKind.DWord);
                         int n = 0;
-                        foreach (var action in actions)
+                        bool line = false;      // carried on when the first entry of a group isn't for this extension
+                        foreach (var action in Actions.Where(a => a.Type == type.Id))
                         {
+                            line |= action.SeparatorBefore;
+                            if (!Fits(action)) continue;
                             n++;
                             using (RegistryKey sub = verb.CreateSubKey($@"shell\{n:D2}_{action.Id}"))
                             {
                                 sub.SetValue("MUIVerb", action.Label);
                                 sub.SetValue("MultiSelectModel", "Player");   // offered for any number of selected items
-                                if (action.SeparatorBefore && n > 1) sub.SetValue("CommandFlags", 0x20, RegistryValueKind.DWord);   // ECF_SEPARATORBEFORE
+                                if (line && n > 1) sub.SetValue("CommandFlags", 0x20, RegistryValueKind.DWord);   // ECF_SEPARATORBEFORE
+                                line = false;
                                 if (action.Show != null) sub.SetValue("NautilusShow", action.Show);   // read by NautilusShellExt.dll only
                                 using (RegistryKey cmd = sub.CreateSubKey("command"))
                                     cmd.SetValue("", $"\"{runner}\" {ArgumentSwitch} {action.Id} \"%1\"");
@@ -444,11 +467,24 @@ namespace Nautilus2027
             return string.IsNullOrEmpty(registeredExe) || !System.IO.File.Exists(registeredExe) ? MenuOwner.Missing : MenuOwner.OtherCopy;
         }
 
-        /// <summary>The types to keep when (re)writing the menu: this copy's saved choice, else what the registry has now.</summary>
+        /// <summary>
+        /// The types to keep when (re)writing the menu: this copy's saved choice, else what the registry has now. A menu from before GLB / FBX / OBJ were on by default gets
+        /// them once; unticked after that, they stay off.
+        /// </summary>
         private static HashSet<string> TypesToKeep(AppSettings settings)
         {
             var types = SavedTypes(settings);
-            return types.Count > 0 ? types : InstalledTypes();
+            if (types.Count == 0) types = InstalledTypes();
+            if (types.Count > 0 && RegisteredVersion() < 1) types.Add(Models);
+            return types;
+        }
+
+        private static int RegisteredVersion()
+        {
+            foreach (string key in Types.SelectMany(KeysFor))
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(ClassesRoot + key + @"\shell\" + VerbName))
+                    if (k != null) return k.GetValue("NautilusMenu") is int v ? v : 0;
+            return 0;
         }
 
         /// <summary>Points the menu at this copy, keeping the same file types. Returns Apply's note.</summary>
@@ -472,7 +508,7 @@ namespace Nautilus2027
                 string exe = ExePath();
                 string command = RegisteredCommand(out string icon);
                 bool usesLauncher = command != null && command.IndexOf(ShellLauncher.ExePath, StringComparison.OrdinalIgnoreCase) >= 0;
-                bool stale = !string.Equals(icon, exe + ",0", StringComparison.OrdinalIgnoreCase)
+                bool stale = RegisteredVersion() < Version || !string.Equals(icon, exe + ",0", StringComparison.OrdinalIgnoreCase)
                              || (usesLauncher && !ShellLauncher.IsCurrent())
                              || (!usesLauncher && !ShellLauncher.IsCurrent() && System.IO.File.Exists(System.IO.Path.Combine(
                                     Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Microsoft.NET\Framework64\v4.0.30319\csc.exe")) &&

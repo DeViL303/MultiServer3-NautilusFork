@@ -12,7 +12,6 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
 using Nautilus2027.Formats;
-using Nautilus2027.Formats.Home;
 
 namespace Nautilus2027
 {

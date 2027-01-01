@@ -6,7 +6,6 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -45,12 +44,11 @@ namespace Nautilus2027.Formats
         private static HttpClient MakeHttp()
         {
             var h = new HttpClient(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All, PooledConnectionLifetime = TimeSpan.FromMinutes(10), ConnectTimeout = TimeSpan.FromSeconds(15), MaxConnectionsPerServer = 8 }) { Timeout = TimeSpan.FromMinutes(5) };
-            h.DefaultRequestHeaders.UserAgent.ParseAdd("Nautilus-Toolset/1.35");
+            h.DefaultRequestHeaders.UserAgent.ParseAdd("Nautilus-Toolset/1.40");
             return h;
         }
 
         public static string Problem(string id) => id != null && Problems.TryGetValue(id, out var p) ? p : null;
-        public static int Busy => Jobs.Count(j => j.Value.IsValueCreated && !j.Value.Value.IsCompleted);
 
         private static bool IsId(string id) => id != null && Regex.IsMatch(id, "^([0-9A-Fa-f]{8}-){3}[0-9A-Fa-f]{8}$");
         private static string VersionOf(string id) { string v = HomeCatalogue.Find(id)?.Version; return v != null && Regex.IsMatch(v, "^T\\d{3}$") ? v : "T000"; }

@@ -2,12 +2,10 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
-using System.Drawing;  // For image loading
 using System.Diagnostics;
 using System.Text;  // For encoding
 using System.Linq; // xml
 using NAudio.Wave; // mp3/wav validation
-using Newtonsoft.Json; // json
 
 namespace Nautilus2027
 {
@@ -386,10 +384,10 @@ namespace Nautilus2027
 
         private void ValidateImage(string filePath)
         {
-            using (Image img = Image.FromFile(filePath))
-            {
-                Debug.WriteLine($"Validated image {filePath}");
-            }
+            using (var stream = File.OpenRead(filePath))
+                System.Windows.Media.Imaging.BitmapDecoder.Create(stream, System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat | System.Windows.Media.Imaging.BitmapCreateOptions.IgnoreColorProfile,
+                    System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);     // throws when it can't be read
+            Debug.WriteLine($"Validated image {filePath}");
         }
 
         private void ValidateDdsImage(string filePath)
@@ -491,13 +489,13 @@ namespace Nautilus2027
             try
             {
                 string jsonContent = File.ReadAllText(filePath);  // Read the JSON file content
-                JsonConvert.DeserializeObject(jsonContent);       // Attempt to parse the JSON content
+                System.Text.Json.JsonDocument.Parse(jsonContent, new System.Text.Json.JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = System.Text.Json.JsonCommentHandling.Skip }).Dispose();       // Attempt to parse the JSON content
 
                 // If parsing succeeds, log success (if needed) and return true
 
                 return true;
             }
-            catch (JsonReaderException jex)
+            catch (System.Text.Json.JsonException jex)
             {
                 // Specific error handling for JSON parsing issues
                 LogResult(filePath, $"JSON Validation Failed: {jex.Message}");
@@ -571,42 +569,6 @@ namespace Nautilus2027
                 LogResult(filePath, $"WARNING: Lua Validation Exception: {ex.Message}");
                 return (false, ex.Message);
             }
-        }
-
-        // Helper function to format the Lua error output
-        private string FormatLuaError(string errorOutput)
-        {
-            int thirdColonIndex = NthIndexOf(errorOutput, ':', 3);
-            if (thirdColonIndex != -1)
-            {
-                // Extract the part after the third colon, and prepend "Line "
-                string errorDetails = errorOutput.Substring(thirdColonIndex + 1).Trim();
-                // Assume the message details the error right after the file path and line info
-                int errorStartIndex = errorDetails.IndexOfAny(new char[] { ':', ' ' });
-                if (errorStartIndex != -1)
-                {
-                    string lineInfo = errorDetails.Substring(0, errorStartIndex).Trim();
-                    string errorMessage = errorDetails.Substring(errorStartIndex + 1).Trim();
-                    return $"{lineInfo}: {errorMessage}";
-                }
-            }
-            return errorOutput; // Return the original error output if no third colon is found or formatting fails
-        }
-
-        // Method to find the nth index of a character in a string
-        private int NthIndexOf(string text, char c, int n)
-        {
-            int count = 0;
-            for (int i = 0; i < text.Length; i++)
-            {
-                if (text[i] == c)
-                {
-                    count++;
-                    if (count == n)
-                        return i;
-                }
-            }
-            return -1; // Not found
         }
 
 

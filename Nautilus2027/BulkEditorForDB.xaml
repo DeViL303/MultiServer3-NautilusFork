@@ -176,6 +176,10 @@
 
         <StackPanel Grid.Row="10" Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Center">
             <Button Width="230" Content="Remove All Metadata Entries" Style="{StaticResource DarkModeButtonStyleSmall}" Click="RemoveAllMetaDataEntriesButton_Click"/>
+            <Button Width="230" Content="Remove SHA1 Column (EBOOT v47+)" Style="{StaticResource DarkModeButtonStyleSmall}" Click="RemoveSha1ColumnButton_Click"
+                    ToolTip="Takes the OdcSha1Digest column out of the catalogue, so the HCDB is smaller. Only EBOOT v47 and later can use a catalogue without it."/>
+            <Button Width="230" Content="Add SHA1 Column Back (empty)" Style="{StaticResource DarkModeButtonStyleSmall}" Click="AddSha1ColumnBackButton_Click"
+                    ToolTip="Puts an empty OdcSha1Digest column back, for stock EBOOTs. Fill the digests with the DB editor."/>
         </StackPanel>
 
         <Button Grid.Row="11" Grid.Column="0" Grid.ColumnSpan="3" Content="Close" Style="{StaticResource DarkModeButtonStyleSmall}" Click="CloseButton_Click" HorizontalAlignment="Center"/>

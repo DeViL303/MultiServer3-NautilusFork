@@ -8,11 +8,8 @@ namespace HomeTools.SDAT
     {
         public static int STATUS_ERROR_OUPUTFILE_IO = -101;
         public static int STATUS_ERROR_INPUTFILE_IO = -100;
-        public static int STATUS_ERROR_HASHTITLEIDNAME = -1;
-        public static int STATUS_ERROR_HASHDEVKLIC = -2;
         public static int STATUS_ERROR_MISSINGKEY = -3;
         public static int STATUS_ERROR_HEADERCHECK = -4;
-        public static int STATUS_ERROR_DECRYPTING = -5;
         public static int STATUS_ERROR_INCORRECT_FLAGS = -6;
         public static int STATUS_ERROR_INCORRECT_VERSION = -7;
         public static int STATUS_ERROR_NOT_A_SDAT = -8;

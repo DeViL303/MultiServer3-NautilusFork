@@ -24,10 +24,7 @@ namespace Nautilus2027.Formats
     {
         public static readonly string[] AtmosExtensions = { ".atmos", ".scene", ".json", ".glb", ".gltf", ".fbx", ".obj" };
         public static readonly string[] ProbeExtensions = { ".probe", ".scene", ".json", ".glb", ".gltf", ".fbx", ".obj" };
-        public static readonly string[] ProbeTargets = { "PROBE", "PR2", "BORP", "JSON", "GLB", "FBX", "OBJ" };
         public static readonly string[] EfxExtensions = { ".efx", ".scene", ".json", ".glb", ".gltf" };
-        public static readonly string[] AtmosTargets = { "ATMOS", "JSON", "GLB", "FBX" };
-        public static readonly string[] EfxTargets = { "EFX", "JSON", "GLB" };
 
         private const string AtmosKey = "nautilus_atmos", EfxKey = "nautilus_efx", ProbeKey = "nautilus_probe", SceneKey = "nautilus_scenefx";
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -488,9 +485,6 @@ namespace Nautilus2027.Formats
                 }
             }
         }
-
-        public static ModelConverter.Result ConvertAtmos(string input, string target, string outputDir, OverwriteBehavior overwrite) =>
-            ConvertAtmos(input, target, outputDir, overwrite, 100);
 
         /// <param name="scalePercent">Size in percent (0.10 to 10000, 100 = as it is): the sky is scaled about the world origin.</param>
         public static ModelConverter.Result ConvertAtmos(string input, string target, string outputDir, OverwriteBehavior overwrite, double scalePercent)
@@ -1427,14 +1421,6 @@ namespace Nautilus2027.Formats
         // ------------------------------------------------------------------ scenes (placed effects)
 
         private const double MarkerSize = 0.5;
-
-        /// <summary>Output\Atmos\GLB -> Output\Probe\GLB.</summary>
-        private static string Sibling(string outputDir, string kind)
-        {
-            string fmt = Path.GetFileName(outputDir.TrimEnd(Path.DirectorySeparatorChar));
-            string top = Path.GetDirectoryName(Path.GetDirectoryName(outputDir.TrimEnd(Path.DirectorySeparatorChar)) ?? "");
-            return string.IsNullOrEmpty(top) ? Path.Combine(outputDir, kind) : Path.Combine(top, kind, fmt);
-        }
 
         private static bool IsSceneFxInput(string input)
         {

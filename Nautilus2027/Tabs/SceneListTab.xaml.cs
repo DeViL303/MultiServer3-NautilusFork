@@ -1,47 +1,19 @@
 using System;
 using System.Linq;
-using System.Text;
-using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Navigation;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 using Microsoft.Win32;
-using Microsoft.WindowsAPICodePack.Dialogs;
 using System.Xml.Linq;
-using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
-using System.Windows.Threading;
-using ColorPicker;
-using System.Windows.Media.Imaging;
-using System.Threading;
-using Newtonsoft.Json;
-using Ookii.Dialogs.Wpf;
-using System.Collections.Concurrent;
-using System.Globalization;
 using System.Xml;
-using HomeTools.AFS;
-using HomeTools.BARFramework;
-using HomeTools.ChannelID;
-using HomeTools.UnBAR;
-using CustomLogger;
-using System.IO.Compression;
-using System.Net.Http;
-using System.Net;
-using Microsoft.Web.WebView2.Core;
-using System.Net.NetworkInformation;
-using Newtonsoft.Json.Linq;
 using System.Data;
-using System.Data.SQLite;
-using System.Buffers;
-using CsvHelper;
 using System.Collections.ObjectModel;
-using HomeTools.Crypto;
 using HomeTools.CDS;
 
 namespace Nautilus2027
@@ -85,15 +57,8 @@ namespace Nautilus2027
 
         private void SceneListSavePathtextbox_MouseDoubleClick(object sender, MouseButtonEventArgs e)
         {
-            // Create a FolderBrowserDialog to allow the user to select a folder
-            var folderDialog = new System.Windows.Forms.FolderBrowserDialog();
-
-            // Show the dialog and check if the user selected a folder
-            if (folderDialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
-            {
-                // Set the selected folder path in the TextBox
-                SceneListSavePathtextbox.Text = folderDialog.SelectedPath;
-            }
+            string folder = FileListTools.PickFolder(SceneListSavePathtextbox.Text);
+            if (folder != null) SceneListSavePathtextbox.Text = folder;
         }
 
 

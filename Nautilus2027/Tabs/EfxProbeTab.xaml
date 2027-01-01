@@ -21,7 +21,7 @@
             <StackPanel Grid.Column="0" HorizontalAlignment="Center">
                 <TextBlock Text="EFX Converter" Style="{StaticResource ToolTitleTextBlockStyle}"/>
                 <Border x:Name="EFXToolDragArea" Style="{StaticResource DragAreaStyle2}" Drop="EfxDragDropHandler" MouseLeftButtonUp="ClickToBrowseEfxHandler">
-                    <TextBlock x:Name="EFXToolDragAreaText" Text="Drag Scene / Object Zips, Folders or EFX / SCENE / JSON / GLB Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
+                    <TextBlock x:Name="EFXToolDragAreaText" Text="Drag Scenes / Objects (zip, BAR, SDAT, SHARC), Folders or EFX / SCENE / JSON / GLB Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
                 </Border>
 
                 <!-- Output format -->
@@ -44,13 +44,13 @@
                 </StackPanel>
 
                 <!-- Text Area -->
-                <TextBox x:Name="EFXToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="EfxDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="EFXToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or objects (zip, BAR, SDAT, SHARC) onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="EfxDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
             <!-- Right Side: light probes -->
             <StackPanel Grid.Column="1" HorizontalAlignment="Center">
                 <TextBlock Text="PROBE Converter" Style="{StaticResource ToolTitleTextBlockStyle}"/>
                 <Border x:Name="PROBEToolDragArea" Style="{StaticResource DragAreaStyle2}" Drop="ProbeDragDropHandler" MouseLeftButtonUp="ClickToBrowseProbeHandler">
-                    <TextBlock x:Name="PROBEToolDragAreaText" Text="Drag Scene / Object Zips, Folders or PROBE (PR 1.0 / 2.1) / BORP / SCENE / JSON / GLB / FBX Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
+                    <TextBlock x:Name="PROBEToolDragAreaText" Text="Drag Scenes / Objects (zip, BAR, SDAT, SHARC), Folders or PROBE (PR 1.0 / 2.1) / BORP / SCENE / JSON / GLB / FBX Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
                 </Border>
 
                 <!-- Output format -->
@@ -85,7 +85,7 @@
                 </StackPanel>
 
                 <!-- Text Area: one row shorter, so its bottom stays where it was -->
-                <TextBox x:Name="PROBEToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or zips onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="ProbeDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="PROBEToolTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The list of files to process: drag files, folders or objects (zip, BAR, SDAT, SHARC) onto it or onto the drop area above. Progress and results are logged here. Double-click a file&#x27;s line to show its output in Explorer." local:FileDrop.Handler="ProbeDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" Height="467" MouseDoubleClick="ToolTextBox_MouseDoubleClick"/>
             </StackPanel>
 
         </Grid>

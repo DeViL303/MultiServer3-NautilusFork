@@ -1,9 +1,5 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace Nautilus2027
 {
@@ -38,7 +34,6 @@ namespace Nautilus2027
         public string AvatarObjectsFolder { get; set; }
         public string SoundbankOutputRoot { get; set; }
         public string CatalogueOutputRoot { get; set; }
-        public string CdnAuditOutputRoot { get; set; }
         public string SceneListOutputRoot { get; set; }
 
         // the tools' folders (worked out from the tab folders, not saved)
@@ -65,7 +60,6 @@ namespace Nautilus2027
         public string SoundbankPackedDirectory => Under(SoundbankOutputRoot, "Soundbank", "Packed");
         public string SoundbankUnpackedDirectory => Under(SoundbankOutputRoot, "Soundbank", "Unpacked");
         public string CatalogueDownloadsDirectory => Under(CatalogueOutputRoot, "Catalogue", "Downloads");
-        public string CdnAuditDirectory => Under(CdnAuditOutputRoot, "CDN_Audit", "Audit");
         public string SceneListDeployDirectory => Under(SceneListOutputRoot, "SceneList", "ToDeploy");
 
 
@@ -142,7 +136,6 @@ namespace Nautilus2027
             AvatarOutputRoot = DefaultRoot("AVATAR");
             SoundbankOutputRoot = DefaultRoot("Soundbank");
             CatalogueOutputRoot = DefaultRoot("Catalogue");
-            CdnAuditOutputRoot = DefaultRoot("CDN_Audit");
             SceneListOutputRoot = DefaultRoot("SceneList");
             SceneListSavePath = "C:\\PSMultiserver\\static\\wwwroot\\Environments\\"; 
             SceneListPathURL = "https://pshomeologylab.net/Environments/SceneList_dec.xml"; 

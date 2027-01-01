@@ -2,7 +2,6 @@
 // Copyright (c) 2011-2020 tehtmi, with portions Copyright (c) 2014 Thomas Klaeger. MIT licence: see LICENSE-unluac.txt.
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
-using System.Collections.Generic;
 using System.Text;
 
 namespace Nautilus2027.Unluac
@@ -19,7 +18,7 @@ namespace Nautilus2027.Unluac
       limit = Math.Min(limit, s.Length);
       StringBuilder b = new StringBuilder();
       b.Append('"');
-      for(int i = 0; i < limit; i++) {
+      for(int i = 0; i < limit; i++) { UnluacAbort.Check();
         char c = s[i];
         int ci = (int)c;
         if(c == '"') {
@@ -55,7 +54,7 @@ namespace Nautilus2027.Unluac
       if(s[0] != '"') throw new InvalidOperationException("Bad string " + s);
       if(s[s.Length - 1] != '"') throw new InvalidOperationException("Bad string " + s);
       StringBuilder b = new StringBuilder();
-      for(int i = 1; i < s.Length - 1; /* nothing */) {
+      for(int i = 1; i < s.Length - 1; /* nothing */) { UnluacAbort.Check();
         char c = s[i++];
         if(c == '\\') {
           if(i < s.Length - 1) {

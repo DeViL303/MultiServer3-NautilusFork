@@ -28,9 +28,21 @@ namespace Nautilus2027
             LabelToolTips.Register();
             base.OnStartup(e);
 
+            // 1.40: never outlive the job: a line per start / exit in logs\Processes.log, and once shutting down the process
+            // is ended after a few seconds whatever still runs (Shared\ProcessGuard.cs)
+            Exit += (s, a) =>
+            {
+                ProcessGuard.Log("exit (code " + a.ApplicationExitCode + ")");
+                ProcessGuard.ExitSoon("exit");
+            };
+
             // Explorer's "Nautilus Tools" right-click menu starts the exe with --shell, once per selected item. The first one
             // becomes a background worker with no window; the others hand their item to it and close (Shell\ShellHost.cs).
-            switch (ShellHost.Start(e.Args))
+            var mode = ShellHost.Start(e.Args);
+            ProcessGuard.Log(mode == ShellHost.Mode.Gui ? "started: Nautilus window" + (ShellHost.AvatarToEdit != null ? " (edit avatar)" : "")
+                : mode == ShellHost.Mode.Worker ? "started: right-click worker: " + string.Join(" ", e.Args)
+                : "started: right-click item handed to the worker: " + string.Join(" ", e.Args));
+            switch (mode)
             {
                 case ShellHost.Mode.HandedOver:
                     Shutdown(0);
@@ -46,8 +58,11 @@ namespace Nautilus2027
                     }));
                     return;
             }
+            // closing the Nautilus window always ends Nautilus, whatever other window or job is still there (1.40)
+            ShutdownMode = ShutdownMode.OnMainWindowClose;
             var window = new Nautilus2027.MainWindow();
             this.MainWindow = window;
+            window.Closed += (s, a) => ProcessGuard.ExitSoon("window closed", 10);
             window.Show();
         }
 

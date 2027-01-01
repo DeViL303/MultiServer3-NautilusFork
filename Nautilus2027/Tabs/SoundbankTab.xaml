@@ -64,7 +64,7 @@
             <!-- Right Side: Soundbank Unpacker -->
             <DockPanel Grid.Column="1" Grid.Row="0" HorizontalAlignment="Center" LastChildFill="False">
                 <StackPanel DockPanel.Dock="Top">
-                    <TextBlock Text="Soundbank Unpacker" Style="{StaticResource ToolTitleTextBlockStyle}" />
+                    <TextBlock Text="Soundbank Extractor" Style="{StaticResource ToolTitleTextBlockStyle}" />
                     <Border x:Name="SoundbankUnpackerDragArea" Style="{StaticResource DragAreaStyle2}" Drop="SoundbankUnpackerDragDropHandler" MouseLeftButtonUp="ClickToBrowseHandlerSoundbankUnpacker">
                         <TextBlock x:Name="SoundbankUnpackerDragAreaText" Text="Drag Folders, BNK or SBlk-compatible SMT Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}" />
                     </Border>
@@ -91,8 +91,8 @@
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                        <Button Content="Unpack and Map" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="SoundbankUnpackButtonClick"
-                                ToolTip="Unpack each listed bank to its own folder in the Unpacked folder: one file per sound (named from the bank), a copy of the bank and NAME.bnk.json, which the packer rebuilds the bank from."/>
+                        <Button Content="Extract" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="SoundbankUnpackButtonClick"
+                                ToolTip="Extract each listed bank to its own folder in the Unpacked folder: one file per sound (named from the bank), a copy of the bank and NAME.bnk.json, which the packer rebuilds the bank from."/>
                         <Button Content="Inspect" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="SoundbankInspectButtonClick"
                                 ToolTip="List the sounds of each listed bank: name, codec, sample rate, length and looping."/>
                         <Button Content="Preview" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="SoundbankPreviewButtonClick"

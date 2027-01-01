@@ -84,8 +84,34 @@ namespace Nautilus2027.Formats.Home
         /// <summary>FpAnimClipDef::LocomotionInfo (16 floats: start rotation xyzw, start translation xyzw, end delta rotation xyzw,
         /// end delta translation xyzw), or null. GpAnimation enables root motion when a clip has this block.</summary>
         public float[] Locomotion;
+        /// <summary>From a GLB or FBX: how much of each face shape there is over time. An ANI has no such thing; ForeignFaces turns it into face controls.</summary>
+        public Dictionary<string, ShapeCurve> Shapes;
 
         public AniItem Item(uint hash) => Items.FirstOrDefault(i => i.Hash == hash);
+    }
+
+    /// <summary>The weight of a blend shape over time.</summary>
+    public sealed class ShapeCurve
+    {
+        public double[] T, V;       // seconds, 0 to 1
+        public bool Step;
+        public bool Moves => V.Length > 1 && V.Max() - V.Min() > 0.02;
+
+        public double At(double t)
+        {
+            if (t <= T[0]) return V[0];
+            int hi = Array.BinarySearch(T, t);
+            if (hi >= 0) return V[hi];
+            hi = ~hi;
+            if (hi >= T.Length) return V[V.Length - 1];
+            return Step ? V[hi - 1] : V[hi - 1] + (V[hi] - V[hi - 1]) * (t - T[hi - 1]) / Math.Max(1e-9, T[hi] - T[hi - 1]);
+        }
+
+        /// <summary>The head, the teeth and the lashes can all have the same shape: the one that moves most counts.</summary>
+        public static void Add(Dictionary<string, ShapeCurve> to, string name, ShapeCurve c)
+        {
+            if (c.T.Length > 0 && (!to.TryGetValue(name, out var was) || c.V.Max() - c.V.Min() > was.V.Max() - was.V.Min())) to[name] = c;
+        }
     }
 
     public static class HmAnimation
@@ -382,22 +408,8 @@ namespace Nautilus2027.Formats.Home
         /// 0.06 degrees; metres; scale).</summary>
         public const double PackTolerance = 0.0005;
 
-        /// <summary>
-        /// Write a clip: constant channels first (type 0), animated channels as full Hermite keys (type 2) with float times,
-        /// items sorted by hash - the layout of the kit's in-game-verified writer. Long clips are split into several timeblocks.
-        /// </summary>
-        public static byte[] Write(HmAnimClip clip) => WriteInternal(clip, AniEncoding.Full);
-
         /// <summary>Write with the chosen key encoding.</summary>
         public static byte[] Write(HmAnimClip clip, AniEncoding encoding) => WriteInternal(clip, encoding);
-
-        /// <summary>
-        /// Write AC11 with type-4 packed-Hermite channels. The first implementation uses exact IEEE-754
-        /// single-precision components (1 sign + 8 exponent + 23 mantissa bits) rather than quantising them.
-        /// This emits the packed runtime representation without introducing additional loss; it is not yet
-        /// a size-optimised compressor.
-        /// </summary>
-        public static byte[] WritePacked(HmAnimClip clip) => WriteInternal(clip, AniEncoding.PackedExact);
 
         /// <summary>Largest change half precision may make to a channel's values before it is kept as full Hermite.</summary>
         public static double HalfTolerance(uint channelName) => 0.0005;   // quaternion components (about 0.06 degrees), metres, scale
@@ -442,16 +454,12 @@ namespace Nautilus2027.Formats.Home
             var blocks0 = SplitBlocks(anim.Select(h => h.Ch).ToList(), clip.Duration, grid);
             var kind = new int[anim.Count];          // 2 full, 3 half, 4 packed
             var packs = new AniPackedChannel[anim.Count];
+            if (quantPacked)       // the slow part, and each curve is on its own
+                System.Threading.Tasks.Parallel.For(0, anim.Count, c => packs[c] = AniPacker.Pack(anim[c].Ch, blocks0.SelectMany(b => b.Keys[c]).ToList(), anim[c].Ch.Name == HRotate, PackTolerance));
             for (int c = 0; c < anim.Count; c++)
             {
                 var ch = anim[c].Ch;
-                if (exactPacked) { kind[c] = 4; continue; }
-                if (quantPacked)
-                {
-                    var all = blocks0.SelectMany(b => b.Keys[c]).ToList();
-                    packs[c] = AniPacker.Pack(ch, all, ch.Name == HRotate, PackTolerance);
-                    if (packs[c] != null) { kind[c] = 4; continue; }
-                }
+                if (exactPacked || packs[c] != null) { kind[c] = 4; continue; }
                 kind[c] = (encoding == AniEncoding.Half || quantPacked) && FitsHalf(ch) ? 3 : 2;
             }
             // channel order: full (type 2), half (type 3), packed (type 4)

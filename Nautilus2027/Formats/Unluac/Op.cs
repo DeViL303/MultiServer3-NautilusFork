@@ -460,7 +460,7 @@ namespace Nautilus2027.Unluac
     }
 
     public bool hasJump() {
-      for(int i = 0; i < operands.Length; ++i) {
+      for(int i = 0; i < operands.Length; ++i) { UnluacAbort.Check();
         OperandFormat.Format format = operands[i].format;
         if(format == OperandFormat.Format.JUMP || format == OperandFormat.Format.JUMP_NEGATIVE) {
           return true;
@@ -482,11 +482,11 @@ namespace Nautilus2027.Unluac
       int width = 10;
       StringBuilder b = new StringBuilder();
       b.Append(name);
-      for(int i = 0; i < width - name.Length; i++) {
+      for(int i = 0; i < width - name.Length; i++) { UnluacAbort.Check();
         b.Append(' ');
       }
       string[] parameters = new string[operands.Length];
-      for(int i = 0; i < operands.Length; ++i) {
+      for(int i = 0; i < operands.Length; ++i) { UnluacAbort.Check();
         CodeExtract.Field field;
         switch(operands[i].field) {
         case OperandFormat.Field.A: field = ex.A; break;
@@ -549,9 +549,9 @@ namespace Nautilus2027.Unluac
           throw new InvalidOperationException();
         }
       }
-      foreach(string parameter in parameters) {
+      foreach(string parameter in parameters) { UnluacAbort.Check();
         b.Append(' ');
-        for(int i = 0; i < 5 - parameter.Length; i++) {
+        for(int i = 0; i < 5 - parameter.Length; i++) { UnluacAbort.Check();
           b.Append(' ');
         }
         b.Append(parameter);

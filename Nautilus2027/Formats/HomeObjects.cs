@@ -148,20 +148,21 @@ namespace Nautilus2027.Formats
         }
 
         /// <summary>
-        /// Unpack a zip under Output\Objects\NAME (skipped when the same zip was already unpacked there). Entries that
-        /// would land outside that folder are ignored.
+        /// Unpack a zip under Output\Objects\NAME (skipped when the same zip was already unpacked there), or into
+        /// <paramref name="into"/> (a temp folder of the caller's: always unpacked, nothing remembered). Entries that would
+        /// land outside that folder are ignored.
         /// </summary>
-        public static string ExtractZip(string zipPath, List<string> notes)
+        public static string ExtractZip(string zipPath, List<string> notes, string into = null)
         {
             const long MaxTotal = 8L * 1024 * 1024 * 1024, MaxEntry = 2L * 1024 * 1024 * 1024;
             var info = new FileInfo(zipPath);
             string name = Regex.Replace(System.IO.Path.GetFileNameWithoutExtension(zipPath), "[^A-Za-z0-9_.\\-]+", "_").Trim('.', ' ');
             if (name.Length == 0) name = "object";
             if (name.Length > 80) name = name.Substring(0, 80);
-            string dest = System.IO.Path.GetFullPath(System.IO.Path.Combine(ExtractRoot, name));
+            string dest = System.IO.Path.GetFullPath(into ?? System.IO.Path.Combine(ExtractRoot, name));
             string marker = System.IO.Path.Combine(dest, ".nautilus_unpacked");
             string stamp = info.Length + "|" + info.LastWriteTimeUtc.Ticks;
-            try { if (File.Exists(marker) && File.ReadAllText(marker) == stamp) return dest; }
+            try { if (into == null && File.Exists(marker) && File.ReadAllText(marker) == stamp) return dest; }
             catch (Exception) { }
 
             Directory.CreateDirectory(dest);
@@ -202,10 +203,12 @@ namespace Nautilus2027.Formats
                 }
             }
             // only remember a clean unpack (a damaged one is tried again next time)
-            if (failed == 0) { try { File.WriteAllText(marker, stamp); } catch (Exception) { } }
-            notes?.Add($"{System.IO.Path.GetFileName(zipPath)}: unpacked {files} file(s) to {dest}" +
+            if (failed == 0 && into == null) { try { File.WriteAllText(marker, stamp); } catch (Exception) { } }
+            if (into == null) notes?.Add($"{System.IO.Path.GetFileName(zipPath)}: unpacked {files} file(s) to {dest}" +
                        (skipped > 0 ? $" ({skipped} entries skipped: unsafe names or too large)" : "") +
                        (failed > 0 ? $" ({failed} entries damaged)" : ""));
+            else if (skipped + failed > 0) notes?.Add($"{System.IO.Path.GetFileName(zipPath)}: " + (skipped > 0 ? $"{skipped} entries skipped (unsafe names or too large)" : "") +
+                       (skipped > 0 && failed > 0 ? ", " : "") + (failed > 0 ? $"{failed} entries damaged" : ""));
             if (files == 0 && failed > 0) throw new InvalidDataException($"{System.IO.Path.GetFileName(zipPath)}: nothing could be unpacked (the zip is damaged)");
             return dest;
         }

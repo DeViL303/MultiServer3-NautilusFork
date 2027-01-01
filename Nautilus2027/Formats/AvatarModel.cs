@@ -37,6 +37,7 @@ namespace Nautilus2027.Formats
         public UvAnimation Animation;            // null = the texture stands still
         public int[] Near;                       // facial hair: the skin vertices under each vertex, with weights
         public float[] NearW;
+        public AvatarSource From;                // only while a suit is made (AvatarSuit.cs)
     }
 
     /// <summary>
@@ -44,7 +45,7 @@ namespace Nautilus2027.Formats
     /// and face skeletons, and the standing pose. Files come from dependencies\avatar\body\male and \female; worn items come from the
     /// user's own unpacked objects when a folder is set, with the default item standing in for any that aren't there.
     /// </summary>
-    internal sealed class AvatarModel
+    internal sealed partial class AvatarModel
     {
         public static string BodyFolder(bool female) => Path.Combine(AvatarClothing.DataFolder, "body", female ? "female" : "male");
         public static bool Available(bool female) => Directory.Exists(BodyFolder(female)) && Directory.EnumerateFiles(BodyFolder(female), "*_HEAD_LOD1.MDL").Any();
@@ -150,6 +151,7 @@ namespace Nautilus2027.Formats
             public Skel To;
             public bool Face;
             private int[] _joint;                    // null: same joints in the same order
+            public bool Same => _joint == null;
             private Matrix4x4[] _move;
 
             private static readonly Dictionary<uint, HmSkeletonFile> Known = new Dictionary<uint, HmSkeletonFile>();
@@ -245,9 +247,12 @@ namespace Nautilus2027.Formats
 
         // ------------------------------------------------------------------ loading
 
-        public AvatarModel(bool female)
+        public AvatarModel(bool female) : this(female, 1, 1, false) { }
+
+        /// <summary>For a suit (AvatarSuit.cs): the models of a lower level of detail, with everything that is in their files.</summary>
+        private AvatarModel(bool female, int lod, int headLod, bool keep)
         {
-            Female = female;
+            Female = female; _lod = lod; _keep = keep;
             _folder = BodyFolder(female);
             string One(string pattern) => Directory.EnumerateFiles(_folder, pattern).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).FirstOrDefault() ?? throw new FileNotFoundException($"{pattern} is missing from {_folder}");
             _face = new Skel(One("*_FACE_SKELETON.SKN"));
@@ -255,9 +260,10 @@ namespace Nautilus2027.Formats
             try { _stand = HmAnimation.Read(File.ReadAllBytes(One("*.ANI"))); } catch (Exception ex) when (ex is IOException || ex is InvalidDataException) { }
 
             _here = new FolderSource(_folder);
-            _head = Load(_here, Path.GetFileName(One("*_HEAD_LOD1.MDL"))).Concat(Load(_here, Path.GetFileName(One("*_EYECOVER_LOD1.MDL")))).Concat(Load(_here, Path.GetFileName(One("*_LASHES_LOD1.MDL")))).ToList();
+            string Level(string f, int level) { string g = Path.Combine(_folder, Path.GetFileName(f).Replace("_LOD1", "_LOD" + level)); return level > 1 && File.Exists(g) ? g : f; }
+            _head = Load(_here, Path.GetFileName(Level(One("*_HEAD_LOD1.MDL"), headLod))).Concat(Load(_here, Path.GetFileName(One("*_EYECOVER_LOD1.MDL")))).Concat(Load(_here, Path.GetFileName(One("*_LASHES_LOD1.MDL")))).ToList();
             foreach (var (slot, name) in new[] { ("Hair", "*_HAIR_*_LOD1.MDL"), ("Hands", "*_HANDS_LOD1.MDL"), ("Torso", "*_TORSO_*_LOD1.MDL"), ("Legs", "*_LEGS_*_LOD1.MDL"), ("Feet", "*_FEET_*_LOD1.MDL") })
-                _defaults[slot] = Load(_here, Path.GetFileName(One(name)));
+                _defaults[slot] = Load(_here, Path.GetFileName(Level(One(name), lod)));
 
             Skin = new AvatarSkin(_folder, female, _head.First(m => m.Surface == AvatarSurface.HeadSkin));
         }
@@ -341,6 +347,7 @@ namespace Nautilus2027.Formats
             bool face = fit.Face;
             string upper = Leaf(file).ToUpperInvariant();
             var put = Match(model, given ?? Overrides(from, file), file);
+            int level = Regex.Match(upper, "_LOD(\\d)\\.MDL$") is { Success: true } lm ? lm.Groups[1].Value[0] - '0' : 1;
 
             for (int i = 0; i < model.Meshes.Count; i++)
             {
@@ -385,10 +392,10 @@ namespace Nautilus2027.Formats
                 string painted = put.TryGetValue((index, AvatarMaterial.Colour), out var made) ? made.Generated ?? "" : "";      // by the game: the skin
                 string c = (colour ?? "").ToUpperInvariant();
                 bool hair = mat != null && mat.Type == AvatarMaterial.HairType, isSkin = mat != null && mat.Type == AvatarMaterial.SkinType;
-                m.Surface = upper.Contains("LASHES") ? AvatarSurface.Lashes : upper.Contains("EYECOVER") ? AvatarSurface.EyeCover
+                m.Surface = upper.Contains("LASHES") ? AvatarSurface.Lashes : upper.Contains("EYECOVER") || c.Contains("GENERIC01_EYE_COVER") ? AvatarSurface.EyeCover
                     : c.Contains("SKIN_HEAD") || painted.IndexOf("HeadColour", StringComparison.OrdinalIgnoreCase) >= 0 ? AvatarSurface.HeadSkin
                     : c.Contains("SKIN_BODY") || painted.IndexOf("BodyColour", StringComparison.OrdinalIgnoreCase) >= 0 || (isSkin && !face) ? AvatarSurface.BodySkin
-                    : c.Contains("TEETH") ? AvatarSurface.Teeth : face && Regex.IsMatch(c, "GENERIC01_EYE_") ? AvatarSurface.Eye
+                    : c.Contains("TEETH") ? AvatarSurface.Teeth : face && Regex.IsMatch(c, "GENERIC01_EYE_") || mat != null && mat.Instance == EyeGroup ? AvatarSurface.Eye
                     : hair ? Regex.IsMatch(upper + c, "FACIALHAIR|FACEHAIR|FACIAL_HAIR|BEARD|MOUSTACHE|GOATEE|STUBBLE") ? AvatarSurface.FacialHair : AvatarSurface.Hair : AvatarSurface.Cloth;
                 AvatarTexture Bare() => Texture(_here, (Female ? "FEMALE" : "MALE") + "01_SKIN_BODY_WHITE_C.DDS");
                 m.Colour = m.Surface == AvatarSurface.BodySkin && painted.Length > 0 ? Bare() : Texture(from, colour) ?? (m.Surface == AvatarSurface.BodySkin ? Bare() : null);
@@ -410,7 +417,8 @@ namespace Nautilus2027.Formats
                     m.Specular = Texture(from, FileFor(AvatarMaterial.Specular, "_S.DDS"));
                     m.Reflects = AvatarMaterial.Reflects(mat);
                 }
-                else m.CutOut = m.Colour != null && m.Colour.HasHoles && m.Surface != AvatarSurface.HeadSkin && m.Surface != AvatarSurface.BodySkin && m.Surface != AvatarSurface.Eye;
+                if (_keep) { m.From = Keep(from, me, mat, level, !old && skin != null && fit.Same, slot => FileFor(slot, "?")); m.From.Painted = painted; }
+                if (m.Surface != AvatarSurface.Cloth || mat == null) m.CutOut = m.Colour != null && m.Colour.HasHoles && m.Surface != AvatarSurface.HeadSkin && m.Surface != AvatarSurface.BodySkin && m.Surface != AvatarSurface.Eye;
                 list.Add(m);
             }
             return list;
@@ -443,7 +451,7 @@ namespace Nautilus2027.Formats
         /// What OBJECT.XML says the item is made of: each model's most detailed file and the textures its materials get, by way of the
         /// names in RESOURCES.XML. Null when the two files don't say.
         /// </summary>
-        private static List<(string File, List<AvatarOverride> Maps, bool Head)> Parts(ISource from, out string type)
+        private static List<(string File, List<AvatarOverride> Maps, bool Head)> Parts(ISource from, out string type, int level = 1)
         {
             type = null;
             byte[] ob = from.Read("OBJECT.XML"), rb = from.Read("RESOURCES.XML");
@@ -466,7 +474,7 @@ namespace Nautilus2027.Formats
                 foreach (var model in clothing.Descendants().Where(x => x.Name.LocalName == "model"))
                 {
                     var lods = model.Elements().FirstOrDefault(x => x.Name.LocalName == "lods");
-                    string file = lods?.Elements().OrderBy(x => x.Name.LocalName, StringComparer.Ordinal).Select(x => models.TryGetValue(x.Value.Trim(), out var f) ? f : null).FirstOrDefault(f => f != null && from.Read(f) != null);
+                    string file = lods?.Elements().OrderBy(x => LevelOrder(x.Name.LocalName, level)).ThenBy(x => x.Name.LocalName, StringComparer.Ordinal).Select(x => models.TryGetValue(x.Value.Trim(), out var f) ? f : null).FirstOrDefault(f => f != null && from.Read(f) != null);
                     if (file == null) continue;
                     var maps = new List<AvatarOverride>();
                     foreach (var mat in model.Descendants().Where(x => x.Name.LocalName == "material"))
@@ -565,13 +573,13 @@ namespace Nautilus2027.Formats
                     src = Directory.Exists(path) ? new FolderSource(path) : (ISource)new ZipSource(path);
                     ItemSteps.Say(id, src is ZipSource || path != HomeItems.Folder(id) ? $"mounting {path}" : "mounting the unpacked files from the temp folder");
                     ItemSteps.Say(id, "reading OBJECT.XML and RESOURCES.XML");
-                    var parts = Parts(src, out string type);
+                    var parts = Parts(src, out string type, _lod);
                     if (type != null) _types[id] = type;
                     if (parts == null)
                     {
                         // no usable OBJECT.XML: every model in there, in its most detailed version
                         parts = src.Names.Where(n => n.EndsWith(".MDL", StringComparison.OrdinalIgnoreCase)).GroupBy(n => Regex.Replace(n, "_LOD\\d(?=\\.MDL$)", "", RegexOptions.IgnoreCase), StringComparer.OrdinalIgnoreCase)
-                            .Select(g => (g.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).First(), (List<AvatarOverride>)null, AvatarClothing.PlacesOf(AvatarClothing.Find(id)).All(AvatarClothing.OnHead))).ToList();
+                            .Select(g => (g.OrderBy(n => LevelOrder(Path.GetFileNameWithoutExtension(n), _lod)).ThenBy(n => n, StringComparer.OrdinalIgnoreCase).First(), (List<AvatarOverride>)null, AvatarClothing.PlacesOf(AvatarClothing.Find(id)).All(AvatarClothing.OnHead))).ToList();
                     }
                     int at = 0;
                     foreach (var (file, maps, onHead) in parts)
@@ -683,6 +691,7 @@ namespace Nautilus2027.Formats
             Skin.Paint(a, Meshes.Any(m => m.Surface == AvatarSurface.FacialHair));
         }
 
+        private static readonly uint EyeGroup = HmCore.HashName("eyeSG");      // the game puts the wearer's eyes on any material of this name
         private static readonly uint HeadNull = HmCore.HashName("headnull");
 
         private AvatarRig.JointPose? Standing(uint joint)

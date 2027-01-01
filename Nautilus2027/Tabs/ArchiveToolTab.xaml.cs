@@ -1,48 +1,24 @@
 using System;
 using System.Linq;
-using System.Text;
-using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Navigation;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
-using System.Security.Cryptography;
-using Microsoft.Win32;
-using Microsoft.WindowsAPICodePack.Dialogs;
-using System.Xml.Linq;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Threading;
-using ColorPicker;
-using System.Windows.Media.Imaging;
 using System.Threading;
-using Newtonsoft.Json;
 using Ookii.Dialogs.Wpf;
 using System.Collections.Concurrent;
-using System.Globalization;
-using System.Xml;
 using HomeTools.AFS;
 using HomeTools.BARFramework;
-using HomeTools.ChannelID;
 using HomeTools.UnBAR;
-using CustomLogger;
 using System.IO.Compression;
-using System.Net.Http;
-using System.Net;
-using Microsoft.Web.WebView2.Core;
-using System.Net.NetworkInformation;
-using Newtonsoft.Json.Linq;
 using System.Data;
-using System.Data.SQLite;
 using System.Buffers;
-using CsvHelper;
-using System.Collections.ObjectModel;
 using HomeTools.Crypto;
-using HomeTools.CDS;
 
 namespace Nautilus2027
 {
@@ -237,10 +213,19 @@ namespace Nautilus2027
             SettingsManager.SaveSettings(Main._settings);
         }
 
-        // Writes files.txt (every file in the folder, files.txt itself included, by relative path in name order) and
-        // adds the files to the archive in that order. The list is the same whether or not an earlier run left a
-        // files.txt in the folder, so recreating an archive from the same files gives the same SHA1.
-        private void AddFilesInNameOrder(BARArchive bararchive, string root, int i)
+        // Makes files.txt (every file in the folder, files.txt itself included, by relative path in name order) and
+        // adds the files to the archive. The list is the same whether or not an earlier run left a files.txt in the
+        // folder, so recreating an archive from the same files gives the same SHA1. v1.38: files.txt goes into the
+        // archive from memory; nothing is written to the folder being packed (a files.txt already there is left alone).
+        //
+        // Data order: for each object in the folder (a RESOURCES.XML), the files the game reads when the object loads
+        // go first, back to back, in the order it reads them: OBJECT.XML, RESOURCES.XML, LOCALISATION.XML, then every
+        // resource in RESOURCES.XML that is not deferred (deferred_loading not 1, true or yes), in document order.
+        // Everything else follows in name order. The PS3 then reads an object's start-up files in one pass instead of
+        // seeking all over the archive for each one (a rig reads ~160 files spread over ~30 MB). The archive's table
+        // is sorted by name hash on its own, so lookups are unchanged; only where the data sits changes. A folder
+        // with no RESOURCES.XML, or one that does not parse, is packed in plain name order as before.
+        private void AddFilesInLoadOrder(BARArchive bararchive, string root, int i)
         {
             string filesTxt = Path.GetFullPath(Path.Combine(root, "files.txt"));
             List<string> relPaths = Directory.GetFiles(root, "*.*", SearchOption.AllDirectories)
@@ -251,17 +236,66 @@ namespace Nautilus2027
                 .ThenBy(r => r, StringComparer.Ordinal)
                 .ToList();
 
-            using (StreamWriter writer = new(filesTxt))
-            {
-                foreach (string rel in relPaths)
-                    writer.WriteLine($"file=\"{rel}\"");
-            }
-            Main.LogDebugInfo($"Archive Creation: Processing item {i + 1}: Wrote {relPaths.Count} file paths to {filesTxt}");
-
+            var listText = new System.Text.StringBuilder();
             foreach (string rel in relPaths)
+                listText.Append($"file=\"{rel}\"").Append(Environment.NewLine);   // as StreamWriter.WriteLine wrote it
+            byte[] filesTxtBytes = new System.Text.UTF8Encoding(false).GetBytes(listText.ToString());
+            Main.LogDebugInfo($"Archive Creation: Processing item {i + 1}: files.txt lists {relPaths.Count} file paths");
+
+            // Start-up files first (see above), then the rest in name order.
+            Dictionary<string, string> byUpper = new(StringComparer.Ordinal);
+            foreach (string rel in relPaths)
+                byUpper.TryAdd(rel.ToUpperInvariant(), rel);
+            List<string> order = new();
+            HashSet<string> placed = new(StringComparer.OrdinalIgnoreCase);
+            void Place(string rel)
+            {
+                if (byUpper.TryGetValue(rel.Replace('\\', '/').ToUpperInvariant(), out string? found) && placed.Add(found))
+                    order.Add(found);
+            }
+            foreach (string resources in relPaths.Where(r => string.Equals(Path.GetFileName(r), "RESOURCES.XML", StringComparison.OrdinalIgnoreCase)))
+            {
+                string dir = resources.Contains('/') ? resources[..(resources.LastIndexOf('/') + 1)] : string.Empty;
+                List<string> startup = new();
+                try
+                {
+                    System.Xml.Linq.XDocument doc = System.Xml.Linq.XDocument.Load(Path.Combine(root, resources.Replace('/', Path.DirectorySeparatorChar)));
+                    foreach (System.Xml.Linq.XElement el in doc.Descendants())
+                    {
+                        string? file = el.Attribute("file")?.Value;
+                        if (string.IsNullOrWhiteSpace(file))
+                            continue;
+                        string deferred = (el.Attribute("deferred_loading")?.Value ?? string.Empty).Trim();
+                        if (deferred == "1" || deferred.Equals("true", StringComparison.OrdinalIgnoreCase) || deferred.Equals("yes", StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        startup.Add(dir + file.Trim().TrimStart('/', '\\'));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Main.LogDebugInfo($"Archive Creation: Processing item {i + 1}: {resources} could not be read ({ex.Message}), its files stay in name order.");
+                    continue;
+                }
+                int before = order.Count;
+                Place(dir + "OBJECT.XML");
+                Place(resources);
+                Place(dir + "LOCALISATION.XML");
+                foreach (string rel in startup)
+                    Place(rel);
+                Main.LogDebugInfo($"Archive Creation: Processing item {i + 1}: {order.Count - before} start-up files of {resources} placed first.");
+            }
+            foreach (string rel in relPaths)
+                Place(rel);
+
+            foreach (string rel in order)
             {
                 string fullPath = Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar));
-                bararchive.AddFile(fullPath);
+                if (string.Equals(Path.GetFullPath(fullPath), filesTxt, StringComparison.OrdinalIgnoreCase))
+                {
+                    using (var list = new MemoryStream(filesTxtBytes))
+                        bararchive.AddFile(fullPath, list, BARAddFileOptions.Default);
+                }
+                else bararchive.AddFile(fullPath);
                 Main.LogDebugInfo($"Archive Creation: Processing item {i + 1}: Added file to archive: {fullPath}");
             }
         }
@@ -530,7 +564,7 @@ namespace Nautilus2027
                         });
 
                         // Combine the temporary folder path with the unique folder name
-                        string temppath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+                        string temppath = Path.Combine(AppTemp.Root, "zip_" + Guid.NewGuid().ToString("N"));   // Nautilus's Temp folder, deleted once packed (v1.38)
                         Main.LogDebugInfo($"Archive Creation: Processing item {i + 1}: Temporary extraction path: {temppath}");
 
                         await Dispatcher.InvokeAsync(() =>
@@ -582,15 +616,16 @@ namespace Nautilus2027
 
                         bararchive.AllowWhitespaceInFilenames = true;
 
-                        // files.txt first, then every file (files.txt included) in name order, so the same files
-                        // always give the same archive and SHA1.
-                        AddFilesInNameOrder(bararchive, temppath, i);
+                        // Each object's start-up files first, then every other file (files.txt included) in name
+                        // order, so the same files always give the same archive and SHA1.
+                        AddFilesInLoadOrder(bararchive, temppath, i);
 
                         bararchive.CreateManifest();
 
                         bararchive.Save();
 
                         bararchive = null;
+                        AppTemp.Delete(temppath);   // the ZIP's extracted copy
 
                         if (sdat && File.Exists(Main._settings.BarSdatSharcOutputDirectory + $"/{filename}.SHARC"))
                         {
@@ -662,9 +697,9 @@ namespace Nautilus2027
 
                         bararchive.AllowWhitespaceInFilenames = true;
 
-                        // files.txt first, then every file (files.txt included) in name order, so the same files
-                        // always give the same archive and SHA1.
-                        AddFilesInNameOrder(bararchive, folderPath, i);
+                        // Each object's start-up files first, then every other file (files.txt included) in name
+                        // order, so the same files always give the same archive and SHA1.
+                        AddFilesInLoadOrder(bararchive, folderPath, i);
 
                         bararchive.CreateManifest();
                         Main.LogDebugInfo("Archive Creation: Manifest created for archive.");
@@ -971,7 +1006,7 @@ namespace Nautilus2027
                 Main.LogDebugInfo($"Archive Unpacker: Starting unpacking for {filePaths.Length} files");
                 bool unpackingSuccess = await UnpackFilesAsync(filePaths);
 
-                string message = unpackingSuccess ? $"Success: {filePaths.Length} Files Unpacked" : "Unpacking Failed";
+                string message = unpackingSuccess ? $"Success: {filePaths.Length} Files Extracted" : "Extracting Failed";
                 TemporaryMessageHelper.ShowTemporaryMessage(ArchiveUnpackerDragAreaText, message, 2000);
 
                 Main.LogDebugInfo($"Archive Unpacker: Result - {message}");
@@ -981,18 +1016,22 @@ namespace Nautilus2027
                 // operation, exactly as if they had been dragged in. Asked again for archives inside those, and so on.
                 var handled = new HashSet<string>(filePaths.Select(f => Path.GetFullPath(f.Trim())), StringComparer.OrdinalIgnoreCase);
                 int round = 1;
+                string innerTemp = null;
+                string InnerTemp() => innerTemp ??= AppTemp.NewFolder("inner");
+                try
+                {
                 while (unpackingSuccess)
                 {
-                    var inner = FindInnerArchives(_lastMappedFolders).Where(f => handled.Add(Path.GetFullPath(f))).ToList();
+                    var inner = FindInnerArchives(_lastMappedFolders, InnerTemp).Where(f => handled.Add(Path.GetFullPath(f))).ToList();
                     if (inner.Count == 0) break;
                     Main.LogDebugInfo($"Archive Unpacker: {inner.Count} inner archive(s) found after round {round}");
                     var shown = inner.Take(12).Select(f => "  " + Path.GetFileName(f)).ToList();
                     if (inner.Count > shown.Count) shown.Add($"  ... and {inner.Count - shown.Count} more");
-                    var answer = ShellHost.IsWorker ? MessageBoxResult.Yes : MessageBox.Show(Main,
+                    var answer = ShellHost.IsWorker ? MessageBoxResult.Yes : !AskInnerArchives ? MessageBoxResult.No : MessageBox.Show(Main,
                         $"Mapping is complete. The archive(s) just unpacked contain {inner.Count} inner archive(s):{Environment.NewLine}{Environment.NewLine}" +
                         string.Join(Environment.NewLine, shown) + Environment.NewLine + Environment.NewLine +
-                        "Unpack and map them too? Each one is handled as its own archive, as if you had dragged it in.",
-                        "Archive Unpacker – Inner archives found", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.Yes);
+                        "Extract them too? Each one is handled as its own archive, as if you had dragged it in.",
+                        "Archive Extractor – Inner archives found", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.Yes);
                     if (answer != MessageBoxResult.Yes)
                     {
                         Main.LogDebugInfo("Archive Unpacker: Inner archives left as they are (user chose No)");
@@ -1008,15 +1047,17 @@ namespace Nautilus2027
                     });
                     TemporaryMessageHelper.ShowTemporaryMessage(ArchiveUnpackerDragAreaText, $"Processing {inner.Count} inner archive(s)....", 2000);
                     unpackingSuccess = await UnpackFilesAsync(inner.ToArray());
-                    string innerMessage = unpackingSuccess ? $"Success: {inner.Count} Inner Archives Unpacked" : "Unpacking Failed";
+                    string innerMessage = unpackingSuccess ? $"Success: {inner.Count} Inner Archives Extracted" : "Extracting Failed";
                     TemporaryMessageHelper.ShowTemporaryMessage(ArchiveUnpackerDragAreaText, innerMessage, 2000);
                     Main.LogDebugInfo($"Archive Unpacker: Inner archives round {round} - {innerMessage}");
                 }
+                }
+                finally { AppTemp.Delete(innerTemp); }   // the renamed copies of unnamed inner archives
             }
             else
             {
                 Main.LogDebugInfo("Archive Unpacker: Aborted - No files listed for Unpacking.");
-                TemporaryMessageHelper.ShowTemporaryMessage(ArchiveUnpackerDragAreaText, "No files listed for Unpacking.", 2000);
+                TemporaryMessageHelper.ShowTemporaryMessage(ArchiveUnpackerDragAreaText, "No files listed to extract.", 2000);
             }
         }
 
@@ -1149,13 +1190,67 @@ namespace Nautilus2027
         // the folders the last unpack operation mapped (searched afterwards for archives inside them)
         private readonly List<string> _lastMappedFolders = new List<string>();
 
+        /// <summary>False while another job (the heat scan, a tool's archive drop) uses this tab: archives inside are left as they are, without asking.</summary>
+        internal bool AskInnerArchives = true;
+
+        // one archive at a time through the tab, whoever asks (the heat scan, the tools' drops)
+        private static readonly SemaphoreSlim ExtractGate = new SemaphoreSlim(1, 1);
+
+        /// <summary>
+        /// Extracts and maps one archive (BAR, SDAT, SHARC) into outDir with this tab, as the right-click Extract does: on the
+        /// UI thread, one archive at a time, with the automatic mapper (normal, then the COREDATA list, then the UUID guess)
+        /// on and Verify, Patch MDLs, Repack All and Offline Mode off for the job, the path box empty (the UUID comes from the
+        /// file's name or the archive) and no question about archives inside it (they are left as they are). The tab's
+        /// settings are put back afterwards. Safe to call from any thread.
+        /// </summary>
+        internal static async Task ExtractAndMapAsync(string archive, string outDir)
+        {
+            await ExtractGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                await Application.Current.Dispatcher.InvokeAsync(async () =>
+                {
+                    MainWindow main = MainWindow.Instance;
+                    var tab = main.ArchiveToolTabView;
+                    // Verify first: it is put back last, after Repack All / Offline Mode (whose Checked handlers turn it on)
+                    var toggles = new List<(CheckBox Box, bool Value)>
+                    {
+                        (tab.CheckBoxArchiveMapperVerify, false),          // no check report: not needed, and slower
+                        (tab.CheckBoxArchiveMapperEXP, true),              // the automatic mapper
+                        (tab.CheckBoxArchiveMapperPatchMDLs, false),
+                        (tab.CheckBoxArchiveMapperRepackAll, false),
+                        (tab.CheckBoxArchiveMapperOfflineMode, false),
+                    };
+                    string pathBox = tab.ArchiveUnpackerPathTextBox.Text;
+                    main._settings.StagingOverrides["BAR_SDAT_SHARC"] = outDir;
+                    tab.AskInnerArchives = false;
+                    try
+                    {
+                        tab.ArchiveUnpackerPathTextBox.Text = "";
+                        await ShellRun.WithChecks(toggles, async () =>
+                        {
+                            ShellRun.SetList(tab.ArchiveUnpackerTextBox, new[] { archive });
+                            await tab.ArchiveUnpackerExecuteButtonClickAsync();
+                        });
+                    }
+                    finally
+                    {
+                        tab.AskInnerArchives = true;
+                        tab.ArchiveUnpackerPathTextBox.Text = pathBox;
+                        main._settings.StagingOverrides.TryRemove("BAR_SDAT_SHARC", out _);
+                    }
+                }).Task.Unwrap().ConfigureAwait(false);
+            }
+            finally { ExtractGate.Release(); }
+        }
+
         private static readonly HashSet<string> InnerArchiveExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".bar", ".sharc", ".sdat" };
 
         /// <summary>
         /// Archives inside the given mapped folders: files named .bar / .sharc / .sdat, or any file that starts like one
         /// (a BAR / SHARC in either byte order, or an SDAT) whatever its name, for entries the mapper couldn't name.
         /// </summary>
-        private static List<string> FindInnerArchives(IEnumerable<string> folders)
+        private static List<string> FindInnerArchives(IEnumerable<string> folders, Func<string> tempDir)
         {
             var found = new List<string>();
             foreach (string folder in folders.Distinct(StringComparer.OrdinalIgnoreCase))
@@ -1174,9 +1269,11 @@ namespace Nautilus2027
                         bool sdat = head[0] == 0x4E && head[1] == 0x50 && head[2] == 0x44 && head[3] == 0x00;
                         if (bar || sdat)
                         {
-                            // the unpacker goes by extension: give an unnamed archive a copy with the right one
-                            string named = f + (sdat ? ".sdat" : ".sharc");
-                            if (!File.Exists(named)) File.Copy(f, named);
+                            // the unpacker goes by extension: an unnamed archive gets a copy with the right one, in
+                            // Nautilus's Temp folder (v1.38: not next to the file, where it stayed in the output)
+                            string named = Path.Combine(tempDir(), Guid.NewGuid().ToString("N").Substring(0, 8), Path.GetFileName(f) + (sdat ? ".sdat" : ".sharc"));
+                            Directory.CreateDirectory(Path.GetDirectoryName(named));
+                            File.Copy(f, named);
                             found.Add(named);
                         }
                     }
@@ -1235,10 +1332,15 @@ namespace Nautilus2027
                     // Determine the action based on file extension
                     if (filename.ToLower().EndsWith(".bar") || filename.ToLower().EndsWith(".dat"))
                     {
-                        string barfile = Outputpath + $"/{filename}";
-                        // Copy the file to the output directory for processing
-                        File.WriteAllBytes(barfile, File.ReadAllBytes(filePath));
-                        await RunUnBAR.Run(Directory.GetCurrentDirectory(), barfile, Outputpath, false, (int)CdnMode.RETAIL);
+                        // the archive is read from a copy in Nautilus's Temp folder (v1.38: was in the output folder, where it stayed)
+                        string copyDir = AppTemp.NewFolder("archive");
+                        string barfile = Path.Combine(copyDir, filename);
+                        try
+                        {
+                            File.Copy(filePath, barfile);
+                            await RunUnBAR.Run(Directory.GetCurrentDirectory(), barfile, Outputpath, false, (int)CdnMode.RETAIL);
+                        }
+                        finally { AppTemp.Delete(copyDir); }
                         ogfilename = filename;
                         filename = filename[..^4];
 
@@ -1247,9 +1349,14 @@ namespace Nautilus2027
                     }
                     else if (filename.ToLower().EndsWith(".sharc"))
                     {
-                        string barfile = Outputpath + $"/{filename}";
-                        File.WriteAllBytes(barfile, File.ReadAllBytes(filePath));
-                        await RunUnBAR.Run(Directory.GetCurrentDirectory(), barfile, Outputpath, false, (int)CdnMode.RETAIL);
+                        string copyDir = AppTemp.NewFolder("archive");
+                        string barfile = Path.Combine(copyDir, filename);
+                        try
+                        {
+                            File.Copy(filePath, barfile);
+                            await RunUnBAR.Run(Directory.GetCurrentDirectory(), barfile, Outputpath, false, (int)CdnMode.RETAIL);
+                        }
+                        finally { AppTemp.Delete(copyDir); }
                         ogfilename = filename;
                         filename = filename[..^6];
 
@@ -1258,7 +1365,11 @@ namespace Nautilus2027
                     }
                     else if (filename.ToLower().EndsWith(".sdat"))
                     {
+                        // the decrypted .dat the SDAT is extracted from is an in-between file: deleted afterwards (v1.38)
+                        string datFile = Path.Combine(Outputpath, Path.GetFileNameWithoutExtension(filename) + ".dat");
+                        bool datThere = File.Exists(datFile);
                         await RunUnBAR.Run(Directory.GetCurrentDirectory(), filePath, Outputpath, true, (int)CdnMode.RETAIL);
+                        if (!datThere) { try { File.Delete(datFile); } catch (Exception) { } }
                         ogfilename = filename;
                         filename = filename[..^5];
 
@@ -1333,58 +1444,118 @@ namespace Nautilus2027
         }
 
 
+        /// <summary>
+        /// A line of the mapper's progress: in the debug log, in the unpacker's log box and, during a right-click job, in the
+        /// "Please wait" box.
+        /// </summary>
+        private void MapLog(string line)
+        {
+            Main.LogDebugInfo("Archive Unpacker: " + line);
+            Dispatcher.Invoke(() =>
+            {
+                LogBox.Append(ArchiveUnpackerTextBox, $"{Environment.NewLine}Archive Unpacker: {line}");
+                ArchiveUnpackerTextBox.ScrollToEnd();
+            });
+            ShellRun.Progress(line);
+        }
+
+        /// <summary>Files in the folder's root that still have a hash for a name (8 hex digits, any extension): not mapped yet.</summary>
+        private static List<string> UnmappedFiles(string directoryPath) =>
+            Directory.EnumerateFiles(directoryPath, "*", SearchOption.TopDirectoryOnly)
+                .Where(f => Regex.IsMatch(Path.GetFileNameWithoutExtension(f), @"^[A-F0-9]{8}(\..+)?$")).ToList();
+
+        /// <summary>
+        /// Maps one unpacked archive. v1.38: one mode for everything, each step only for what the steps before left unmapped:
+        ///  1. normal mapping (paths found in the files, the UUID or prefix from the box or the archive's path, scene names);
+        ///  2. the list of known COREDATA file names (was Coredata Mode: COREDATA, CORE_OBJECTS, SHADERS, CONFIG, 0.41 BARs);
+        ///  3. a UUID guessed from the hashes (was Raw Cache / Guess UUID Mode: SDATs straight from a CACHE folder). The guess
+        ///     is kept only if it names at least one more file, so a wrong guess can't rename the folder.
+        /// Each step is shown in the log box as it runs.
+        /// </summary>
         public async Task ExperimentalMapperAsync(string directoryPath, string ogfilename)
         {
-            // Check if the Coredata checkbox is checked and call MapCoreData041 if it is
-            if (CheckBoxArchiveMapperCoredata.IsChecked == true)
-            {
-                await MapCoreData041(directoryPath, ogfilename);
-                return;
-            }
-
             CurrentUUID = string.Empty;
             GuessedUUID = string.Empty;
             UUIDFoundInPath = string.Empty;
             UserSuppliedPathPrefix = string.Empty;
             Stopwatch MappingStopwatch = Stopwatch.StartNew();
             CheckForUUID();
-            if (CheckBoxArchiveMapperUUIDGuesser.IsChecked == true)
-            {
-                await UUIDguesserCheckAsync(directoryPath); // Now an async call
-            }
 
+            string label = string.IsNullOrEmpty(ogfilename) ? Path.GetFileName(directoryPath) : ogfilename;
             Main.LogDebugInfo($"Archive Unpacker: Starting experimental mapping for directory: {directoryPath}");
-            var allFilePaths = Directory.GetFiles(directoryPath, "*.*", SearchOption.AllDirectories);
-            var filePaths = allFilePaths
-                .Where(path =>
-                    !path.EndsWith(".dds") &&
-                    !path.EndsWith(".mp3") &&
-                    !path.EndsWith(".mp4"))
-                .ToArray();
-
-            var hashesToPaths = await InitialScanForPaths(filePaths);
-            Main.LogDebugInfo($"Archive Unpacker: Total unique hashes and paths found: {hashesToPaths.Count}");
-
             try
             {
+                // 1. normal mapping
+                MapLog($"{label}: normal mapping...");
+                var allFilePaths = Directory.GetFiles(directoryPath, "*.*", SearchOption.AllDirectories);
+                int total = allFilePaths.Length;
+                var hashesToPaths = await InitialScanForPaths(ScannableFiles(allFilePaths));
+                Main.LogDebugInfo($"Archive Unpacker: Total unique hashes and paths found: {hashesToPaths.Count}");
                 await RenameFiles(allFilePaths, new ConcurrentDictionary<string, string>(hashesToPaths), directoryPath);
-
-                // Check for unmapped files and attempt to map scene files
-                bool hasUnmappedFiles = CheckForUnmappedFiles(directoryPath);
-                if (hasUnmappedFiles)
-                {
+                if (CheckForUnmappedFiles(directoryPath))
                     await TryMapSceneFile(directoryPath);
+                var left = UnmappedFiles(directoryPath);
+                MapLog(left.Count == 0 ? $"{label}: normal mapping named every file ({total})."
+                                       : $"{label}: normal mapping left {left.Count} of {total} file(s) unmapped.");
+
+                // 2. known COREDATA file names
+                if (left.Count > 0)
+                {
+                    MapLog($"{label}: trying the COREDATA file names on the {left.Count} unmapped file(s)...");
+                    int named = await MapFromCoreDataList(directoryPath);
+                    left = UnmappedFiles(directoryPath);
+                    MapLog($"{label}: COREDATA file names named {named} file(s), {left.Count} still unmapped.");
                 }
-                FinalFolderCheckAsync(directoryPath);
+
+                // 3. guess the object's UUID
+                if (left.Count > 0)
+                {
+                    MapLog($"{label}: trying to guess the object's UUID (raw cache) for the {left.Count} unmapped file(s)...");
+                    string uuidBefore = CurrentUUID;
+                    await UUIDguesserCheckAsync(directoryPath);
+                    if (string.IsNullOrEmpty(GuessedUUID))
+                        MapLog($"{label}: no UUID could be guessed.");
+                    else
+                    {
+                        string guessed = GuessedUUID.Trim('/').Split('/').Last().ToUpperInvariant();
+                        MapLog($"{label}: guessed UUID {guessed}, mapping again...");
+                        int before = left.Count;
+                        var now = Directory.GetFiles(directoryPath, "*.*", SearchOption.AllDirectories);
+                        var again = await InitialScanForPaths(ScannableFiles(now));
+                        await RenameFiles(left.ToArray(), new ConcurrentDictionary<string, string>(again), directoryPath);
+                        if (CheckForUnmappedFiles(directoryPath))
+                            await TryMapSceneFile(directoryPath);
+                        left = UnmappedFiles(directoryPath);
+                        int named = before - left.Count;
+                        if (named > 0)
+                            MapLog($"{label}: with UUID {guessed}: {named} more file(s) named, {left.Count} still unmapped.");
+                        else
+                        {
+                            // nothing named with it: most likely a wrong guess (hash clash), so it must not rename the folder
+                            CurrentUUID = uuidBefore;
+                            GuessedUUID = string.Empty;
+                            MapLog($"{label}: UUID {guessed} named nothing more, so it is not used.");
+                        }
+                    }
+                }
+
+                MapLog(left.Count == 0 ? $"{label}: all files mapped."
+                                       : $"{label}: {left.Count} file(s) could not be mapped (the folder gets _CHECK).");
+                await FinalFolderCheckAsync(directoryPath);
             }
             catch (Exception ex)
             {
                 Main.LogDebugInfo($"Error in mapping operation: {ex.Message}");
+                MapLog($"{label}: mapping stopped: {ex.Message}");
             }
 
             MappingStopwatch.Stop();
             Main.LogDebugInfo($"Archive Unpacker: Mapping Completed (Time Taken {MappingStopwatch.ElapsedMilliseconds}ms)");
         }
+
+        /// <summary>The files whose contents are searched for paths (not DDS / MP3 / MP4).</summary>
+        private static string[] ScannableFiles(IEnumerable<string> files) =>
+            files.Where(path => !path.EndsWith(".dds") && !path.EndsWith(".mp3") && !path.EndsWith(".mp4")).ToArray();
 
         private async Task UUIDguesserCheckAsync(string directoryPath)
         {
@@ -1459,163 +1630,51 @@ namespace Nautilus2027
             }
         }
 
-        public async Task MapCoreData041(string directoryPath, string ogfilename)
+        /// <summary>
+        /// Names the files in the folder's root whose hash is in the list of known COREDATA file names
+        /// (dependencies\core_data_mapper_helper.txt, loaded once). Returns how many were named.
+        /// </summary>
+        private async Task<int> MapFromCoreDataList(string directoryPath)
         {
-            // Logging messages at the start
-            string logMessage = "Map CoreData: NOTE: COREDATA Mode enabled. This does not scan for paths in the usual way.\nMap CoreData: Instead it uses a preset list of paths to rename the files. \nMap CoreData: Use this mode for COREDATA/DEVARCHIVE/CONFIG/COREOBJECTS/NPBOOT etc.\nMap CoreData: Also can be used for 0.41 era BARs\nMap CoreData: Discovered a filename for an Unmapped file? Add to Mapper in the Path2Hash Tool!\nMap CoreData: COREDATA Mode Static Path Processing started";
-            Main.LogDebugInfo(logMessage);
-            Dispatcher.Invoke(() =>
-            {
-                LogBox.Append(ArchiveUnpackerTextBox, $"{Environment.NewLine}{logMessage}");
-                ArchiveUnpackerTextBox.ScrollToEnd();
-            });
-
-            string directoryName = new DirectoryInfo(directoryPath).Name;
-            logMessage = $"Map CoreData: Handling directory: {directoryName} with original filename: {ogfilename}";
-            Main.LogDebugInfo(logMessage);
-            Dispatcher.Invoke(() =>
-            {
-                LogBox.Append(ArchiveUnpackerTextBox, $"{Environment.NewLine}{logMessage}");
-                ArchiveUnpackerTextBox.ScrollToEnd();
-            });
-
-            // Load the helper file if not already loaded
             if (!isHelperLoaded)
             {
-                logMessage = "Map CoreData: Loading core_data_mapper_helper.txt. Please wait...";
-                Main.LogDebugInfo(logMessage);
-                Dispatcher.Invoke(() =>
-                {
-                    LogBox.Append(ArchiveUnpackerTextBox, $"{Environment.NewLine}{logMessage}");
-                    ArchiveUnpackerTextBox.ScrollToEnd();
-                });
-
                 string exeLocation = System.Reflection.Assembly.GetExecutingAssembly().Location;
                 string dependencyPath = Path.Combine(Path.GetDirectoryName(exeLocation), "dependencies", "core_data_mapper_helper.txt");
-
-                if (File.Exists(dependencyPath))
+                if (!File.Exists(dependencyPath))
                 {
-                    var fileLines = await File.ReadAllLinesAsync(dependencyPath);
-                    foreach (var line in fileLines)
-                    {
-                        var parts = line.Split(':');
-                        if (parts.Length == 2)
-                        {
-                            // Store each hash and its corresponding new path
-                            hashToPath[parts[0].Trim()] = parts[1].Trim();
-                        }
-                    }
-
-                    isHelperLoaded = true;
-                    logMessage = $"Map CoreData: core_data_mapper_helper.txt loaded successfully with {fileLines.Length} lines.";
-                    Main.LogDebugInfo(logMessage);
-                    Dispatcher.Invoke(() =>
-                    {
-                        LogBox.Append(ArchiveUnpackerTextBox, $"{Environment.NewLine}{logMessage}");
-                        ArchiveUnpackerTextBox.ScrollToEnd();
-                    });
+                    MapLog("core_data_mapper_helper.txt not found: COREDATA file names skipped.");
+                    return 0;
                 }
-                else
+                var fileLines = await File.ReadAllLinesAsync(dependencyPath);
+                foreach (var line in fileLines)
                 {
-                    logMessage = "Map CoreData: core_data_mapper_helper.txt not found.";
-                    Main.LogDebugInfo(logMessage);
-                    Dispatcher.Invoke(() =>
-                    {
-                        LogBox.Append(ArchiveUnpackerTextBox, $"{Environment.NewLine}{logMessage}");
-                        ArchiveUnpackerTextBox.ScrollToEnd();
-                    });
-                    return;
+                    var parts = line.Split(':');
+                    if (parts.Length == 2)
+                        hashToPath[parts[0].Trim()] = parts[1].Trim();   // hash -> path
                 }
+                isHelperLoaded = true;
+                Main.LogDebugInfo($"Map CoreData: core_data_mapper_helper.txt loaded with {fileLines.Length} lines.");
             }
-
-            // Get all files in the root of the directory path, excluding subdirectories
-            var rootFiles = Directory.GetFiles(directoryPath, "*", SearchOption.TopDirectoryOnly);
 
             int filesRenamedCount = 0;
-
-            foreach (var filePath in rootFiles)
+            foreach (var filePath in Directory.GetFiles(directoryPath, "*", SearchOption.TopDirectoryOnly))
             {
-                string filenameWithoutExtension = Path.GetFileNameWithoutExtension(filePath);
-                if (hashToPath.TryGetValue(filenameWithoutExtension, out var newPath))
+                if (!hashToPath.TryGetValue(Path.GetFileNameWithoutExtension(filePath), out var newPath)) continue;
+                string newFilePath = Path.Combine(directoryPath, newPath);
+                try
                 {
-                    string newFilePath = Path.Combine(directoryPath, newPath);
-
-                    // Ensure the target directory exists
                     Directory.CreateDirectory(Path.GetDirectoryName(newFilePath));
-
-                    try
-                    {
-                        // Rename the file to the new path
-                        File.Move(filePath, newFilePath);
-                        Main.LogDebugInfo($"Map CoreData: Renamed {filePath} to {newFilePath}");
-                        filesRenamedCount++;
-                    }
-                    catch (Exception ex)
-                    {
-                        Main.LogDebugInfo($"Map CoreData: Failed to rename {filePath} to {newFilePath}: {ex.Message}");
-                    }
-
-                    // Allow the UI to update
-                    await Task.Yield();
+                    File.Move(filePath, newFilePath);
+                    Main.LogDebugInfo($"Map CoreData: Renamed {filePath} to {newFilePath}");
+                    filesRenamedCount++;
                 }
-            }
-
-            logMessage = $"Map CoreData: {filesRenamedCount} files renamed.";
-            Main.LogDebugInfo(logMessage);
-            Dispatcher.Invoke(() =>
-            {
-                LogBox.Append(ArchiveUnpackerTextBox, $"{Environment.NewLine}{logMessage}");
-                ArchiveUnpackerTextBox.ScrollToEnd();
-            });
-
-            // Rescan the directory for unmapped files
-            rootFiles = Directory.GetFiles(directoryPath, "*", SearchOption.TopDirectoryOnly);
-
-            // Check for unmapped files
-            var unmappedFiles = rootFiles.Where(filePath =>
-            {
-                string filenameWithoutExtension = Path.GetFileNameWithoutExtension(filePath);
-                return Regex.IsMatch(filenameWithoutExtension, @"^[A-F0-9]{8}$", RegexOptions.IgnoreCase);
-            }).ToList();
-
-            if (unmappedFiles.Any())
-            {
-                logMessage = $"Map CoreData: {unmappedFiles.Count} unmapped files found:";
-                Main.LogDebugInfo(logMessage);
-                Dispatcher.Invoke(() =>
+                catch (Exception ex)
                 {
-                    LogBox.Append(ArchiveUnpackerTextBox, $"{Environment.NewLine}{logMessage}");
-                    ArchiveUnpackerTextBox.ScrollToEnd();
-                });
-
-                foreach (var unmappedFile in unmappedFiles)
-                {
-                    logMessage = $"Map CoreData: Unmapped file - {unmappedFile}";
-                    Main.LogDebugInfo(logMessage);
-
-
-                    // Allow the UI to update
-                    await Task.Yield();
+                    Main.LogDebugInfo($"Map CoreData: Failed to rename {filePath} to {newFilePath}: {ex.Message}");
                 }
+                await Task.Yield();
             }
-            else
-            {
-                logMessage = "Map CoreData: No unmapped files found.";
-                Main.LogDebugInfo(logMessage);
-                Dispatcher.Invoke(() =>
-                {
-                    LogBox.Append(ArchiveUnpackerTextBox, $"{Environment.NewLine}{logMessage}");
-                    ArchiveUnpackerTextBox.ScrollToEnd();
-                });
-            }
-
-            logMessage = "Map CoreData: Completed handling the directory.\nMap CoreData: Double click here to open Output folder";
-            Main.LogDebugInfo(logMessage);
-            Dispatcher.Invoke(() =>
-            {
-                LogBox.Append(ArchiveUnpackerTextBox, $"{Environment.NewLine}{logMessage}");
-                ArchiveUnpackerTextBox.ScrollToEnd();
-            });
+            return filesRenamedCount;
         }
 
 
@@ -1677,6 +1736,7 @@ namespace Nautilus2027
         {
             Main.LogDebugInfo($"Archive Unpacker: Starting directory final check: {directoryPath}");
 
+            int mapped = _lastMappedFolders.IndexOf(directoryPath);   // archives inside it are looked for afterwards, wherever it ends up
             string directoryName = Path.GetFileName(directoryPath);
             string parentDirectoryPath = Directory.GetParent(directoryPath)?.FullName ?? string.Empty;
             string newDirectoryName = directoryPath;
@@ -1852,6 +1912,7 @@ namespace Nautilus2027
 
             // Final move operation with updated path
             Directory.Move(directoryPath, finalDirectoryPath);
+            if (mapped >= 0) _lastMappedFolders[mapped] = finalDirectoryPath;
             Main.LogDebugInfo($"Archive Unpacker: Directory moved to 'checked' at '{finalDirectoryPath}'.");
 
             // Copy JobReport.txt if exists
@@ -1959,7 +2020,6 @@ namespace Nautilus2027
 
             // Disable the other specified checkboxes
             CheckBoxArchiveMapperOfflineMode.IsChecked = false;
-            CheckBoxArchiveMapperCoredata.IsChecked = false;
         }
 
         private void CheckBoxArchiveMapperOfflineMode_Checked(object sender, RoutedEventArgs e)
@@ -1970,17 +2030,6 @@ namespace Nautilus2027
 
             // Disable the other specified checkboxes
             CheckBoxArchiveMapperRepackAll.IsChecked = false;
-            CheckBoxArchiveMapperCoredata.IsChecked = false;
-        }
-
-        private void CheckBoxArchiveMapperCoredata_Checked(object sender, RoutedEventArgs e)
-        {
-            // Check and enable the CheckBoxArchiveMapperVerify checkbox
-
-
-            // Disable the other specified checkboxes
-            CheckBoxArchiveMapperRepackAll.IsChecked = false;
-            CheckBoxArchiveMapperOfflineMode.IsChecked = false;
         }
 
         

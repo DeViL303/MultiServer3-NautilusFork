@@ -10,7 +10,6 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using Newtonsoft.Json;
 using Ookii.Dialogs.Wpf;
 
 namespace Nautilus2027
@@ -228,7 +227,8 @@ namespace Nautilus2027
             string file = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dependencies", "ebootdefs.json");
             try
             {
-                var map = JsonConvert.DeserializeObject<Dictionary<string, EbootInfo>>(File.ReadAllText(file));
+                var map = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, EbootInfo>>(File.ReadAllText(file),
+                    new System.Text.Json.JsonSerializerOptions { AllowTrailingCommas = true, ReadCommentHandling = System.Text.Json.JsonCommentHandling.Skip, PropertyNameCaseInsensitive = true });
                 if (map == null || map.Count == 0) { notes.Add("dependencies\\ebootdefs.json is empty."); return null; }
                 _defs = new Dictionary<string, EbootInfo>(map, StringComparer.OrdinalIgnoreCase);
                 return _defs;

@@ -3,7 +3,6 @@
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -92,7 +91,7 @@ namespace Nautilus2027.Unluac
     public static void printSequence(Decompiler d, Output @out, List<Expression> exprs, bool linebreak, bool multiple) {
       int n = exprs.Count;
       int i = 1;
-      foreach(Expression expr in exprs) {
+      foreach(Expression expr in exprs) { UnluacAbort.Check();
         bool last = (i == n);
         if(expr.isMultiple()) {
           last = true;

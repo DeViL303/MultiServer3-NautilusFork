@@ -7,7 +7,6 @@ using System.Linq;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using Nautilus2027.Formats;
 
 // Home sky / atmosphere: .ATMOS (XML written by the Maya "Home Sky" tool) and its .CDATA (particle cloud sprites).
 //

@@ -4,7 +4,6 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.Json;
 
 // glTF 2.0 / GLB loader -> flat list of triangle parts in world space.
@@ -377,6 +376,7 @@ namespace Nautilus2027.Formats.Home
                                 bool atBind = JM.All(mm => Enumerable.Range(0, 16).All(e => Math.Abs(mm[e] - (e % 5 == 0 ? 1 : 0)) < 1e-5));
                                 part.P = new List<V3>(P0.Length);
                                 part.N = N0 != null ? new List<V3>(P0.Length) : null;
+                                var bind = new double[P0.Length][];
                                 for (int k = 0; k < P0.Length; k++)
                                 {
                                     var m = new double[16];
@@ -393,6 +393,7 @@ namespace Nautilus2027.Formats.Home
                                     if (tw == 0 || atBind) m = Mat4.Identity();
                                     else if (Math.Abs(tw - 1) > 1e-4) for (int e = 0; e < 16; e++) m[e] /= tw;
                                     part.P.Add(Mat4.Point(m, P0[k][0], P0[k][1], P0[k][2]));
+                                    bind[k] = m;
                                     if (part.N != null)
                                     {
                                         var nt = Mat4.Inv3T(m);
@@ -409,6 +410,7 @@ namespace Nautilus2027.Formats.Home
                                     skin.W.Add(Enumerable.Range(0, 4).Select(c => c < ww.Length ? ww[c] : 0).ToArray());
                                 }
                                 part.Skin = skin;
+                                ReadShapes(part, pr, mesh, bind);
                                 ReadExtraAttributes(part, at, mesh, Mat4.Identity(), 1);
                                 if (primMode == 5) part.StripIndices = I;
                                 parts.Add(part);
@@ -417,6 +419,13 @@ namespace Nautilus2027.Formats.Home
 
                             part.P = P0.Select(v => Mat4.Point(M, v[0], v[1], v[2])).ToList();
                             part.N = N0?.Select(v => Mat4.Normal(NT, v[0], v[1], v[2])).ToList();
+                            if (JointOver(ni) is int over && over >= 0)
+                            {
+                                // a part that hangs on a bone as it is (a robot's arm, a hat): it goes wherever that bone goes
+                                part.Skin = new SourceSkin { Names = doc.Skeleton.Joints.Select(j => j.Label ?? j.Name).ToList() };
+                                for (int k = 0; k < part.P.Count; k++) { part.Skin.J.Add(new[] { over, 0, 0, 0 }); part.Skin.W.Add(new double[] { 1, 0, 0, 0 }); }
+                            }
+                            ReadShapes(part, pr, mesh, Enumerable.Repeat(M, P0.Length).ToArray());
                             if (det < 0) part.Tris = part.Tris.Select(t => new[] { t[0], t[2], t[1] }).ToList();
                             ReadExtraAttributes(part, at, mesh, M, det);
                             if (primMode == 5 && det >= 0) part.StripIndices = I;
@@ -428,6 +437,27 @@ namespace Nautilus2027.Formats.Home
                 }
                 foreach (int ni in roots) Walk(ni, Mat4.Identity());
                 return parts;
+            }
+
+            // morph targets: POSITION offsets per vertex; the names are in mesh.extras.targetNames (Blender and most others)
+            void ReadShapes(SourcePart part, JsonElement pr, JsonElement mesh, double[][] toModel)
+            {
+                var targets = Arr(pr, "targets");
+                if (targets.Count == 0) return;
+                var names = Has(mesh, "extras", out var ex) ? Arr(ex, "targetNames").Select(x => x.ValueKind == JsonValueKind.String ? x.GetString() : null).ToList() : new List<string>();
+                void Note(string t) { if (!doc.Notes.Contains(t)) doc.Notes.Add(t); }
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    int a = Int(targets[i], "POSITION", -1);
+                    if (a < 0) continue;
+                    string raw = i < names.Count && !string.IsNullOrWhiteSpace(names[i]) ? names[i] : "shape_" + i;
+                    string name = HmFaceShapes.Clean(raw);
+                    if (name != raw) Note($"blend shape \"{raw}\" is written as {name}");
+                    var D = Accessor(a);
+                    var s = new SourceShape { Name = name };
+                    for (int v = 0; v < D.Length && v < toModel.Length; v++) s.Add(v, Mat4.Vector(toModel[v], D[v][0], D[v][1], D[v][2]));
+                    if (!SourceShape.AddTo(ref part.Shapes, s)) Note($"there are two blend shapes called {name}; only the first one is used");
+                }
             }
 
             void ReadExtraAttributes(SourcePart part, JsonElement at, JsonElement mesh, double[] M, double det)
@@ -476,9 +506,23 @@ namespace Nautilus2027.Formats.Home
                     var ad = GltfAnimImport.Parse(u8, files);
                     doc.SkeletonKey = ad.Skeleton.Key;
                     doc.SkeletonJoints = ad.Skeleton.Joints.Count;
+                    doc.Skeleton = ad.Skeleton;
                     doc.SkeletonNodes = ad.JointNodes;
                 }
                 catch (Exception) { }
+            }
+            var parentOf = new Dictionary<int, int>();
+            for (int i = 0; i < nodes.Count; i++) foreach (var c in Arr(nodes[i], "children")) parentOf[c.GetInt32()] = i;
+            int JointOver(int node)
+            {
+                if (doc.SkeletonNodes == null) return -1;
+                for (int guard = 0; guard < 4096; guard++)
+                {
+                    int slot = doc.SkeletonNodes.IndexOf(node);
+                    if (slot >= 0) return slot;
+                    if (!parentOf.TryGetValue(node, out node)) return -1;
+                }
+                return -1;
             }
             int SkeletonSlot(List<int> skinJoints, int slot)
             {

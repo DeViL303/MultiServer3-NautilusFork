@@ -197,6 +197,7 @@ namespace Nautilus2027.Formats.Home
             }
             // per stack: model id -> property -> 3 curves
             var stackAnims = new List<(FbxNode Stack, Dictionary<string, Dictionary<string, FCurve[]>> Props)>();
+            var stackShapes = new Dictionary<FbxNode, List<(string Name, FCurve Curve)>>();       // face shapes: the channels' DeformPercent, 0 to 100
             foreach (var st in stacks)
             {
                 var props = new Dictionary<string, Dictionary<string, FCurve[]>>();
@@ -204,6 +205,21 @@ namespace Nautilus2027.Formats.Home
                     foreach (var (cn, _) in Kids(IdOf(layer), "AnimationCurveNode"))
                     {
                         if (!parentsOf.TryGetValue(IdOf(cn), out var targets)) continue;
+                        var channel = targets.Where(t => t.Type == "OP" && t.Prop == "DeformPercent" && byId.TryGetValue(t.Id, out var dn) && dn.Name == "Deformer").Select(t => byId[t.Id]).FirstOrDefault();
+                        if (channel != null)
+                        {
+                            string shape = ObjName(channel.Props.Count > 1 ? channel.Props[1] : "");
+                            if (shape.Length == 0) shape = Kids(IdOf(channel), "Geometry").Select(k => ObjName(k.Item1.Props.Count > 1 ? k.Item1.Props[1] : "")).LastOrDefault() ?? "";
+                            foreach (var (cv, _) in Kids(IdOf(cn), "AnimationCurve"))
+                            {
+                                var c = ReadCurve(cv, 0);
+                                if (c.T.Length == 0) continue;
+                                if (!stackShapes.TryGetValue(st, out var l)) stackShapes[st] = l = new List<(string, FCurve)>();
+                                l.Add((HmFaceShapes.Clean(shape), c));
+                                break;
+                            }
+                            continue;
+                        }
                         var tgt = targets.FirstOrDefault(t => t.Type == "OP" && byId.TryGetValue(t.Id, out var tn) && tn.Name == "Model" &&
                                                               (t.Prop == "Lcl Translation" || t.Prop == "Lcl Rotation" || t.Prop == "Lcl Scaling"));
                         if (tgt == null) continue;
@@ -224,7 +240,7 @@ namespace Nautilus2027.Formats.Home
                         if (!props.TryGetValue(tgt.Id, out var mp)) props[tgt.Id] = mp = new Dictionary<string, FCurve[]>();
                         mp[tgt.Prop] = curves;
                     }
-                if (props.Count > 0) stackAnims.Add((st, props));
+                if (props.Count > 0 || stackShapes.ContainsKey(st)) stackAnims.Add((st, props));
             }
 
             // ---- joint set
@@ -287,6 +303,27 @@ namespace Nautilus2027.Formats.Home
                     int p = JointParent(order[k]);
                     if (p > k) { var n = order[p]; order.RemoveAt(p); order.Insert(k, n); Reindex(); moved = true; break; }
                 }
+            }
+            // no Home data (a default Blender export drops it): if it is the avatar's rig, use that rig's key and joint order
+            uint JointHash(FbxNode m, int k)
+            {
+                var hv = UserNum(Props70(m), "home_hash");
+                string nm = ObjName(m.Props.Count > 1 ? m.Props[1] : "");
+                return hv.HasValue ? (uint)hv.Value : HmSkeleton.LabelHash(HmRoundTrip.BaseName(nm.Length > 0 ? nm : "joint" + k));
+            }
+            uint? avatarKey = null;
+            if (!order.Any(m => UserNum(Props70(m), "home_key").HasValue))
+            {
+                var hashes = order.Select(JointHash).ToList();
+                var rig = HmSkeletonProfiles.AvatarRig(hashes, out string hint);
+                if (rig.HasValue)
+                {
+                    order = rig.Value.Order.Select(h => order[hashes.IndexOf(h)]).ToList();
+                    Reindex();
+                    avatarKey = rig.Value.Key;
+                    doc.Notes.Add($"the skeleton is the {rig.Value.Label}: its own key 0x{rig.Value.Key:x8} and joint order are used");
+                }
+                else if (hint != null) doc.Notes.Add(hint);
             }
             var parentIdx = order.Select(JointParent).ToArray();
             jointIds = order.Select(IdOf).ToList();
@@ -385,6 +422,7 @@ namespace Nautilus2027.Formats.Home
                 var j = new SkJoint
                 {
                     Index = k,
+                    Label = name,
                     Hash = hv.HasValue ? (uint)hv.Value : HmSkeleton.LabelHash(HmRoundTrip.BaseName(name)),
                     Parent = (short)parentIdx[k],
                     Flags = (short)(UserNum(pr, "home_flags") ?? 0),
@@ -413,12 +451,12 @@ namespace Nautilus2027.Formats.Home
                 key = UserNum(pr, "home_key");
                 if (key.HasValue) owns = (short)(UserNum(pr, "home_ownsMemory") ?? 0);
             }
-            sk.Key = key.HasValue ? (uint)key.Value : HmSkeleton.NewKey(sk);
+            sk.Key = key.HasValue ? (uint)key.Value : avatarKey ?? HmSkeleton.NewKey(sk);
             sk.OwnsMemory = owns;
-            doc.KeyFromFile = key.HasValue;
+            doc.KeyFromFile = key.HasValue || avatarKey.HasValue;
             doc.JointFlagsFromFile = order.All(m => UserNum(Props70(m), "home_flags").HasValue);
             doc.Skeleton = sk;
-            if (!key.HasValue) doc.Notes.Add($"new skeleton key 0x{sk.Key:x8} (an MDL made for this skeleton must use the same key)");
+            if (!key.HasValue && !avatarKey.HasValue) doc.Notes.Add($"new skeleton key 0x{sk.Key:x8} (an MDL made for this skeleton must use the same key)");
             doc.RestPoseFromCurrentPose = fromCluster + fromPose == 0;
             if (fromCluster + fromPose < order.Count && doc.HadSkin)
                 doc.Notes.Add($"rest pose: {fromCluster} joint(s) from the skin, {fromPose} from the bind pose, {order.Count - fromCluster - fromPose} from the joints' own transforms");
@@ -438,6 +476,9 @@ namespace Nautilus2027.Formats.Home
                     foreach (var cvs in mp.Values)
                         foreach (var cv in cvs)
                             if (cv.T != null) foreach (var t in cv.T) keyTimes.Add(Math.Round(t * 1e6) / 1e6);
+                bool faceOnly = keyTimes.Count == 0;
+                stackShapes.TryGetValue(st, out var shapeCurves);
+                if (faceOnly && shapeCurves != null) foreach (var (_, c) in shapeCurves) foreach (var t in c.T) keyTimes.Add(Math.Round(t * 1e6) / 1e6);
                 if (keyTimes.Count == 0) continue;
                 double start = keyTimes.Min, stop = keyTimes.Max;
                 double? ls = UserNum(spr, "LocalStart"), le = UserNum(spr, "LocalStop");
@@ -542,6 +583,12 @@ namespace Nautilus2027.Formats.Home
                     try { using var uj = System.Text.Json.JsonDocument.Parse(hus); HmAnimation.ApplyUserChannels(uj.RootElement.Clone(), clip); }
                     catch (System.Text.Json.JsonException) { }
                 }
+                if (shapeCurves != null)
+                {
+                    clip.Shapes = new Dictionary<string, ShapeCurve>();
+                    foreach (var (shape, c) in shapeCurves) ShapeCurve.Add(clip.Shapes, shape, new ShapeCurve { T = c.T.Select(t => t - start).ToArray(), V = c.V.Select(v => v / 100).ToArray(), Step = c.Step.Length > 0 && c.Step.All(x => x) });
+                }
+                if (faceOnly && shapeCurves != null) { clip.Items.Clear(); clip.Duration = (float)(stop - start); doc.FaceOnly.Add((clipName, clip)); continue; }
                 if (clip.Items.Count == 0) continue;
                 doc.Clips.Add((clipName, clip));
             }
@@ -591,8 +638,9 @@ namespace Nautilus2027.Formats.Home
         /// are in the order of the skeleton <see cref="ParseAnimation(byte[])"/> makes from the same file (so the .SKN made
         /// from it on the ANI / SKN tab fits).
         /// </summary>
-        private static Dictionary<string, (int[] J, double[] W)[]> ReadSkins(byte[] bytes, FbxNode objects, FbxNode conns, out uint key, out int jointCount, List<string> notes)
+        private static Dictionary<string, (int[] J, double[] W)[]> ReadSkins(byte[] bytes, FbxNode objects, FbxNode conns, out uint key, out int jointCount, out HmSkeletonFile skeleton, out Dictionary<string, int> jointIndex, List<string> notes)
         {
+            skeleton = null; jointIndex = new Dictionary<string, int>();
             key = 0;
             jointCount = 0;
             var outD = new Dictionary<string, (int[] J, double[] W)[]>();
@@ -603,8 +651,9 @@ namespace Nautilus2027.Formats.Home
             try { sk = ParseAnimation(bytes, out jointIds); }
             catch (Exception ex) { notes.Add("the FBX is rigged but its skeleton could not be read (" + ex.Message + "); converted as a static model"); return outD; }
             key = sk.Skeleton.Key;
+            skeleton = sk.Skeleton;
             jointCount = sk.Skeleton.Joints.Count;
-            var jointIndex = new Dictionary<string, int>();
+            notes.AddRange(sk.Notes.Where(n => n.StartsWith("the skeleton is ")));
             for (int k = 0; k < jointIds.Count; k++) jointIndex[jointIds[k]] = k;
 
             var byId = new Dictionary<string, FbxNode>();

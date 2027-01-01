@@ -4,39 +4,6 @@ namespace ComponentAce.Compression.Libs.zlib
 {
     public sealed class ZStream
     {
-        private const int MAX_WBITS = 15;
-
-        private const int Z_NO_FLUSH = 0;
-
-        private const int Z_PARTIAL_FLUSH = 1;
-
-        private const int Z_SYNC_FLUSH = 2;
-
-        private const int Z_FULL_FLUSH = 3;
-
-        private const int Z_FINISH = 4;
-
-        private const int MAX_MEM_LEVEL = 9;
-
-        private const int Z_OK = 0;
-
-        private const int Z_STREAM_END = 1;
-
-        private const int Z_NEED_DICT = 2;
-
-        private const int Z_ERRNO = -1;
-
-        private const int Z_STREAM_ERROR = -2;
-
-        private const int Z_DATA_ERROR = -3;
-
-        private const int Z_MEM_ERROR = -4;
-
-        private const int Z_BUF_ERROR = -5;
-
-        private const int Z_VERSION_ERROR = -6;
-
-        private static readonly int DEF_WBITS = 15;
 
         public byte[] next_in;
 
@@ -58,59 +25,11 @@ namespace ComponentAce.Compression.Libs.zlib
 
         internal Deflate dstate;
 
-        internal Inflate istate;
-
         internal int data_type;
 
         public long adler;
 
         internal Adler32 _adler = new Adler32();
-
-        public int inflateInit()
-        {
-            return inflateInit(DEF_WBITS);
-        }
-
-        public int inflateInit(int w)
-        {
-            istate = new Inflate();
-            return istate.inflateInit(this, w);
-        }
-
-        public int inflate(int f)
-        {
-            if (istate == null)
-                return -2;
-            return istate.inflate(this, f);
-        }
-
-        public int inflateEnd()
-        {
-            if (istate == null)
-                return -2;
-            int result = istate.inflateEnd(this);
-            istate = null;
-            return result;
-        }
-
-        public int inflateSync()
-        {
-            if (istate == null)
-                return -2;
-            return istate.inflateSync(this);
-        }
-
-        public int inflateSetDictionary(byte[] dictionary, int dictLength)
-        {
-            if (istate == null)
-                return -2;
-            return istate.inflateSetDictionary(this, dictionary, dictLength);
-        }
-
-        public int deflateInit(int level)
-        {
-            return deflateInit(level, 15);
-        }
 
         public int deflateInit(int level, int bits)
         {
@@ -123,29 +42,6 @@ namespace ComponentAce.Compression.Libs.zlib
             if (dstate == null)
                 return -2;
             return dstate.deflate(this, flush);
-        }
-
-        public int deflateEnd()
-        {
-            if (dstate == null)
-                return -2;
-            int result = dstate.deflateEnd();
-            dstate = null;
-            return result;
-        }
-
-        public int deflateParams(int level, int strategy)
-        {
-            if (dstate == null)
-                return -2;
-            return dstate.deflateParams(this, level, strategy);
-        }
-
-        public int deflateSetDictionary(byte[] dictionary, int dictLength)
-        {
-            if (dstate == null)
-                return -2;
-            return dstate.deflateSetDictionary(this, dictionary, dictLength);
         }
 
         internal void flush_pending()
@@ -189,14 +85,6 @@ namespace ComponentAce.Compression.Libs.zlib
             next_in_index += num;
             total_in += num;
             return num;
-        }
-
-        public void free()
-        {
-            next_in = null;
-            next_out = null;
-            msg = null;
-            _adler = null;
         }
     }
 }

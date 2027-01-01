@@ -2,8 +2,6 @@
 // Copyright (c) 2011-2020 tehtmi, with portions Copyright (c) 2014 Thomas Klaeger. MIT licence: see LICENSE-unluac.txt.
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -77,7 +75,7 @@ namespace Nautilus2027.Unluac
           int newlines = 0;
           int unprintable = 0;
           bool rawstring = d.getConfiguration().rawstring;
-          for(int i = 0; i < _string.Length; i++) {
+          for(int i = 0; i < _string.Length; i++) { UnluacAbort.Check();
             char c = _string[i];
             if(c == '\n') {
               newlines++;
@@ -95,7 +93,7 @@ namespace Nautilus2027.Unluac
             int pipe = 0;
             string pipeString = "]]";
             string startPipeString = "]";
-            while(_string.EndsWith(startPipeString, StringComparison.Ordinal) || _string.IndexOf(pipeString, StringComparison.Ordinal) >= 0) {
+            while(_string.EndsWith(startPipeString, StringComparison.Ordinal) || _string.IndexOf(pipeString, StringComparison.Ordinal) >= 0) { UnluacAbort.Check();
               pipe++;
               pipeString = "]";
               int i = pipe;
@@ -116,7 +114,7 @@ namespace Nautilus2027.Unluac
             @out.setIndentationLevel(indent);
           } else {
             @out.print("\"");
-            for(int i = 0; i < _string.Length; i++) {
+            for(int i = 0; i < _string.Length; i++) { UnluacAbort.Check();
               char c = _string[i];
               if(c <= 31 || c >= 127) {
                 if(c == 7) {
@@ -137,7 +135,7 @@ namespace Nautilus2027.Unluac
                   string dec = JavaUtil.Str((int) c);
                   int len = dec.Length;
                   @out.print("\\");
-                  while(len++ < 3) {
+                  while(len++ < 3) { UnluacAbort.Check();
                     @out.print("0");
                   }
                   @out.print(dec);
@@ -214,7 +212,7 @@ namespace Nautilus2027.Unluac
       if(start != '_' && !char.IsLetter(start)) {
         return false;
       }
-      for(int i = 1; i < _string.Length; i++) {
+      for(int i = 1; i < _string.Length; i++) { UnluacAbort.Check();
         char next = _string[i];
         if(char.IsLetter(next)) {
           continue;

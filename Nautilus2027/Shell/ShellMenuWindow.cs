@@ -147,8 +147,8 @@ namespace Nautilus2027
             {
                 Text = "Right-click a Home file or folder in Windows Explorer to get a \"Nautilus Tools\" sub-menu with what Nautilus " +
                        "can do with it: Unpack and Map archives, Create BAR / SDAT / SHARC from folders, Convert to GLB / FBX / OBJ, " +
-                       "Compile / Decompile, Preview and more. It runs in the background (a small \"Please wait\" box shows while it works, " +
-                       "no Nautilus window, no questions) and what's made is saved next to the file you right-clicked.",
+                       "Create Full Body Suits, Compile / Decompile, Preview and more. It runs in the background (a small \"Please wait\" box shows while it works, " +
+                       "no Nautilus window, no questions; only full body suits and rigging open the rig editor) and what's made is saved next to the file you right-clicked.",
                 Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap,
             });
             top.Children.Add(new TextBlock
@@ -168,7 +168,7 @@ namespace Nautilus2027
             var selectDefault = AppButton("Home Types", (s, e) => { foreach (var t in ShellMenu.Types) _boxes[t.Id].IsChecked = t.OnByDefault; });
             selectAll.ToolTip = "Tick every type";
             selectNone.ToolTip = "Untick every type";
-            selectDefault.ToolTip = "Tick the Home file types and folders, but not common formats such as PNG, WAV, JSON or XML";
+            selectDefault.ToolTip = "Tick the Home file types, folders and 3D models, but not common formats such as PNG, WAV, JSON or XML";
             foreach (var b in new[] { selectAll, selectNone, selectDefault })
             {
                 b.Margin = new Thickness(0, 0, 6, 0);

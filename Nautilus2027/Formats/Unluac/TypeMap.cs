@@ -3,7 +3,6 @@
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -95,7 +94,7 @@ namespace Nautilus2027.Unluac
 
     public TypeMap(Dictionary<int, Type> usertypemap) {
       int maximum = 0;
-      foreach(int typecode in usertypemap.Keys) {
+      foreach(int typecode in usertypemap.Keys) { UnluacAbort.Check();
         maximum = Math.Max(maximum, typecode);
       }
       types = new Type[maximum + 1];
@@ -109,7 +108,7 @@ namespace Nautilus2027.Unluac
       int user_string = UNMAPPED;
       int user_short_string = UNMAPPED;
       int user_long_string = UNMAPPED;
-      foreach(var entry in usertypemap) {
+      foreach(var entry in usertypemap) { UnluacAbort.Check();
         int typecode = entry.Key;
         Type type = entry.Value;
         types[typecode] = type;

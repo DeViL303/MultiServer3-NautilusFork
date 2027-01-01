@@ -3,7 +3,6 @@
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -27,7 +26,7 @@ namespace Nautilus2027.Unluac
   
     public override void walk(Walker w) {
       w.visitStatement(this);
-      foreach(Expression expression in values) {
+      foreach(Expression expression in values) { UnluacAbort.Check();
         expression.walk(w);
       }
     }
@@ -51,7 +50,7 @@ namespace Nautilus2027.Unluac
       if(values.Length > 0) {
         @out.print(" ");
         List<Expression> rtns = new List<Expression>(values.Length);
-        foreach(Expression value in values) {
+        foreach(Expression value in values) { UnluacAbort.Check();
           rtns.Add(value);
         }
         Expression.printSequence(d, @out, rtns, false, true);

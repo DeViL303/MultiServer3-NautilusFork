@@ -11,8 +11,6 @@ namespace HomeTools.ChannelID
         private byte[] m_D = new byte[2];
         private byte[] m_E = new byte[6];
 
-        public SceneKey(string idString) => ConvertFromGUID(new Guid(idString));
-
         public SceneKey(byte[] bytes)
         {
             Array.Copy(bytes, 0, m_A, 0, 4);

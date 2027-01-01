@@ -3,7 +3,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:Nautilus2027"
              xmlns:colorpicker="clr-namespace:ColorPicker;assembly=ColorPicker"
-             xmlns:xctk="http://schemas.xceed.com/wpf/xaml/toolkit"
              xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf">
     <UserControl.Resources>
         <ResourceDictionary>
@@ -74,7 +73,7 @@
 
             <!-- Right Side: Home Archive Unpacker -->
             <StackPanel Grid.Column="1" HorizontalAlignment="Center">
-                <TextBlock Text="Home Archive Unpacker" Style="{StaticResource ToolTitleTextBlockStyle}"/>
+                <TextBlock Text="Home Archive Extractor" Style="{StaticResource ToolTitleTextBlockStyle}"/>
                 <Border x:Name="ArchiveUnpackerDragArea" Style="{StaticResource DragAreaStyle2}" Height="100" Drop="ArchiveUnpackerDragDropHandler" MouseLeftButtonUp="ClickToBrowseArchiveUnpackerHandler">
                     <TextBlock x:Name="ArchiveUnpackerDragAreaText" Text="Drag Folders, BAR, SDAT, or SHARC Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
                 </Border>
@@ -82,17 +81,13 @@
                     <TextBlock Text="UUID or Path Prefix:" Style="{StaticResource Sha1TextBlockStyle}"/>
                     <TextBox x:Name="ArchiveUnpackerPathTextBox" ToolTip="Optional UUID or path prefix added to the paths found while mapping. A UUID is detected and handled as an object; UUIDs anywhere in the input path are also picked up automatically." Style="{StaticResource Sha1TextBoxStyle}" MaxLength="500" Width="331"/>
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,7,0,5" Width="740">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,7,0,5">
                     <TextBlock Text="AFS Mapper:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Width="0" VerticalAlignment="Center"/>
                     <CheckBox x:Name="CheckBoxArchiveMapperFAST" ToolTip="AFS Mapper: name the unpacked files with the AFS mapper (the fast mapping method) instead of the legacy mapper. Turns off the Experimental Mapper." Style="{StaticResource ModernToggleSwitchStyle}"  Width="0"  Unchecked="CheckBoxArchiveMapperFAST_Unchecked" Checked="CheckBoxArchiveMapperFAST_Checked"/>
                     <TextBlock Text="ExperiMENTAL Mapper:" Style="{StaticResource ArchiveFormatTextBlockStyle}"  Width="0" Foreground="White" VerticalAlignment="Center"/>
                     <CheckBox x:Name="CheckBoxArchiveMapperEXP" ToolTip="Experimental Mapper: name the unpacked files with the experimental mapper (the default). Turns off the AFS Mapper." Style="{StaticResource ModernToggleSwitchStyle}"  Width="0" Unchecked="CheckBoxArchiveMapperEXP_Unchecked" Checked="CheckBoxArchiveMapperEXP_Checked"/>
                     <TextBlock Text="Validate Output:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="0,5,0,5" VerticalAlignment="Center"/>
                     <CheckBox x:Name="CheckBoxArchiveMapperVerify" ToolTip="Check every unpacked file for damage: header and string checks, media files, XML / JSON / SCENE / SDC / ODC, and Lua scripts with Home&#x27;s compiler. Problems are listed in JobReport.txt. Slower, but recommended." Style="{StaticResource ModernToggleSwitchStyle}" IsChecked="True" />
-                    <TextBlock Text="Coredata Mode:"  Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="10,5,0,5" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="CheckBoxArchiveMapperCoredata" ToolTip="Coredata Mode: name files from a list of known COREDATA file names instead of normal mapping. Use it for COREDATA, CORE_OBJECTS, SHADERS, LOCAL_CORE_OBJECTS and CONFIG archives (and old GDC-era scenes)." Style="{StaticResource ModernToggleSwitchStyle}" Checked="CheckBoxArchiveMapperCoredata_Checked"/>
-                    <TextBlock Text="Raw Cache / Guess UUID Mode:"  Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="10,5,0,5" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="CheckBoxArchiveMapperUUIDGuesser" ToolTip="Raw cache / guess UUID: work out an object&#x27;s UUID by brute force when it isn&#x27;t in the file path, e.g. SDATs straight from a CACHE folder. Rarely needed and slower; hash clashes can give the wrong UUID." Style="{StaticResource ModernToggleSwitchStyle}" />
                     <TextBlock Text="Extract for Offline:" Style="{StaticResource ArchiveFormatTextBlockStyle}" Foreground="White" Margin="10,5,0,5" VerticalAlignment="Center"/>
                     <CheckBox x:Name="CheckBoxArchiveMapperOfflineMode" ToolTip="Extract objects in the flat &#x27;offline&#x27; layout (everything at the root), for running extracted on HDK builds. That layout can&#x27;t be repacked into archives. Not remembered between sessions." Style="{StaticResource ModernToggleSwitchStyle}" Checked="CheckBoxArchiveMapperOfflineMode_Checked"/>
                 </StackPanel>
@@ -106,7 +101,7 @@
                 </StackPanel>
                 <!-- Buttons -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                    <Button Content="Unpack and Map" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ArchiveUnpackerExecuteButtonClick"/>
+                    <Button Content="Extract" ToolTip="Extract and map each listed archive into a folder in the Mapped output folder. Mapping tries normal mapping first, then the known COREDATA file names, then guessing the object&#x27;s UUID, for whatever is still unmapped; each step is shown below as it runs." Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ArchiveUnpackerExecuteButtonClick"/>
                     <Button x:Name="ArchiveUnpackerClearButton" Content="Clear" Style="{StaticResource ResourceKey=DarkModeButtonStyle}" Click="ClearListHandler"/>
                 </StackPanel>
                 <!-- Text Area -->

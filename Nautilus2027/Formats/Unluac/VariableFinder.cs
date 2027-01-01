@@ -3,7 +3,6 @@
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -37,8 +36,8 @@ namespace Nautilus2027.Unluac
         this.lines = lines;
         states = new RegisterState[lines][];
         for(int i = 0; i < lines; i++) states[i] = new RegisterState[registers];
-        for(int line = 0; line < lines; line++) {
-          for(int register = 0; register < registers; register++) {
+        for(int line = 0; line < lines; line++) { UnluacAbort.Check();
+          for(int register = 0; register < registers; register++) { UnluacAbort.Check();
             states[line][register] = new RegisterState();
           }
         }
@@ -60,38 +59,38 @@ namespace Nautilus2027.Unluac
       }
     
       public virtual void setLocalRead(int register, int line) {
-        for(int r = 0; r <= register; r++) {
+        for(int r = 0; r <= register; r++) { UnluacAbort.Check();
           get(r, get(r, line).last_written).local = true;
         }
       }
     
       public virtual void setLocalWrite(int register_min, int register_max, int line) {
-        for(int r = 0; r < register_min; r++) {
+        for(int r = 0; r < register_min; r++) { UnluacAbort.Check();
           get(r, get(r, line).last_written).local = true;
         }
-        for(int r = register_min; r <= register_max; r++) {
+        for(int r = register_min; r <= register_max; r++) { UnluacAbort.Check();
           get(r, line).local = true;
         }
       }
     
       public virtual void setTemporaryRead(int register, int line) {
-        for(int r = register; r < registers; r++) {
+        for(int r = register; r < registers; r++) { UnluacAbort.Check();
           get(r, get(r, line).last_written).temporary = true;
         }
       }
     
       public virtual void setTemporaryWrite(int register_min, int register_max, int line) {
-        for(int r = register_max + 1; r < registers; r++) {
+        for(int r = register_max + 1; r < registers; r++) { UnluacAbort.Check();
           get(r, get(r, line).last_written).temporary = true;
         }
-        for(int r = register_min; r <= register_max; r++) {
+        for(int r = register_min; r <= register_max; r++) { UnluacAbort.Check();
           get(r, line).temporary = true;
         }
       }
     
       public virtual void nextLine(int line) {
         if(line + 1 < lines) {
-          for(int r = 0; r < registers; r++) {
+          for(int r = 0; r < registers; r++) { UnluacAbort.Check();
             if(get(r, line).last_written > get(r, line + 1).last_written) {
               get(r, line + 1).last_written = get(r, line).last_written;
             }
@@ -113,7 +112,7 @@ namespace Nautilus2027.Unluac
       Code code = d.code;
       RegisterStates states = new RegisterStates(registers, code.Length);
       bool[] skip = new bool[code.Length];
-      for(int line = 1; line <= code.Length; line++) {
+      for(int line = 1; line <= code.Length; line++) { UnluacAbort.Check();
         states.nextLine(line);
         if(skip[line - 1]) continue;
         int A = code.A(line);
@@ -140,7 +139,7 @@ namespace Nautilus2027.Unluac
           case OpId.LOADNIL: {
             int maximum = B;
             int register = code.A(line); 
-            while(register <= maximum) {
+            while(register <= maximum) { UnluacAbort.Check();
               states.setWritten(register, line);
               register++;
             }
@@ -149,7 +148,7 @@ namespace Nautilus2027.Unluac
           case OpId.LOADNIL52: {
             int maximum = A + B;
             int register = code.A(line); 
-            while(register <= maximum) {
+            while(register <= maximum) { UnluacAbort.Check();
               states.setWritten(register, line);
               register++;
             }
@@ -189,7 +188,7 @@ namespace Nautilus2027.Unluac
             break;
           case OpId.CONCAT:
             states.setWritten(A, line);
-            for(int register = B; register <= C; register++) {
+            for(int register = B; register <= C; register++) { UnluacAbort.Check();
               states.setRead(register, line);
               states.setTemporaryRead(register, line);
             }
@@ -216,7 +215,7 @@ namespace Nautilus2027.Unluac
             break;
           case OpId.CLOSURE: {
             LFunction f = d.function.functions[code.Bx(line)];
-            foreach(LUpvalue upvalue in f.upvalues) {
+            foreach(LUpvalue upvalue in f.upvalues) { UnluacAbort.Check();
               if(upvalue.instack) {
                 states.setLocalRead(upvalue.idx, line);
               }
@@ -228,19 +227,19 @@ namespace Nautilus2027.Unluac
           case OpId.TAILCALL: {
             if(code.op(line) != Op.TAILCALL) {
               if(C >= 2) {
-                for(int register = A; register <= A + C - 2; register++) {
+                for(int register = A; register <= A + C - 2; register++) { UnluacAbort.Check();
                   states.setWritten(register, line);
                 }
               }
             }
-            for(int register = A; register <= A + B - 1; register++) {
+            for(int register = A; register <= A + B - 1; register++) { UnluacAbort.Check();
               states.setRead(register, line);
               states.setTemporaryRead(register, line);
             }
             if(C >= 2) {
               int nline = line + 1;
               int register = A + C - 2;
-              while(register >= A && nline <= code.Length) {
+              while(register >= A && nline <= code.Length) { UnluacAbort.Check();
                 if(code.op(nline) == Op.MOVE && code.B(nline) == register) {
                   states.setWritten(code.A(nline), nline);
                   states.setRead(code.B(nline), nline);
@@ -255,7 +254,7 @@ namespace Nautilus2027.Unluac
           }
           case OpId.RETURN: {
             if(B == 0) B = registers - code.A(line) + 1;
-            for(int register = A; register <= A + B - 2; register++) {
+            for(int register = A; register <= A + B - 2; register++) { UnluacAbort.Check();
               states.get(register, line).read = true;
             }
             break;
@@ -264,11 +263,11 @@ namespace Nautilus2027.Unluac
             break;
         }
       }
-  for(int register = 0; register < registers; register++) {
+  for(int register = 0; register < registers; register++) { UnluacAbort.Check();
         states.setWritten(register, 1);
       }
-      for(int line = 1; line <= code.Length; line++) {
-        for(int register = 0; register < registers; register++) {
+      for(int line = 1; line <= code.Length; line++) { UnluacAbort.Check();
+        for(int register = 0; register < registers; register++) { UnluacAbort.Check();
           RegisterState s = states.get(register, line);
           if(s.written) {
             if(s.read_count >= 2 || (line >= 2 && s.read_count == 0)) {
@@ -277,21 +276,21 @@ namespace Nautilus2027.Unluac
           }
         }
       }
-      for(int line = 1; line <= code.Length; line++) {
-        for(int register = 0; register < registers; register++) {
+      for(int line = 1; line <= code.Length; line++) { UnluacAbort.Check();
+        for(int register = 0; register < registers; register++) { UnluacAbort.Check();
           RegisterState s = states.get(register, line);
           if(s.written && s.temporary) {
             List<int> ancestors = new List<int>();
-            for(int read = 0; read < registers; read++) {
+            for(int read = 0; read < registers; read++) { UnluacAbort.Check();
               RegisterState r = states.get(read, line);
               if(r.read && !r.local) {
                 ancestors.Add(read);
               }
             }
             int pline;
-            for(pline = line - 1; pline >= 1; pline--) {
+            for(pline = line - 1; pline >= 1; pline--) { UnluacAbort.Check();
               bool any_written = false;
-              for(int pregister = 0; pregister < registers; pregister++) {
+              for(int pregister = 0; pregister < registers; pregister++) { UnluacAbort.Check();
                 if(states.get(pregister, pline).written && ancestors.Contains(pregister)) {
                   any_written = true;
                   ancestors.Remove(pregister);
@@ -300,14 +299,14 @@ namespace Nautilus2027.Unluac
               if(!any_written) {
                 break;
               }
-              for(int pregister = 0; pregister < registers; pregister++) {
+              for(int pregister = 0; pregister < registers; pregister++) { UnluacAbort.Check();
                 RegisterState a = states.get(pregister, pline); 
                 if(a.read && !a.local) {
                   ancestors.Add(pregister);
                 }
               }
             }
-            foreach(int ancestor in ancestors) {
+            foreach(int ancestor in ancestors) { UnluacAbort.Check();
               if(pline >= 1) {
                 states.setLocalRead(ancestor, pline);
               }
@@ -316,8 +315,8 @@ namespace Nautilus2027.Unluac
         }
       }
       /*
-      for(int register = 0; register < registers; register++) {
-        for(int line = 1; line <= code.Length; line++) {
+      for(int register = 0; register < registers; register++) { UnluacAbort.Check();
+        for(int line = 1; line <= code.Length; line++) { UnluacAbort.Check();
           RegisterState s = states.get(register, line);
           if(s.written || line == 1) {
             Console.WriteLine("WRITE r:" + register + " l:" + line + " .. " + s.last_read);
@@ -329,7 +328,7 @@ namespace Nautilus2027.Unluac
       }
       //*/
       List<Declaration> declList = new List<Declaration>(registers); 
-      for(int register = 0; register < registers; register++) {
+      for(int register = 0; register < registers; register++) { UnluacAbort.Check();
         string id = "L";
         bool local = false;
         bool temporary = false;
@@ -355,7 +354,7 @@ namespace Nautilus2027.Unluac
           }
         }
         if(!local && !temporary) {
-          for(int line = 1; line <= code.Length; line++) {
+          for(int line = 1; line <= code.Length; line++) { UnluacAbort.Check();
             RegisterState state = states.get(register, line);
             if(state.local) {
               temporary = false;
@@ -399,7 +398,7 @@ namespace Nautilus2027.Unluac
       }
       //DEBUG
       /*
-      foreach(Declaration decl in declList) {
+      foreach(Declaration decl in declList) { UnluacAbort.Check();
         Console.WriteLine("decl: " + decl.name + " " + decl.begin + " " + decl.end);
       }*/
       return declList.ToArray();

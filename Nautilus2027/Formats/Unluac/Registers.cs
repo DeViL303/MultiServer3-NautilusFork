@@ -3,7 +3,6 @@
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -22,20 +21,20 @@ namespace Nautilus2027.Unluac
       this.registers = registers;
       this.length = length;
       decls = JavaUtil.NewArray2<Declaration>(registers, length + 1);
-      for(int i = 0; i < declList.Length; i++) {
+      for(int i = 0; i < declList.Length; i++) { UnluacAbort.Check();
         Declaration decl = declList[i];
         int register = 0;
-        while(decls[register][decl.begin] != null) {
+        while(decls[register][decl.begin] != null) { UnluacAbort.Check();
           register++;
         }
         decl.register = register;
-        for(int line = decl.begin; line <= decl.end; line++) {
+        for(int line = decl.begin; line <= decl.end; line++) { UnluacAbort.Check();
           decls[register][line] = decl; 
         }
       }
       values = JavaUtil.NewArray2<Expression>(registers, length + 1);
       Expression nil = ConstantExpression.createNil(0);
-      for(int register = 0; register < registers; register++) {
+      for(int register = 0; register < registers; register++) { UnluacAbort.Check();
         values[register][0] = nil;
       }
       updated = JavaUtil.NewArray2<int>(registers, length + 1);
@@ -70,7 +69,7 @@ namespace Nautilus2027.Unluac
     public virtual List<Declaration> getNewLocals(int line, int first) {
       first = Math.Max(0, first);
       List<Declaration> locals = new List<Declaration>(Math.Max(registers - first, 0));
-      for(int register = first; register < registers; register++) {
+      for(int register = first; register < registers; register++) { UnluacAbort.Check();
         if(isNewLocal(register, line)) {
           locals.Add(getDeclaration(register, line));
         }
@@ -87,7 +86,7 @@ namespace Nautilus2027.Unluac
     public virtual void startLine(int line) {
       //if(startedLines[line]) return;
       startedLines[line] = true;
-      for(int register = 0; register < registers; register++) {
+      for(int register = 0; register < registers; register++) { UnluacAbort.Check();
         values[register][line] = values[register][line - 1];
         updated[register][line] = updated[register][line - 1];
       }
@@ -188,7 +187,7 @@ namespace Nautilus2027.Unluac
     }
   
     private void newDeclaration(Declaration decl, int register, int begin, int end) {
-      for(int line = begin; line <= end; line++) {
+      for(int line = begin; line <= end; line++) { UnluacAbort.Check();
         decls[register][line] = decl;
       }
     }

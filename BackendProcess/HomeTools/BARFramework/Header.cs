@@ -114,14 +114,6 @@ namespace HomeTools.BARFramework
             random.NextBytes(m_key);
         }
 
-        public const uint BIG_MAGIC = 2918127585U;
-
-        public const uint LITTLE_MAGIC = 3776442285U;
-
-        public const ushort AFS_VERSION1 = 256;
-
-        public const ushort AFS_VERSION2 = 512;
-
         private uint m_magic;
 
         private ushort m_version;

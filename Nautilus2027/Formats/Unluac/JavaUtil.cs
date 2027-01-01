@@ -198,7 +198,7 @@ namespace Nautilus2027.Unluac
       if (s[0] == '-' || s[0] == '+') { neg = s[0] == '-'; i = 1; if (s.Length == 1) return false; }
       long acc = 0;
       for (; i < s.Length; i++)
-      {
+      { UnluacAbort.Check();
         char c = s[i];
         if (c < '0' || c > '9') return false;
         acc = acc * 10 + (c - '0');

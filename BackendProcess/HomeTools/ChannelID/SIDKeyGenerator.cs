@@ -218,19 +218,5 @@ namespace HomeTools.ChannelID
                 throw new InvalidSceneIDException(Key, sceneID);
             return sceneID;
         }
-
-        public static void Verify(SceneKey Key)
-        {
-            byte[] data = !Key.ToString().Equals("00000000-0000-0000-0000-000000000000") ? Key.GetBytes() : throw new InvalidSceneIDKeyException(Key);
-            if (CRC.Create(data, 0, 15) != data[15])
-                throw new InvalidSceneIDKeyException(Key);
-        }
-
-        public static void VerifyNewerKey(SceneKey Key)
-        {
-            byte[] data = !Key.ToString().Equals("00000000-0000-0000-0000-000000000000") ? Key.GetBytes() : throw new InvalidSceneIDKeyException(Key);
-            if (CRC16.CalcCcittCRC16(data, 14) != (ushort)(data[14] << 8 | data[15]))
-                throw new InvalidSceneIDKeyException(Key);
-        }
     }
 }

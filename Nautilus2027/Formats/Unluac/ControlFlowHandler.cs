@@ -3,7 +3,6 @@
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -105,7 +104,7 @@ namespace Nautilus2027.Unluac
       // DEBUG: print branches stuff
       /*
       Branch b = state.begin_branch;
-      while(b != null) {
+      while(b != null) { UnluacAbort.Check();
         Console.WriteLine("Branch at " + b.line);
         Console.WriteLine("\tcondition: " + b.cond);
         b = b.next;
@@ -117,7 +116,7 @@ namespace Nautilus2027.Unluac
     private static void find_reverse_targets(State state) {
       Code code = state.code;
       bool[] reverse_targets = state.reverse_targets = new bool[state.code.Length + 1];
-      for(int line = 1; line <= code.Length; line++) {
+      for(int line = 1; line <= code.Length; line++) { UnluacAbort.Check();
         if(is_jmp(state, line)) {
           int target = code.target(line);
           if(target <= line) {
@@ -130,10 +129,10 @@ namespace Nautilus2027.Unluac
     private static void resolve_lines(State state) {
       int[] resolved = new int[state.code.Length + 1];
       JavaUtil.Fill(resolved, -1);
-      for(int line = 1; line <= state.code.Length; line++) {
+      for(int line = 1; line <= state.code.Length; line++) { UnluacAbort.Check();
         int r = line;
         Branch b = state.branches[line];
-        while(b != null && b.type == Branch.Type.jump) {
+        while(b != null && b.type == Branch.Type.jump) { UnluacAbort.Check();
           if(resolved[r] >= 1) {
             r = resolved[r];
             break;
@@ -314,7 +313,7 @@ namespace Nautilus2027.Unluac
       state.finalsetbranches = new List<List<Branch>>(state.code.Length + 1);
       for(int i = 0; i <= state.code.Length; i++) state.finalsetbranches.Add(null);
       bool[] skip = new bool[code.Length + 1];
-      for(int line = 1; line <= code.Length; line++) {
+      for(int line = 1; line <= code.Length; line++) { UnluacAbort.Check();
         if(!skip[line]) {
           switch(code.op(line).id) {
             case OpId.EQ: case OpId.LT: case OpId.LE: {
@@ -414,7 +413,7 @@ namespace Nautilus2027.Unluac
                 // false exit, so c's test jumps straight to C. Nothing else reaches C, so send that test to the jump
                 // (only with an else part: the dead code ends with the skip over it, and C is reached by nothing else)
                 if(target > line && code.op(target - 1) == Op.JMP && code.target(target - 1) > target) {
-                  for(int q = 1; q < line; q++) {
+                  for(int q = 1; q < line; q++) { UnluacAbort.Check();
                     Branch e = state.branches[q];
                     if(e != null && (e.type == Branch.Type.comparison || e.type == Branch.Type.test)
                        && e.targetSecond == target && e.targetFirst <= line) {
@@ -463,7 +462,7 @@ namespace Nautilus2027.Unluac
       Code code = state.code;
       if(state.reached == null) state.reached = reached_lines(state);
       var tests = new List<Branch>();
-      for(int line = 1; line <= code.Length; line++) {
+      for(int line = 1; line <= code.Length; line++) { UnluacAbort.Check();
         Branch b = state.branches[line];
         if(b != null && (b.type == Branch.Type.comparison || b.type == Branch.Type.test) && b.targetSecond > b.line + 2)
           tests.Add(b);
@@ -471,7 +470,7 @@ namespace Nautilus2027.Unluac
       tests.Sort((x, y) => y.line.CompareTo(x.line));
       bool[] claimed = new bool[code.Length + 2];
       bool[] loopHead = new bool[code.Length + 2];
-      for(int line = 1; line <= code.Length; line++) {
+      for(int line = 1; line <= code.Length; line++) { UnluacAbort.Check();
         OpId op = code.op(line).id;
         if((op == OpId.JMP || op == OpId.FORLOOP) && code.target(line) <= line && code.target(line) >= 1) loopHead[code.target(line)] = true;
       }
@@ -484,7 +483,7 @@ namespace Nautilus2027.Unluac
         }
       // (or one, inside an if whose own test was threaded back to the loop head: if a then if b then X else break end end)
       var backTests = new List<(int line, int head, int end)>();
-      for(int line = 1; line <= code.Length; line++) {
+      for(int line = 1; line <= code.Length; line++) { UnluacAbort.Check();
         Branch b0 = state.branches[line];
         if(b0 != null && (b0.type == Branch.Type.comparison || b0.type == Branch.Type.test) && b0.targetSecond < b0.line) {
           int head = b0.targetSecond, end = -1;   // the loop it threads back into ends at the last jump back to its head
@@ -493,11 +492,11 @@ namespace Nautilus2027.Unluac
           backTests.Add((line, head, end));
         }
       }
-      foreach(Branch b in tests) {
+      foreach(Branch b in tests) { UnluacAbort.Check();
         int T = b.targetSecond;
         if(!deadBreaks.TryGetValue(T, out int nb)) continue;
         if(nb < 2 && !all && !backTests.Exists(x => x.line < b.line && T > x.end && b.line < x.end)) continue;
-        for(int d = b.line + 2; d < T && d <= code.Length; d++) {
+        for(int d = b.line + 2; d < T && d <= code.Length; d++) { UnluacAbort.Check();
           if(code.op(d) == Op.JMP && !state.reached[d] && !claimed[d] && code.target(d) == T
              && code.op(d - 1) == Op.JMP && code.target(d - 1) < d - 1) {
             if(verbose) Console.Error.WriteLine("unthread " + b.line + ": " + T + " -> " + d);
@@ -513,7 +512,7 @@ namespace Nautilus2027.Unluac
             }
             // the other tests of the same condition (if a and b.x == c then) share that else: back to the statement start
             // (or the loop head: tests right after it are the while condition, whose exit is the loop's own)
-            for(int q = b.line - 1; q >= 1; q--) {
+            for(int q = b.line - 1; q >= 1; q--) { UnluacAbort.Check();
               if(loopHead[q + 1]) break;
               OpId op = code.op(q).id;
               if(op == OpId.SETGLOBAL || op == OpId.SETTABLE || op == OpId.SETUPVAL || op == OpId.SETLIST || op == OpId.RETURN
@@ -539,12 +538,12 @@ namespace Nautilus2027.Unluac
           // forced: a plain break inside a while-true loop whose exit is a dead jump straight after the loop's back jump
       // (if c then ...; break end, threaded to where that dead jump goes) is sent to the dead jump, the loop's own exit
       if(all) {
-        for(int d = 2; d <= code.Length; d++) {
+        for(int d = 2; d <= code.Length; d++) { UnluacAbort.Check();
           // (the exit may itself be threaded back to an outer loop's head)
           if(!(code.op(d) == Op.JMP && !state.reached[d] && code.target(d) != d + 1 && code.op(d - 1) == Op.JMP && code.target(d - 1) < d - 1)) continue;
           int T = code.target(d), head = code.target(d - 1);
           if(T >= head && T <= d) continue;
-          for(int line = head; line < d - 1; line++) {
+          for(int line = head; line < d - 1; line++) { UnluacAbort.Check();
             Branch j = state.branches[line];
             if(j != null && j.type == Branch.Type.jump && j.targetFirst == T) {
               if(verbose) Console.Error.WriteLine("unthread break " + line + ": " + T + " -> " + d);
@@ -567,7 +566,7 @@ namespace Nautilus2027.Unluac
       Code code = state.code;
       bool[] reached = new bool[code.Length + 2];
       reached[1] = true;
-      for(int line = 1; line <= code.Length; line++) {
+      for(int line = 1; line <= code.Length; line++) { UnluacAbort.Check();
         switch(code.op(line).id) {
           case OpId.JMP: reached[Math.Clamp(code.target(line), 0, code.Length + 1)] = true; break;
           case OpId.EQ: case OpId.LT: case OpId.LE: case OpId.TEST: case OpId.TESTSET:
@@ -622,10 +621,10 @@ namespace Nautilus2027.Unluac
       if(tail == OpId.FORLOOP && (code.target(end - 1) <= line || Environment.GetEnvironmentVariable("UNLUAC_NO_DEADLOOP") == "1")) return false;
       if(tail == OpId.JMP && code.target(end - 1) <= end - 1 && (code.target(end - 1) <= line || Environment.GetEnvironmentVariable("UNLUAC_NO_DEADLOOP") == "1")) return false;
       // a dead then part is self-contained: nothing outside jumps into it, nothing inside jumps back before it
-      for(int q = 1; q <= code.Length; q++) {
+      for(int q = 1; q <= code.Length; q++) { UnluacAbort.Check();
         if(q == line) continue;
         bool inside = q > line && q < end;
-        foreach(int s in successors(state, q)) {
+        foreach(int s in successors(state, q)) { UnluacAbort.Check();
           if(!inside && s > line && s < end) return false;
           if(inside && s <= line) return false;
         }
@@ -634,7 +633,7 @@ namespace Nautilus2027.Unluac
     }
 
     private static bool straight_line(State state, int from, int to) {
-      for(int q = from; q < to; q++) {
+      for(int q = from; q < to; q++) { UnluacAbort.Check();
         OpId id = state.code.op(q).id;
         if(id == OpId.JMP || id == OpId.EQ || id == OpId.LT || id == OpId.LE || id == OpId.TEST || id == OpId.TESTSET
            || id == OpId.LOADBOOL || id == OpId.RETURN || id == OpId.TAILCALL || id == OpId.FORLOOP || id == OpId.FORPREP
@@ -663,13 +662,13 @@ namespace Nautilus2027.Unluac
       Branch b;
     
       b = state.end_branch;
-      while(b != null) {
+      while(b != null) { UnluacAbort.Check();
         b = combine_left(state, b).previous;
       }
       // Nautilus: x = x and (A or B) or K tests x in place first: when x is false it jumps straight to the final
       // `or K`. The chain after it is merged into one `(A or B) or K` expression, but the leading test was left
       // behind as an empty `if x then end`. Fold it in: X or K with that test becomes (x and X) or K.
-      for(b = state.begin_branch; b != null; b = b.next) {
+      for(b = state.begin_branch; b != null; b = b.next) { UnluacAbort.Check();
         if(b.type != Branch.Type.test) continue;
         Branch n = b.next;
         while(n != null && !(n.type == Branch.Type.finalset && n.line == b.targetFirst) && n.line <= b.targetSecond) n = n.next;
@@ -716,7 +715,7 @@ namespace Nautilus2027.Unluac
       bool[] loop = new bool[state.code.Length + 1];
     
       Branch b = state.begin_branch;
-      while(b != null) {
+      while(b != null) { UnluacAbort.Check();
         if(b.type == Branch.Type.jump) {
           int line = b.line;
           int target = b.targetFirst;
@@ -762,7 +761,7 @@ namespace Nautilus2027.Unluac
         b = b.next;
       }
     
-      for(int line = 1; line <= code.Length; line++) {
+      for(int line = 1; line <= code.Length; line++) { UnluacAbort.Check();
         switch(code.op(line).id) {
           case OpId.FORPREP:
           case OpId.FORPREP54: {
@@ -833,7 +832,7 @@ namespace Nautilus2027.Unluac
   
     private static void unredirect(State state, int begin, int end, int line, int target) {
       Branch b = state.begin_branch;
-      while(b != null) {
+      while(b != null) { UnluacAbort.Check();
         if(b.line >= begin && b.line < end && b.targetSecond == target) {
           if(b.type == Branch.Type.finalset) {
             b.targetFirst = line - 1;
@@ -855,14 +854,14 @@ namespace Nautilus2027.Unluac
     private static void find_while_loops(State state, Declaration[] declList) {
       List<Block> blocks = state.blocks;
       Branch j = state.end_branch;
-      while(j != null) {
+      while(j != null) { UnluacAbort.Check();
         if(j.type == Branch.Type.jump && j.targetFirst <= j.line && !splits_decl(j.targetFirst, j.targetFirst, j.line + 1, declList)) {
           int line = j.targetFirst;
           int loopback = line;
           int end = j.line + 1;
           Branch b = state.begin_branch;
           int extent = -1;
-          while(b != null) {
+          while(b != null) { UnluacAbort.Check();
             if(is_conditional(b) && b.line >= loopback && b.line < j.line && state.resolved[b.targetSecond] == state.resolved[end] && extent <= b.line) {
               break;
             }
@@ -898,7 +897,7 @@ namespace Nautilus2027.Unluac
             && state.code.op(j.line - 1) == Op.CLOSE
           ) {
             b = j.previous;
-            while(b != null && !(is_conditional(b) && b.line2 == j.line - 5)) {
+            while(b != null && !(is_conditional(b) && b.line2 == j.line - 5)) { UnluacAbort.Check();
               b = b.previous;
             }
             if(b != null) {
@@ -943,7 +942,7 @@ namespace Nautilus2027.Unluac
     private static void find_repeat_loops(State state) {
       List<Block> blocks = state.blocks;
       Branch b = state.begin_branch;
-      while(b != null) {
+      while(b != null) { UnluacAbort.Check();
         if(is_conditional(b)) {
           if(b.targetSecond < b.targetFirst) {
             Block block = null;
@@ -969,7 +968,7 @@ namespace Nautilus2027.Unluac
             if(block == null) {
               if(state.function.header.version.extendedrepeatscope.get()) {
                 int statementLine = b.line - 1;
-                while(statementLine >= 1 && !is_statement(state, statementLine)) {
+                while(statementLine >= 1 && !is_statement(state, statementLine)) { UnluacAbort.Check();
                   statementLine--;
                 }
                 block = new RepeatBlock(
@@ -1000,7 +999,7 @@ namespace Nautilus2027.Unluac
     }
   
     private static bool splits_decl(int line, int begin, int end, Declaration[] declList) {
-      foreach(Declaration decl in declList) {
+      foreach(Declaration decl in declList) { UnluacAbort.Check();
         if(decl.isSplitBy(line, begin, end)) {
           return true;
         }
@@ -1009,7 +1008,7 @@ namespace Nautilus2027.Unluac
     }
   
     private static int stack_reach(State state, Stack<Branch> stack) {
-      for(int i = 0; i < stack.Count; i++) {
+      for(int i = 0; i < stack.Count; i++) { UnluacAbort.Check();
         Branch b = stack.peek(i);
         Block breakable = enclosing_breakable_block(state, b.line);
         if(breakable != null && breakable.end == b.targetSecond) {
@@ -1045,12 +1044,12 @@ namespace Nautilus2027.Unluac
     }
   
     private static void resolve_else(State state, Stack<Branch> stack, Stack<Branch> hanging, Stack<ElseEndBlock> elseStack, Branch top, Branch b, int tailTargetSecond) {
-      while(!elseStack.isEmpty() && elseStack.peek().end == tailTargetSecond && elseStack.peek().begin >= top.targetFirst) {
+      while(!elseStack.isEmpty() && elseStack.peek().end == tailTargetSecond && elseStack.peek().begin >= top.targetFirst) { UnluacAbort.Check();
         elseStack.pop().end = b.line;
       }
     
       Stack<Branch> replace = new Stack<Branch>();
-      while(!hanging.isEmpty() && hanging.peek().targetSecond == tailTargetSecond && hanging.peek().line > top.line) {
+      while(!hanging.isEmpty() && hanging.peek().targetSecond == tailTargetSecond && hanging.peek().line > top.line) { UnluacAbort.Check();
         Branch hanger = hanging.pop();
         hanger.targetSecond = b.line;
         Block breakable = enclosing_breakable_block(state, hanger.line);
@@ -1062,18 +1061,18 @@ namespace Nautilus2027.Unluac
           if(if_block == null) throw new InvalidOperationException();
         }
       }
-      while(!replace.isEmpty()) {
+      while(!replace.isEmpty()) { UnluacAbort.Check();
         hanging.push(replace.pop());
       }
     
       unredirect_finalsets(state, tailTargetSecond, b.line, top.targetFirst);
     
       Stack<Branch> restore = new Stack<Branch>();
-      while(!stack.isEmpty() && stack.peek().line > top.line && stack.peek().targetSecond == b.targetSecond) {
+      while(!stack.isEmpty() && stack.peek().line > top.line && stack.peek().targetSecond == b.targetSecond) { UnluacAbort.Check();
         stack.peek().targetSecond = b.line;
         restore.push(stack.pop());
       }
-      while(!restore.isEmpty()) {
+      while(!restore.isEmpty()) { UnluacAbort.Check();
         stack.push(restore.pop());
       }
     
@@ -1108,7 +1107,7 @@ namespace Nautilus2027.Unluac
     }
   
     private static bool is_hanger_resolvable(State state, Declaration[] declList, Branch hanging, Stack<Branch> resolvers) {
-      for(int i = 0; i < resolvers.Count; i++) {
+      for(int i = 0; i < resolvers.Count; i++) { UnluacAbort.Check();
         if(is_hanger_resolvable(state, declList, hanging, resolvers.peek(i))) {
           return true;
         }
@@ -1124,7 +1123,7 @@ namespace Nautilus2027.Unluac
     }
   
     private static void resolve_hangers(State state, Declaration[] declList, Stack<Branch> stack, Stack<Branch> hanging, Branch b) {
-      while(!hanging.isEmpty() && is_hanger_resolvable(state, declList, hanging.peek(), b)) {
+      while(!hanging.isEmpty() && is_hanger_resolvable(state, declList, hanging.peek(), b)) { UnluacAbort.Check();
         resolve_hanger(state, declList, stack, hanging.pop(), b);
       }
     }
@@ -1134,7 +1133,7 @@ namespace Nautilus2027.Unluac
     // it is a jump out (a break from an invisible "repeat ... until true", printed later as a pseudo-goto).
     private static bool escapes_outer_if(State state, Stack<Branch> stack, Branch b) {
       if(Environment.GetEnvironmentVariable("UNLUAC_NO_ESCAPE") == "1") return false;
-      for(int i = 1; i < stack.Count; i++) {
+      for(int i = 1; i < stack.Count; i++) { UnluacAbort.Check();
         Branch o = stack.peek(i);
         if(o.targetSecond <= b.line || o.targetSecond >= b.targetSecond) continue;
         int j = o.targetSecond - 1;
@@ -1153,14 +1152,14 @@ namespace Nautilus2027.Unluac
       Branch b = state.begin_branch;
       Stack<Branch> hangingResolver = new Stack<Branch>();
     
-      while(b != null) {
+      while(b != null) { UnluacAbort.Check();
         while(resolve_if_stack(state, stack, b.line2) != null) {}
       
-        while(!elseStack.isEmpty() && elseStack.peek().end <= b.line) {
+        while(!elseStack.isEmpty() && elseStack.peek().end <= b.line) { UnluacAbort.Check();
           elseStack.pop();
         }
       
-        while(!hangingResolver.isEmpty() && !enclosing_block(state, hangingResolver.peek().line).contains(b.line)) {
+        while(!hangingResolver.isEmpty() && !enclosing_block(state, hangingResolver.peek().line).contains(b.line)) { UnluacAbort.Check();
           resolve_hangers(state, declList, stack, hanging, hangingResolver.pop());
         }
       
@@ -1231,7 +1230,7 @@ namespace Nautilus2027.Unluac
           if(!handled && !stack.isEmpty() && stack.peek().targetSecond - 1 == b.line && enclosing.contains(b.line, b.targetSecond) && b.targetSecond > b.line
             && !escapes_outer_if(state, stack, b)) {
             Branch top = stack.peek();
-            while(top != null && top.targetSecond - 1 == b.line && splits_decl(top.line, top.targetFirst, top.targetSecond, declList)) {
+            while(top != null && top.targetSecond - 1 == b.line && splits_decl(top.line, top.targetFirst, top.targetSecond, declList)) { UnluacAbort.Check();
               Block if_block = resolve_if_stack(state, stack, top.targetSecond);
               if(if_block == null) throw new InvalidOperationException();
               top = stack.isEmpty() ? null : stack.peek();
@@ -1239,7 +1238,7 @@ namespace Nautilus2027.Unluac
             if(top != null && top.targetSecond - 1 == b.line) {
               if(top.targetSecond != b.targetSecond) {
                 // resolve intervening hangers
-                while(!hangingResolver.isEmpty() && !hanging.isEmpty() && is_hanger_resolvable(state, declList, hanging.peek(), hangingResolver.peek())) {
+                while(!hangingResolver.isEmpty() && !hanging.isEmpty() && is_hanger_resolvable(state, declList, hanging.peek(), hangingResolver.peek())) { UnluacAbort.Check();
                   resolve_hanger(state, declList, stack, hanging.pop(), hangingResolver.peek());
                 }
               
@@ -1265,7 +1264,7 @@ namespace Nautilus2027.Unluac
             && line + 1 < state.branches.Length && state.branches[line + 1] != null
             && state.branches[line + 1].type == Branch.Type.jump
           ) {
-            for(int i = 0; i < hanging.Count; i++) {
+            for(int i = 0; i < hanging.Count; i++) { UnluacAbort.Check();
               Branch hanger = hanging.peek(i);
               if(
                 state.resolved[hanger.targetSecond] == state.resolved[breakable.end]
@@ -1276,8 +1275,8 @@ namespace Nautilus2027.Unluac
                 && !splits_decl(hanger.line, hanger.targetFirst, b.line + 2, declList) // full
               ) {
                 // resolve intervening hangers
-                for(int j = i; j > 0; j--) {
-                  while(!is_hanger_resolvable(state, declList, hanging.peek(), hangingResolver.peek())) {
+                for(int j = i; j > 0; j--) { UnluacAbort.Check();
+                  while(!is_hanger_resolvable(state, declList, hanging.peek(), hangingResolver.peek())) { UnluacAbort.Check();
                     hangingResolver.pop();
                   }
                   resolve_hanger(state, declList, stack, hanging.pop(), hangingResolver.peek());
@@ -1308,7 +1307,7 @@ namespace Nautilus2027.Unluac
           ) {
             // split while condition (else break)
             Block[] split = breakable.split(b.line, get_close_type(state, b.line - 1));
-            foreach(Block block in split) {
+            foreach(Block block in split) { UnluacAbort.Check();
               state.blocks.Add(block);
             }
             remove_branch(state, b);
@@ -1375,10 +1374,10 @@ namespace Nautilus2027.Unluac
         }
         b = b.next;
       }
-      while(!hangingResolver.isEmpty()) {
+      while(!hangingResolver.isEmpty()) { UnluacAbort.Check();
         resolve_hangers(state, declList, stack, hanging, hangingResolver.pop());
       }
-      while(!hanging.isEmpty()) {
+      while(!hanging.isEmpty()) { UnluacAbort.Check();
         // if break (or if goto)
         Branch top = hanging.pop();
         Block breakable = enclosing_breakable_block(state, top.line);
@@ -1410,7 +1409,7 @@ namespace Nautilus2027.Unluac
   
     private static void unredirect_finalsets(State state, int target, int line, int begin) {
       Branch b = state.begin_branch;
-      while(b != null) {
+      while(b != null) { UnluacAbort.Check();
         if(b.type == Branch.Type.finalset) {
           if(b.targetSecond == target && b.line < line && b.line >= begin) {
             b.targetFirst = line - 1;
@@ -1427,7 +1426,7 @@ namespace Nautilus2027.Unluac
     private static void find_set_blocks(State state) {
       List<Block> blocks = state.blocks;
       Branch b = state.begin_branch;
-      while(b != null) {
+      while(b != null) { UnluacAbort.Check();
         if(is_assignment(b) || b.type == Branch.Type.finalset) {
           if(b.finalset != null) {
             FinalSetCondition c = b.finalset;
@@ -1438,7 +1437,7 @@ namespace Nautilus2027.Unluac
                 b.targetFirst = c.line;
               }
             }
-            while(state.code.isUpvalueDeclaration(c.line)) {
+            while(state.code.isUpvalueDeclaration(c.line)) { UnluacAbort.Check();
               c.line--;
               if(b.targetFirst == c.line + 1) {
                 b.targetFirst = c.line;
@@ -1465,7 +1464,7 @@ namespace Nautilus2027.Unluac
   
     private static Block enclosing_block(State state, int line) {
       Block enclosing = null;
-      foreach(Block block in state.blocks) {
+      foreach(Block block in state.blocks) { UnluacAbort.Check();
         if(block.contains(line)) {
           if(enclosing == null || enclosing.contains(block)) {
             enclosing = block;
@@ -1477,7 +1476,7 @@ namespace Nautilus2027.Unluac
   
     private static Block enclosing_breakable_block(State state, int line) {
       Block enclosing = null;
-      foreach(Block block in state.blocks) {
+      foreach(Block block in state.blocks) { UnluacAbort.Check();
         if(block.contains(line) && block.breakable()) {
           if(enclosing == null || enclosing.contains(block)) {
             enclosing = block;
@@ -1489,7 +1488,7 @@ namespace Nautilus2027.Unluac
   
     private static Block enclosing_unprotected_block(State state, int line) {
       Block enclosing = null;
-      foreach(Block block in state.blocks) {
+      foreach(Block block in state.blocks) { UnluacAbort.Check();
         if(block.contains(line) && block.isUnprotected()) {
           if(enclosing == null || enclosing.contains(block)) {
             enclosing = block;
@@ -1501,11 +1500,11 @@ namespace Nautilus2027.Unluac
   
     private static void find_pseudo_goto_statements(State state, Declaration[] declList) {
       Branch b = state.begin_branch;
-      while(b != null) {
+      while(b != null) { UnluacAbort.Check();
         if(b.type == Branch.Type.jump && b.targetFirst > b.line) {
           int end = b.targetFirst;
           Block smallestEnclosing = null;
-          foreach(Block block in state.blocks) {
+          foreach(Block block in state.blocks) { UnluacAbort.Check();
             if(block.contains(b.line) && block.contains(end - 1)) {
               if(smallestEnclosing == null || smallestEnclosing.contains(block)) {
                 smallestEnclosing = block;
@@ -1515,7 +1514,7 @@ namespace Nautilus2027.Unluac
           if(smallestEnclosing != null) {
             // Should always find the outer block at least...
             Block wrapping = null;
-            foreach(Block block in state.blocks) {
+            foreach(Block block in state.blocks) { UnluacAbort.Check();
               if(block != smallestEnclosing && smallestEnclosing.contains(block) && block.contains(b.line)) {
                 if(wrapping == null || block.contains(wrapping)) {
                   wrapping = block;
@@ -1530,7 +1529,7 @@ namespace Nautilus2027.Unluac
             int lowerBound = int.MinValue;
             int upperBound = int.MaxValue;
             int scopeAdjust = -1;
-            foreach(Declaration decl in declList) {
+            foreach(Declaration decl in declList) { UnluacAbort.Check();
               //if(decl.begin >= begin && decl.begin < end) {
               
               //}
@@ -1555,7 +1554,7 @@ namespace Nautilus2027.Unluac
             }
             bool containsBreak = false;
             OnceLoop loop = new OnceLoop(state.function, begin, end);
-            foreach(Block block in state.blocks) {
+            foreach(Block block in state.blocks) { UnluacAbort.Check();
               if(loop.contains(block) && block is Break) {
                 containsBreak = true;
                 break;
@@ -1569,7 +1568,7 @@ namespace Nautilus2027.Unluac
             } else {
               state.blocks.Add(loop);
               Branch b2 = b;
-              while(b2 != null) {
+              while(b2 != null) { UnluacAbort.Check();
                 if(b2.type == Branch.Type.jump && b2.targetFirst > b2.line && b2.targetFirst == b.targetFirst) {
                   Break breakStatement = new Break(state.function, b2.line, b2.targetFirst);
                   state.blocks.Add(breakStatement);
@@ -1590,7 +1589,7 @@ namespace Nautilus2027.Unluac
   
     private static void find_do_blocks(State state, Declaration[] declList) {
       List<Block> newBlocks = new List<Block>();
-      foreach(Block block in state.blocks) {
+      foreach(Block block in state.blocks) { UnluacAbort.Check();
         if(block.hasCloseLine() && block.getCloseLine() >= 1) {
           int closeLine = block.getCloseLine();
           Block enclosing = enclosing_block(state, closeLine);
@@ -1598,7 +1597,7 @@ namespace Nautilus2027.Unluac
             int register = get_close_value(state, closeLine);
             bool close = true;
             Declaration closeDecl = null;
-            foreach(Declaration decl in declList) {
+            foreach(Declaration decl in declList) { UnluacAbort.Check();
               if(!decl.forLoop && !decl.forLoopExplicit && block.contains(decl.begin)) {
                 if(decl.register < register) {
                   close = false;
@@ -1620,11 +1619,11 @@ namespace Nautilus2027.Unluac
       }
       state.blocks.addAll(newBlocks);
     
-      foreach(Declaration decl in declList) {
+      foreach(Declaration decl in declList) { UnluacAbort.Check();
         int begin = decl.begin;
         if(!decl.forLoop && !decl.forLoopExplicit) {
           bool needsDoEnd = true;
-          foreach(Block block in state.blocks) {
+          foreach(Block block in state.blocks) { UnluacAbort.Check();
             if(block.contains(decl.begin)) {
               if(block.scopeEnd() == decl.end) {
                 block.useScope();
@@ -1695,10 +1694,10 @@ namespace Nautilus2027.Unluac
     private static Branch combine_conditional(State state, Branch branch1) {
       Branch branch0 = branch1.previous;
       Branch branchn = branch1;
-      while(branch0 != null && branch0.line > branch1.line) {
+      while(branch0 != null && branch0.line > branch1.line) { UnluacAbort.Check();
         branch0 = branch0.previous;
       }
-      while(branch0 != null && branchn == branch1 && adjacent(state, branch0, branch1)) {
+      while(branch0 != null && branchn == branch1 && adjacent(state, branch0, branch1)) { UnluacAbort.Check();
         branchn = combine_conditional_helper(state, branch0, branch1);
         if(branch0.targetSecond > branch1.targetFirst) break;
         // Nautilus: an empty if (both its exits land on the same line) is a statement of its own; a test before it
@@ -1742,7 +1741,7 @@ namespace Nautilus2027.Unluac
     private static Branch combine_assignment(State state, Branch branch1) {
       Branch branch0 = branch1.previous;
       Branch branchn = branch1;
-      while(branch0 != null && branchn == branch1) {
+      while(branch0 != null && branchn == branch1) { UnluacAbort.Check();
         branchn = combine_assignment_helper(state, branch0, branch1);
         if(branch1.cond == branch1.finalset) {
           // keep searching for the first branch paired with a raw finalset
@@ -1828,7 +1827,7 @@ namespace Nautilus2027.Unluac
             //Console.Error.WriteLine("preassign " + branch1.line + " " + branch0.line);
             if(branch0.finalset != null && branch0.finalset != branch1.finalset) {
               Branch b = branch0.next;
-              while(b != null) {
+              while(b != null) { UnluacAbort.Check();
                 if(b.cond == branch0.finalset) {
                   remove_branch(state, b);
                   break;
@@ -1935,12 +1934,12 @@ namespace Nautilus2027.Unluac
   
     private static void link_branches(State state) {
       Branch previous = null;
-      for(int index = 0; index < state.branches.Length; index++) {
-        for(int array = 0; array < 3; array ++) {
+      for(int index = 0; index < state.branches.Length; index++) { UnluacAbort.Check();
+        for(int array = 0; array < 3; array ++) { UnluacAbort.Check();
           if(array == 0) {
             List<Branch> list = state.finalsetbranches[index];
             if(list != null) {
-              foreach(Branch b in list) {
+              foreach(Branch b in list) { UnluacAbort.Check();
                 b.previous = previous;
                 if(previous != null) {
                   previous.next = b;
@@ -2037,7 +2036,7 @@ namespace Nautilus2027.Unluac
     }
   
     private static bool has_statement(State state, int begin, int end) {
-      for(int line = begin; line <= end; line++) {
+      for(int line = begin; line <= end; line++) { UnluacAbort.Check();
         if(is_statement(state, line)) {
           return true;
         }
@@ -2074,14 +2073,14 @@ namespace Nautilus2027.Unluac
           if(line <= 1) throw new InvalidOperationException();
           return r.isLocal(code.A(line - 1), line - 1);
        case OpId.LOADNIL:
-          for(int register = code.A(line); register <= code.B(line); register++) {
+          for(int register = code.A(line); register <= code.B(line); register++) { UnluacAbort.Check();
             if(r.isLocal(register, line)) {
               return true;
             }
           }
           return false;
         case OpId.LOADNIL52:
-          for(int register = code.A(line); register <= code.A(line) + code.B(line); register++) {
+          for(int register = code.A(line); register <= code.A(line) + code.B(line); register++) { UnluacAbort.Check();
             if(r.isLocal(register, line)) {
               return true;
             }
@@ -2149,7 +2148,7 @@ namespace Nautilus2027.Unluac
             return true;
           }
           if(c == 0) c = r.registers - a + 1;
-          for(int register = a; register < a + c - 1; register++) {
+          for(int register = a; register < a + c - 1; register++) { UnluacAbort.Check();
             if(r.isLocal(register, line)) {
               return true;
             }
@@ -2160,7 +2159,7 @@ namespace Nautilus2027.Unluac
           int a = code.A(line);
           int b = code.B(line);
           if(b == 0) b = r.registers - a + 1;
-          for(int register = a; register < a + b - 1; register++) {
+          for(int register = a; register < a + b - 1; register++) { UnluacAbort.Check();
             if(r.isLocal(register, line)) {
               return true;
             }
@@ -2171,7 +2170,7 @@ namespace Nautilus2027.Unluac
           int a = code.A(line);
           int c = code.C(line);
           if(c == 0) c = r.registers - a + 1;
-          for(int register = a; register < a + c - 1; register++) {
+          for(int register = a; register < a + c - 1; register++) { UnluacAbort.Check();
             if(r.isLocal(register, line)) {
               return true;
             }

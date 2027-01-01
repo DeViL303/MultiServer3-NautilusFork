@@ -1,374 +1,225 @@
 using CustomLogger;
-using EndianTools;
-using SevenZip;
-using SevenZip.Compression.LZMA;
 using System;
-using System.Collections.Generic;
+using System.Buffers.Binary;
 using System.IO;
-using System.Linq;
 
 namespace CompressionLibrary.Edge
 {
-    // Partially from https://github.com/AdmiralCurtiss/ToVPatcher/blob/master/Tales/tlzc/TLZC.cs
-    public class LZMA
+    /// <summary>Unpacks Edge LZMA "segs" files (HCDB). <see cref="LzmaSegs"/> makes them.</summary>
+    public static class LZMA
     {
-        private static int dictionary = 1 << 23;
-
-        // static Int32 posStateBits = 2;
-        // static Int32 litContextBits = 3; // for normal files
-        // UInt32 litContextBits = 0; // for 32-bit data
-        // static Int32 litPosBits = 0;
-        // UInt32 litPosBits = 2; // for 32-bit data
-        // static Int32 algorithm = 2;
-        // static Int32 numFastBytes = 128;
-
-        private static bool eos = false;
-
-        private static CoderPropID[] propIDs =
-                {
-                    CoderPropID.DictionarySize,
-                    CoderPropID.PosStateBits,
-                    CoderPropID.LitContextBits,
-                    CoderPropID.LitPosBits,
-                    CoderPropID.Algorithm,
-                    CoderPropID.NumFastBytes,
-                    CoderPropID.MatchFinder,
-                    CoderPropID.EndMarker
-                };
-
-        // these are the default properties, keeping it simple for now:
-        private static object[] properties =
-                {
-                    (int)(dictionary),
-                    (int)(2),
-                    (int)(3),
-                    (int)(0),
-                    (int)(2),
-                    (int)(128),
-                    "bt4",
-                    eos
-                };
-
-        /// <summary>
-        /// Decompress a EdgeLZMA byte array data.
-        /// <para>Decompresser un tableau de byte en format EdgeLZMA.</para>
-        /// </summary>
-        /// <param name="CompressedData">The byte array to decompress.</param>
-        /// <param name="SegsMode">Enables an alternative decompression mode.</param>
-        /// <returns>A byte array.</returns>
-        public static byte[] Decompress(byte[] CompressedData, bool SegsMode)
+        /// <summary>The unpacked file, or null (and a line in the log) when it isn't one or is damaged.</summary>
+        public static byte[] Decompress(byte[] file)
         {
-            if (SegsMode)
-                return SegmentsDecompress(CompressedData);
-            else if (BitConverter.ToInt32(!BitConverter.IsLittleEndian ? EndianUtils.ReverseArray(CompressedData) : CompressedData, 8) != CompressedData.Length)
-                throw new InvalidDataException("[Edge] - LZMA - Decompress: buffer length does not match declared buffer length");
-            else
-            {
-                switch (CompressedData[5])
-                {
-                    case 2:
-                        return Decompress2(CompressedData);
-                    case 4:
-                        return Decompress4(CompressedData);
-                }
-
-                throw new InvalidDataException("[Edge] - LZMA - Decompress: unknown compression type");
-            }
-        }
-
-        // magic value for Tales of Vesperia PS3: TLZC
-        public static byte[] Compress(byte[] data, byte[] magic, byte compressionType, int numFastBytes = 64)
-        {
-            if (compressionType != 4)
-                throw new ArgumentException("[Edge] - LZMA - Compress: only compressionType 4 is supported currently", "compressionType");
-
-            switch (compressionType)
-            {
-                case 4:
-                    return Compress4(data, magic, numFastBytes);
-            }
-
-            throw new Exception();
-        }
-
-        private static byte[] Decompress2(byte[] buffer)
-        {
-            throw new NotImplementedException();
-        }
-
-        private static byte[] Compress4(byte[] buffer, byte[] magic, int numFastBytes = 64, int litContextBits = 3, int litPosBits = 0, int posStateBits = 2, int blockSize = 0, int matchFinderCycles = 32)
-        {
-            MemoryStream result = new MemoryStream();
-            int inSize = buffer.Length;
-            int streamCount = (inSize + 0xffff) >> 16;
-            int offset = 0;
-
-            BinaryWriter bw = new BinaryWriter(result);
-
-            bw.Write(magic);
-            bw.Write((byte)0x01);
-            bw.Write((byte)0x04);
-            bw.Write((byte)0x00);
-            bw.Write((byte)0x00);
-            bw.Write((int)0);   // compressed size - we'll fill this in once we know it
-            bw.Write((int)buffer.Length);   // decompressed size
-            bw.Write((int)0);   // unknown, 0
-            bw.Write((int)0);   // unknown, 0
-                                // next comes the coder properties (5 bytes), followed by stream lengths, followed by the streams themselves.
-
-            Encoder encoder = new Encoder();
-            Dictionary<CoderPropID, object> props = new Dictionary<CoderPropID, object>();
-            props[CoderPropID.DictionarySize] = 0x10000;
-            props[CoderPropID.MatchFinder] = "BT4";
-            props[CoderPropID.NumFastBytes] = numFastBytes;
-            props[CoderPropID.LitContextBits] = litContextBits;
-            props[CoderPropID.LitPosBits] = litPosBits;
-            props[CoderPropID.PosStateBits] = posStateBits;
-            //props[CoderPropID.BlockSize] = blockSize; // this always throws an exception when set
-            //props[CoderPropID.MatchFinderCycles] = matchFinderCycles; // ^ same here
-            //props[CoderPropID.DefaultProp] = 0;
-            //props[CoderPropID.UsedMemorySize] = 100000;
-            //props[CoderPropID.Order] = 1;
-            //props[CoderPropID.NumPasses] = 10;
-            //props[CoderPropID.Algorithm] = 0;
-            //props[CoderPropID.NumThreads] = ;
-            //props[CoderPropID.EndMarker] = ;
-
-            encoder.SetCoderProperties(props.Keys.ToArray(), props.Values.ToArray());
-
-            encoder.WriteCoderProperties(result);
-
-            // reserve space for the stream lengths. we'll fill them in later after we know what they are.
-            bw.Write(new byte[streamCount * 2]);
-
-            List<int> streamSizes = new List<int>();
-
-            for (int i = 0; i < streamCount; i++)
-            {
-                int count = Math.Min(inSize, 0x10000);
-                long preLength = result.Length;
-
-                encoder.Code(new MemoryStream(buffer, offset, count), result, count, -1, null);
-
-                int streamSize = (int)(result.Length - preLength);
-                if (streamSize >= 0x10000)
-                {
-                    LoggerAccessor.LogDebug("[Edge] - LZMA - Compress4: Warning! stream did not compress at all. This will cause a different code path to be executed on the PS3 whose operation is assumed and not tested!");
-                    result.Position = preLength;
-                    result.SetLength(preLength);
-                    result.Write(buffer, offset, count);
-                    streamSize = 0;
-                }
-
-                inSize -= 0x10000;
-                offset += 0x10000;
-                streamSizes.Add(streamSize);
-            }
-
-            // fill in compressed size
-            result.Position = 8;
-            bw.Write((int)result.Length);
-
-            byte[] temp = result.ToArray();
-
-            // fill in stream sizes
-            for (int i = 0; i < streamSizes.Count; i++)
-            {
-                temp[5 + 0x18 + i * 2] = (byte)streamSizes[i];
-                temp[6 + 0x18 + i * 2] = (byte)(streamSizes[i] >> 8);
-            }
-
-            return temp;
-        }
-
-        private static byte[] Decompress4(byte[] buffer)
-        {
-            MemoryStream result = new MemoryStream();
-            int outSize = BitConverter.ToInt32(!BitConverter.IsLittleEndian ? EndianUtils.ReverseArray(buffer) : buffer, 12);
-            int streamCount = (outSize + 0xffff) >> 16;
-            int offset = 0x18 + streamCount * 2 + 5;
-
-            Decoder decoder = new Decoder();
-            decoder.SetDecoderProperties(new MemoryStream(buffer, 0x18, 5).ToArray());
-
-            for (int i = 0; i < streamCount; i++)
-            {
-                int streamSize = (buffer[5 + 0x18 + i * 2]) + (buffer[6 + 0x18 + i * 2] << 8);
-                if (streamSize != 0)
-                    decoder.Code(new MemoryStream(buffer, offset, streamSize), result, streamSize, Math.Min(outSize, 0x10000), null);
-                else
-                    result.Write(buffer, offset, streamSize = Math.Min(outSize, 0x10000));
-                outSize -= 0x10000;
-                offset += streamSize;
-            }
-
-            return result.ToArray();
-        }
-
-        /// <summary>
-        /// Compress a given buffer compressed with EdgeLZMA segmented mode.
-        /// <para>Compresse un tableau de bytes avec le codec EdgeLZMA en mode s�gment�.</para>
-        /// </summary>
-        /// <param name="inbuffer">The byte array to decompress.</param>
-        /// <param name="safemode">Uses a proper error checking flag (disable for file bruteforcing).</param>
-        /// <returns>A byte array.</returns>
-        private static byte[] SegmentsDecompress(byte[] inbuffer) // Todo, make it multithreaded like original sdk.
-        {
-            bool LittleEndian = BitConverter.IsLittleEndian;
             try
             {
-                if (inbuffer.Length > 4 && inbuffer[0] == 0x73 && inbuffer[1] == 0x65 && inbuffer[2] == 0x67 && inbuffer[3] == 0x73)
+                if (file.Length <= 4 || file[0] != 's' || file[1] != 'e' || file[2] != 'g' || file[3] != 's')
                 {
-                    int numofsegments = BitConverter.ToInt16(!LittleEndian ? new byte[] { inbuffer[6], inbuffer[7] } : new byte[] { inbuffer[7], inbuffer[6] }, 0);
-                    int OriginalSize = BitConverter.ToInt32(!LittleEndian ? new byte[] { inbuffer[8], inbuffer[9], inbuffer[10], inbuffer[11] } : new byte[] { inbuffer[11], inbuffer[10], inbuffer[9], inbuffer[8] }, 0);
-                    // int CompressedSize = BitConverter.ToInt32(!LittleEndian ? new byte[] { inbuffer[12], inbuffer[13], inbuffer[14], inbuffer[15] } : new byte[] { inbuffer[15], inbuffer[14], inbuffer[13], inbuffer[12] }, 0); // Unused during decompression.
-                    byte[] TOCData = new byte[8 * numofsegments]; // 8 being size of each TOC entry.
-                    byte[][] arrayOfArrays = new byte[numofsegments][];
-                    Buffer.BlockCopy(inbuffer, 16, TOCData, 0, TOCData.Length);
-                    // Check if the length of the byte array is evenly divisible by 8
-                    if (TOCData.Length % 8 == 0)
-                    {
-                        int index = 0;
-                        // Parse the byte array in blocks of 8
-                        for (int i = 0; i < TOCData.Length; i += 8)
-                        {
-                            byte[] SegmentCompressedSizeByte = new byte[2];
-                            byte[] SegmentOriginalSizeByte = new byte[2];
-                            byte[] SegmentOffsetByte = new byte[4];
-                            Buffer.BlockCopy(TOCData, i, SegmentCompressedSizeByte, 0, SegmentCompressedSizeByte.Length);
-                            Buffer.BlockCopy(TOCData, i + 2, SegmentOriginalSizeByte, 0, SegmentOriginalSizeByte.Length);
-                            Buffer.BlockCopy(TOCData, i + 4, SegmentOffsetByte, 0, SegmentOffsetByte.Length);
-                            if (LittleEndian)
-                            {
-                                Array.Reverse(SegmentCompressedSizeByte);
-                                Array.Reverse(SegmentOriginalSizeByte);
-                                Array.Reverse(SegmentOffsetByte);
-                            }
-                            int SegmentCompressedSize = BitConverter.ToUInt16(SegmentCompressedSizeByte, 0);
-                            int SegmentOriginalSize = BitConverter.ToUInt16(SegmentOriginalSizeByte, 0);
-                            int SegmentOffset = 0;
-                            byte[] CompressedData = Array.Empty<byte>();
-                            if (SegmentCompressedSize <= 0) // Safer than just comparing with 0.
-                            {
-                                SegmentOffset = BitConverter.ToInt32(SegmentOffsetByte, 0);
-                                CompressedData = new byte[65536];
-                            }
-                            else
-                            {
-                                SegmentOffset = BitConverter.ToInt32(SegmentOffsetByte, 0) - 1; // -1 cause there is an offset for compressed content... sdk bug?
-                                CompressedData = new byte[SegmentCompressedSize];
-                            }
-                            Buffer.BlockCopy(inbuffer, SegmentOffset, CompressedData, 0, CompressedData.Length);
-                            if (SegmentCompressedSize > 0 && SegmentCompressedSize <= 65536 && CompressedData.Length > 3 && CompressedData[0] == 0x5D && CompressedData[1] == 0x00 && CompressedData[2] == 0x00)
-                            {
-                                using (MemoryStream compressedStream = new MemoryStream(CompressedData))
-                                {
-                                    using (MemoryStream decompressedStream = new MemoryStream())
-                                    {
-                                        SegmentDecompress(compressedStream, decompressedStream);
-                                        // Find the number of bytes in the stream
-                                        int contentLength = (int)decompressedStream.Length;
-                                        // Create a byte array
-                                        byte[] buffer = new byte[contentLength];
-                                        // Read the contents of the memory stream into the byte array
-                                        decompressedStream.Read(buffer, 0, contentLength);
-                                        arrayOfArrays[index] = buffer;
-                                    }
-                                }
-                            }
-                            else
-                                arrayOfArrays[index] = CompressedData; // Can happen, just means segment is not compressed.
-
-                            index++;
-                        }
-
-                        // Concatenate the byte arrays into a single byte array
-                        byte[] FileData = ConcatenateArrays(arrayOfArrays);
-
-                        if (FileData.Length == OriginalSize)
-                            return FileData;
-
-                        LoggerAccessor.LogError("[Edge] - LZMA - Segs: File size is different than the one indicated in TOC!.");
-                    }
-                    else
-                        LoggerAccessor.LogError("[Edge] - LZMA - Segs: The byte array length is not evenly divisible by 8!");
-                }
-                else
                     LoggerAccessor.LogError("[Edge] - LZMA - Segs: File is not a valid segment based EdgeLzma compressed file!");
+                    return null;
+                }
+
+                int segments = BinaryPrimitives.ReadInt16BigEndian(file.AsSpan(6)), size = BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(8));
+                var result = new MemoryStream();
+                for (int i = 0; i < segments; i++)
+                {
+                    ReadOnlySpan<byte> entry = file.AsSpan(16 + i * 8, 8);
+                    int packed = BinaryPrimitives.ReadUInt16BigEndian(entry), offset = BinaryPrimitives.ReadInt32BigEndian(entry.Slice(4));
+                    // no packed size means 64 KB. An odd offset marks a packed segment, the others are stored as they are
+                    ReadOnlySpan<byte> segment = file.AsSpan(offset & ~1, packed == 0 ? 65536 : packed);
+                    bool lzma = (offset & 1) == 1;
+                    result.Write(lzma ? Unpack(segment) : segment);
+                }
+
+                if (result.Length == size) return result.ToArray();
+                LoggerAccessor.LogError("[Edge] - LZMA - Segs: File size is different than the one indicated in TOC!.");
             }
             catch (Exception ex)
             {
                 LoggerAccessor.LogError($"[Edge] - LZMA - Segs: SegmentsDecompress thrown an assertion : {ex}");
             }
-
             return null;
         }
 
-        /// <summary>
-        /// Decompress a block of the segmented EdgeLZMA data.
-        /// <para>D�compresse un block provenant d'une matrice de donn�e encod�e avec le codec EdgeLZMA.</para>
-        /// </summary>
-        /// <param name="inStream">The input LZMA stream.</param>
-        /// <param name="outStream">The output stream.</param>
-        /// <returns>Nothing.</returns>
-        private static void SegmentDecompress(Stream inStream, Stream outStream)
+        /// <summary>One .lzma stream: 5 bytes of properties, 8 of unpacked size, then the data.</summary>
+        private static byte[] Unpack(ReadOnlySpan<byte> stream)
         {
-            byte[] properties = new byte[5];
-            inStream.Read(properties, 0, 5);
-            Decoder decoder = new Decoder();
-            decoder.SetDecoderProperties(properties);
-            long outSize = 0;
-            for (int i = 0; i < 8; i++)
-            {
-                int v = inStream.ReadByte();
-                outSize |= (long)(byte)v << 8 * i;
-            }
-            decoder.Code(inStream, outStream, inStream.Length - inStream.Position, outSize, null);
-            outStream.Position = 0;
+            long size = BinaryPrimitives.ReadInt64LittleEndian(stream.Slice(5));
+            if (stream[0] >= 9 * 5 * 5 || size < 0 || size > int.MaxValue) throw new InvalidDataException("LZMA: bad header");
+            return new Decoder(stream.Slice(13).ToArray(), stream[0], BinaryPrimitives.ReadUInt32LittleEndian(stream.Slice(1))).Run((int)size);
         }
 
-        /// <summary>
-        /// Compress a block of the segmented EdgeLZMA data.
-        /// <para>Compresse un block provenant d'une matrice de donn�e encod�e avec le codec EdgeLZMA.</para>
-        /// </summary>
-        /// <param name="inStream">The input stream.</param>
-        /// <param name="outStream">The output LZMA stream.</param>
-        /// <returns>Nothing.</returns>
-        private static void SegmentCompress(Stream inStream, Stream outStream)
+        private sealed class Decoder
         {
-            Encoder encoder = new Encoder();
-            encoder.SetCoderProperties(propIDs, properties);
-            using (MemoryStream strmOutStream = new MemoryStream())
-            {
-                encoder.WriteCoderProperties(strmOutStream);
-                long fileSize = inStream.Length;
-                for (int i = 0; i < 8; i++)
-                    strmOutStream.WriteByte((byte)(fileSize >> (8 * i)));
-                encoder.Code(inStream, strmOutStream, -1, -1, null);
-                strmOutStream.Position = 0;
-                strmOutStream.CopyTo(outStream);
-                outStream.Position = 0;
-            }
-        }
+            private const int LenChoices = 2 + 16 * 8 + 16 * 8 + 256;     // two choices, short and middle lengths for each position, long ones
 
-        /// <summary>
-        /// Assemble an array of byte array to a single byte array.
-        /// <para>Assemble un tableau de tableaux de bytes en un unique tableau de bytes.</para>
-        /// </summary>
-        /// <param name="arrays">The input array of byte array.</param>
-        /// <returns>A byte array.</returns>
-        private static byte[] ConcatenateArrays(byte[][] arrays)
-        {
-            byte[] result = new byte[arrays.Sum(arr => arr.Length)];
-            int offset = 0;
+            private readonly byte[] _in;
+            private readonly int _lc, _lp, _pb;
+            private readonly uint _dictionary;
+            private int _at = 5;
+            private uint _range = 0xFFFFFFFF, _code;
 
-            foreach (byte[] array in arrays)
+            private readonly ushort[] _literal, _isMatch = Fresh(12 * 16), _isRep = Fresh(12), _isRep0 = Fresh(12), _isRep1 = Fresh(12), _isRep2 = Fresh(12),
+                _isRep0Long = Fresh(12 * 16), _slot = Fresh(4 * 64), _distance = Fresh(128), _align = Fresh(16), _len = Fresh(LenChoices), _repLen = Fresh(LenChoices);
+
+            public Decoder(byte[] data, byte properties, uint dictionary)
             {
-                Buffer.BlockCopy(array, 0, result, offset, array.Length);
-                offset += array.Length;
+                _in = data;
+                _lc = properties % 9;
+                _lp = properties / 9 % 5;
+                _pb = properties / 45;
+                _dictionary = Math.Max(dictionary, 1);
+                _literal = Fresh(0x300 << (_lc + _lp));
+                for (int i = 1; i < 5; i++) _code = _code << 8 | Next(i);
             }
 
-            return result;
+            private static ushort[] Fresh(int count)
+            {
+                ushort[] odds = new ushort[count];
+                Array.Fill(odds, (ushort)1024);
+                return odds;
+            }
+
+            private byte Next(int at) => at < _in.Length ? _in[at] : (byte)0xFF;
+
+            private void Normalize()
+            {
+                if (_range >= 1 << 24) return;
+                _range <<= 8;
+                _code = _code << 8 | Next(_at++);
+            }
+
+            private int Bit(ushort[] odds, int i)
+            {
+                uint bound = (_range >> 11) * odds[i];
+                int bit = _code < bound ? 0 : 1;
+                if (bit == 0) { _range = bound; odds[i] += (ushort)((2048 - odds[i]) >> 5); }
+                else { _range -= bound; _code -= bound; odds[i] -= (ushort)(odds[i] >> 5); }
+                Normalize();
+                return bit;
+            }
+
+            private int Tree(ushort[] odds, int start, int bits)
+            {
+                int m = 1;
+                for (int i = 0; i < bits; i++) m = m << 1 | Bit(odds, start + m);
+                return m - (1 << bits);
+            }
+
+            private int TreeReversed(ushort[] odds, int start, int bits)
+            {
+                int m = 1, value = 0;
+                for (int i = 0; i < bits; i++)
+                {
+                    int bit = Bit(odds, start + m);
+                    m = m << 1 | bit;
+                    value |= bit << i;
+                }
+                return value;
+            }
+
+            private int Length(ushort[] odds, int position)
+            {
+                if (Bit(odds, 0) == 0) return Tree(odds, 2 + position * 8, 3);
+                if (Bit(odds, 1) == 0) return 8 + Tree(odds, 2 + 128 + position * 8, 3);
+                return 16 + Tree(odds, 2 + 256, 8);
+            }
+
+            private uint Distance(int length)
+            {
+                int slot = Tree(_slot, Math.Min(length, 3) * 64, 6);
+                if (slot < 4) return (uint)slot;
+                int bits = (slot >> 1) - 1;
+                uint distance = (uint)(2 | slot & 1) << bits;
+                if (slot < 14) return distance + (uint)TreeReversed(_distance, (int)distance - slot, bits);
+                uint direct = 0;
+                for (int i = 0; i < bits - 4; i++)
+                {
+                    _range >>= 1;
+                    uint bit = _code >= _range ? 1u : 0;
+                    if (bit == 1) _code -= _range;
+                    direct = direct << 1 | bit;
+                    Normalize();
+                }
+                return distance + (direct << 4) + (uint)TreeReversed(_align, 0, 4);
+            }
+
+            public byte[] Run(int size)
+            {
+                byte[] o = new byte[Math.Min(size, 65536)];
+                int state = 0, n = 0;
+                uint rep0 = 0, rep1 = 0, rep2 = 0, rep3 = 0;
+                while (n < size)
+                {
+                    if (n == o.Length) Array.Resize(ref o, (int)Math.Min(size, o.Length * 2L));
+                    int position = n & (1 << _pb) - 1;
+                    if (Bit(_isMatch, state * 16 + position) == 0)
+                    {
+                        int table = 0x300 * (((n & (1 << _lp) - 1) << _lc) + ((n > 0 ? o[n - 1] : 0) >> 8 - _lc)), symbol = 1;
+                        if (state >= 7)
+                        {
+                            for (int match = o[n - 1 - (int)rep0]; symbol < 256;)
+                            {
+                                int expected = match >> 7 & 1;
+                                match <<= 1;
+                                int bit = Bit(_literal, table + (1 + expected << 8) + symbol);
+                                symbol = symbol << 1 | bit;
+                                if (bit != expected) break;
+                            }
+                        }
+                        while (symbol < 256) symbol = symbol << 1 | Bit(_literal, table + symbol);
+                        o[n++] = (byte)symbol;
+                        state = state < 4 ? 0 : state < 10 ? state - 3 : state - 6;
+                        continue;
+                    }
+
+                    int length;
+                    if (Bit(_isRep, state) == 0)
+                    {
+                        (rep3, rep2, rep1) = (rep2, rep1, rep0);
+                        length = Length(_len, position);
+                        rep0 = Distance(length);
+                        if (rep0 == 0xFFFFFFFF) break;     // the end mark
+                        state = state < 7 ? 7 : 10;
+                    }
+                    else
+                    {
+                        bool same = Bit(_isRep0, state) == 0;
+                        if (!same)
+                        {
+                            uint distance;
+                            if (Bit(_isRep1, state) == 0) distance = rep1;
+                            else
+                            {
+                                if (Bit(_isRep2, state) == 0) distance = rep2;
+                                else { distance = rep3; rep3 = rep2; }
+                                rep2 = rep1;
+                            }
+                            (rep1, rep0) = (rep0, distance);
+                        }
+                        if (same && Bit(_isRep0Long, state * 16 + position) == 0)
+                        {
+                            length = -1;     // one byte
+                            state = state < 7 ? 9 : 11;
+                        }
+                        else
+                        {
+                            length = Length(_repLen, position);
+                            state = state < 7 ? 8 : 11;
+                        }
+                    }
+
+                    length += 2;
+                    if (rep0 >= n || rep0 >= _dictionary || length > size - n) throw new InvalidDataException("LZMA: damaged data");
+                    for (; length > 0; length--)
+                    {
+                        if (n == o.Length) Array.Resize(ref o, (int)Math.Min(size, o.Length * 2L));
+                        o[n] = o[n - 1 - (int)rep0];
+                        n++;
+                    }
+                }
+                return n == o.Length ? o : o.AsSpan(0, n).ToArray();
+            }
         }
     }
 }

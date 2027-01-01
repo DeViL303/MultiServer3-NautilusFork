@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Numerics;
 
 namespace Nautilus2027.Formats
@@ -172,6 +173,32 @@ namespace Nautilus2027.Formats
                             d[m.Target] = under + w;
                         }
             return d;
+        }
+
+        /// <summary>Which shape each face control moves, and by which part of it (Share).</summary>
+        public List<(uint Control, int How, uint Shape)> FaceShapes() => _face.SelectMany(c => c.Value.Where(m => m.Kind == 'b').SelectMany(m => m.Parts.Where(p => p.Amount > 0).Select(p => (c.Key, p.How, m.Target)))).ToList();
+
+        /// <summary>The shapes that face animations move (the others belong to the face settings).</summary>
+        public HashSet<uint> AnimatedShapes() => new HashSet<uint>(_face.Values.SelectMany(l => l).Where(m => m.Kind == 'b').Select(m => m.Target));
+
+        /// <summary>
+        /// Every way of a face control that turns a joint and also moves shapes: the control at its end, and how much of each shape goes with it there
+        /// and at the other end. A model without the face's joints can have the joint's movement in those shapes (AvatarSuit.cs).
+        /// </summary>
+        public List<(Dictionary<uint, Vector2> At, List<(uint Shape, float Here, float Opposite)> Shapes)> JointMoves()
+        {
+            var o = new List<(Dictionary<uint, Vector2>, List<(uint, float, float)>)>();
+            foreach (var c in _face)
+            {
+                if (c.Value.All(m => m.Kind == 'b')) continue;
+                foreach (var end in new[] { Vector2.UnitX, -Vector2.UnitX, Vector2.UnitY, -Vector2.UnitY })
+                {
+                    if (!c.Value.Any(m => m.Kind != 'b' && Sum(m, end) != 0)) continue;
+                    var shapes = c.Value.Where(m => m.Kind == 'b').Select(m => (m.Target, Sum(m, end), Sum(m, -end))).Where(s => s.Item2 > 0).ToList();
+                    if (shapes.Count > 0) o.Add((new Dictionary<uint, Vector2> { [c.Key] = end }, shapes));
+                }
+            }
+            return o;
         }
 
         /// <summary>The whole avatar's scale for its height setting (at most 5% either way).</summary>

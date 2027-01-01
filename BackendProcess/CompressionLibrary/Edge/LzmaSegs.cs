@@ -138,14 +138,6 @@ namespace CompressionLibrary.Edge
             return true;
         }
 
-        /// <summary>Compresses <paramref name="input"/> into a segs container; throws <see cref="InvalidDataException"/> on failure.</summary>
-        public static byte[] Compress(byte[] input, int level = DefaultLevel, int segmentSize = DefaultSegmentSize)
-        {
-            if (!TryCompress(input, out byte[] output, out string error, level, segmentSize))
-                throw new InvalidDataException(error);
-            return output;
-        }
-
         /// <summary>
         /// Does what "lzma_segs.exe input [-o output]" did: writes <paramref name="outputPath"/>
         /// (default: the input path + ".segs"). Returns false with the error text instead of throwing.

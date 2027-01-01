@@ -37,12 +37,6 @@ namespace Nautilus2027.Formats
         /// <summary>Files accepted on the collision side: HKX, Nautilus collision JSON, plus every model format.</summary>
         public static readonly string[] CollisionExtensions = { ".hkx", ".json", ".mdl", ".glb", ".fbx", ".obj" };
 
-        /// <summary>Formats a model can be converted to.</summary>
-        public static readonly string[] ModelTargets = { "MDL", "GLB", "FBX", "OBJ" };
-
-        /// <summary>Formats a collision can be converted to, including the readable/lossless JSON archive.</summary>
-        public static readonly string[] CollisionTargets = { "HKX", "OBJ", "GLB", "FBX", "JSON" };
-
 
         public sealed class Result
         {
@@ -89,13 +83,25 @@ namespace Nautilus2027.Formats
         private static double ModelScale => HmScale.Current;
 
         /// <param name="scalePercent">1 to 1000: the model is scaled about its origin (positions and bounds), whatever the output type.</param>
-        public static Result ConvertModel(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize = 0, ushort modelVersion = 0x0103, double scalePercent = 100)
+        public static Result ConvertModel(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize = 0, ushort modelVersion = 0x0103, double scalePercent = 100, RigJob rig = null)
         {
+            if (rig?.Keep == RigKeep.Avatar) scalePercent = 100;      // on the avatar's skeleton there is only one size
+            else if (rig?.Percent != null) scalePercent = rig.Percent.Value;
             using (HmScale.Use(HmScale.FactorFromPercent(scalePercent)))
-                return ConvertModelScaled(input, target, outputDir, overwrite, maxTextureSize, modelVersion);
+            {
+                var r = ConvertModelScaled(input, target, outputDir, overwrite, maxTextureSize, modelVersion, rig);
+                if (r != null && string.Equals(target, "MDL", StringComparison.OrdinalIgnoreCase))
+                    try
+                    {
+                        if (ModelSize.Of(r.OutputPath).At(100) is V3 size)
+                            r.Details.Insert(0, $"in Home: {ModelSize.Text(size)}" + (scalePercent == 100 ? "" : $", scaled to {scalePercent.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}% (its collision needs the same)"));
+                    }
+                    catch (Exception ex) when (!(ex is OutOfMemoryException)) { DebugLog.Write("Model Converter", $"{r.OutputPath}: its size couldn't be read back: {ex.Message}"); }
+                return r;
+            }
         }
 
-        private static Result ConvertModelScaled(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize, ushort modelVersion)
+        private static Result ConvertModelScaled(string input, string target, string outputDir, OverwriteBehavior overwrite, int maxTextureSize, ushort modelVersion, RigJob rig)
         {
             string ext = Ext(input);
             target = target.ToUpperInvariant();
@@ -124,11 +130,78 @@ namespace Nautilus2027.Formats
             if (ext == ".mdl")
                 return MdlToModel(input, target, outputDir, overwrite, maxTextureSize);
 
-            var doc = LoadSource(input);
+            if (target != "MDL") rig = null;
+            var doc = rig?.Keep == RigKeep.Avatar ? rig.Doc : LoadSource(input);
             HmScale.ScaleSource(doc, ModelScale, target == "MDL" || target == "OBJ");
-            return target == "MDL"
-                ? SourceToMdl(input, doc, outputDir, overwrite, maxTextureSize, modelVersion, legacy)
-                : SourceToModel(input, doc, target, outputDir, overwrite, maxTextureSize);
+            if (target != "MDL") return SourceToModel(input, doc, target, outputDir, overwrite, maxTextureSize);
+            if (rig?.Keep == RigKeep.None) Still(doc);
+            // face shapes of other programs, on a model that is on the avatar's skeleton
+            else if (rig?.Keep != RigKeep.Avatar && doc.SkeletonKey is uint key && HmFaceShapes.IsAvatarSkeleton(key))
+            {
+                var collect = doc.Collect;
+                doc.Collect = mode => { var parts = collect(mode); var said = new List<string>(); FaceNames.Apply(parts, said); foreach (string s in said) if (!doc.Notes.Contains(s)) doc.Notes.Add(s); return parts; };
+            }
+            string level = rig?.Keep == RigKeep.Avatar && rig.Further.Count > 0 ? "_LOD1" : "";
+            var r = SourceToMdl(input, doc, outputDir, overwrite, maxTextureSize, modelVersion, legacy, level);
+            if (r == null || rig == null) return r;
+            if (level.Length > 0)
+            {
+                // for further away: the same textures, fewer triangles
+                int Count(string f) => HmCore.ReadMdl(File.ReadAllBytes(f)).Meshes.Sum(m => HmCore.DecodeTriangles(m.Indices, m.Prim).Count);
+                var said = new List<string> { $"{Path.GetFileName(r.OutputPath)}: {Count(r.OutputPath):N0} triangles" };
+                for (int i = 0; i < rig.Further.Count; i++)
+                {
+                    string at = r.OutputPath.Substring(0, r.OutputPath.Length - "_LOD1.MDL".Length) + $"_LOD{i + 2}.MDL";
+                    var settings = SettingsFor(rig.Further[i], Path.GetFileName(Path.GetDirectoryName(at)), maxTextureSize, modelVersion, legacy);
+                    var built = HmConvert.Build(PlanFor(rig.Further[i], settings), n => ImageAt(rig.Further[i], n));
+                    if (built.Errors.Count > 0) throw new InvalidDataException($"level {i + 2} failed its checks: " + string.Join("; ", built.Errors));
+                    File.WriteAllBytes(at, built.Mdl);
+                    said.Add($"{Path.GetFileName(at)}: {Count(at):N0}");
+                }
+                rig.Notes.Insert(0, string.Join(", ", said));
+            }
+            r.Details.InsertRange(0, rig.Notes);
+            if (rig.Keep == RigKeep.Avatar) r.Details.RemoveAll(d => d.Contains("make the matching .SKN"));
+            if (rig.Keep == RigKeep.Own && doc.Skeleton != null)
+            {
+                string skn = Path.ChangeExtension(r.OutputPath, ".SKN");
+                File.WriteAllBytes(skn, HmSkeleton.Write(HmScale.ScaleSkeleton(doc.Skeleton, ModelScale)));
+                r.Details.Insert(0, $"its skeleton is beside it: {Path.GetFileName(skn)} ({doc.Skeleton.Joints.Count} joints)");
+                // and its animations, from the file and from those that lie next to it
+                string anis = Path.Combine(Path.GetDirectoryName(r.OutputPath), "ANIMATIONS");
+                int at = 1;
+                foreach (string f in new[] { input }.Concat(rig.Beside).Where(f => Array.IndexOf(ForeignMoves.Files, Ext(f)) >= 0))
+                {
+                    try
+                    {
+                        var clips = AnimationConverter.ParseOpen(f);
+                        if (clips.Clips.Concat(clips.FaceOnly).Any(c => ForeignFaces.Moves(c.Clip))) r.Details.Insert(at, $"the face movement in {Path.GetFileName(f)} is left out: Home only moves the faces of avatars");
+                        if (clips.Clips.Count == 0) continue;
+                        var a = AnimationConverter.ConvertAnimation(f, "ANI", anis, overwrite, 0, false, HmAnimation.AniEncoding.Packed);
+                        if (a != null) r.Details.Insert(at++, $"animations from {Path.GetFileName(f)}: {a.Summary}, in the ANIMATIONS folder");
+                    }
+                    catch (Exception ex) when (ex is InvalidDataException || ex is IOException || ex is NotSupportedException) { r.Details.Insert(at++, $"WARNING: the animations in {Path.GetFileName(f)} couldn't be converted: {ex.Message}"); }
+                }
+            }
+            return r;
+        }
+
+        /// <summary>Without bones or face shapes.</summary>
+        private static void Still(SourceDoc doc)
+        {
+            var collect = doc.Collect;
+            doc.Collect = mode => { var parts = collect(mode); foreach (var p in parts) { p.Skin = null; p.Shapes = null; p.HomeJson = null; } return parts; };
+            doc.SkeletonKey = null; doc.SkeletonJoints = 0; doc.Skeleton = null; doc.HomeJson = null;
+            doc.Notes.RemoveAll(n => n.StartsWith("skin weights read", StringComparison.Ordinal) || n.StartsWith("the skeleton is ", StringComparison.Ordinal) || n.Contains("blend shape"));
+        }
+
+        /// <summary>An imported model on the avatar's skeleton, built like any other: for a full body suit.</summary>
+        internal static BuildResult BuildForSuit(SourceDoc doc, string name)
+        {
+            var plan = PlanFor(doc, SettingsFor(doc, name, 1024));
+            var built = HmConvert.Build(plan, i => ImageAt(doc, i));
+            if (built.Errors.Count > 0) throw new InvalidDataException("the built MDL failed its checks: " + string.Join("; ", built.Errors));
+            return built;
         }
 
         private static string HomeModelName(string input)
@@ -225,9 +298,9 @@ namespace Nautilus2027.Formats
         }
 
         /// <summary>GLB / FBX / OBJ -> Home MDL + DDS textures in OUTPUT\NAME\NAME.MDL and OUTPUT\NAME\TEXTURES\.</summary>
-        private static Result SourceToMdl(string input, SourceDoc doc, string outputDir, OverwriteBehavior overwrite, int maxTextureSize, ushort modelVersion, bool legacyMr04 = false)
+        private static Result SourceToMdl(string input, SourceDoc doc, string outputDir, OverwriteBehavior overwrite, int maxTextureSize, ushort modelVersion, bool legacyMr04 = false, string level = "")
         {
-            string name = ReserveName(HomeModelName(input), n => Path.Combine(outputDir, n, n + ".MDL"), overwrite, out bool renamed);
+            string name = ReserveName(HomeModelName(input), n => Path.Combine(outputDir, n, n + level + ".MDL"), overwrite, out bool renamed);
             if (name == null)
                 return null;
 
@@ -248,7 +321,7 @@ namespace Nautilus2027.Formats
             string dir = Path.Combine(outputDir, name);
             string texDir = Path.Combine(dir, "TEXTURES");
             Directory.CreateDirectory(texDir);
-            string mdlPath = Path.Combine(dir, name + ".MDL");
+            string mdlPath = Path.Combine(dir, name + level + ".MDL");
             File.WriteAllBytes(mdlPath, built.Mdl);
             var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var t in built.Textures)
@@ -310,12 +383,15 @@ namespace Nautilus2027.Formats
             foreach (var p in parts)
             {
                 HmMesh me = null;
+                // the FBX reader gives parts with Home data in the file top-down V already; the others (matched by name) and the generic path have it bottom-up
+                bool topDown = !doc.DefaultFlipV || p.Part.HomeJson != null;
+                void FlipV() => p.Part.U = p.Part.U.Select(u => new V2(u.U, 1 - u.V)).ToList();
+                if (p.Mesh != null && !topDown) { FlipV(); topDown = true; }
                 if (p.Mesh != null) me = HmRoundTrip.BuildExact(p.Part, p.Mesh, matPos[p.Material.Index], log);
                 if (me != null) { model.Meshes.Add(me); exact++; }
                 else
                 {
-                    // the FBX reader gives Home-data parts top-down V already; the generic path would flip them again
-                    if (p.Mesh != null && doc.DefaultFlipV) p.Part.U = p.Part.U.Select(u => new V2(u.U, 1 - u.V)).ToList();
+                    if (topDown && doc.DefaultFlipV) FlipV();
                     generic.Add(p.Part);
                 }
             }
@@ -324,7 +400,7 @@ namespace Nautilus2027.Formats
                 model.Skeleton = doc.SkeletonKey.Value;
                 model.Word8 = (uint)doc.SkeletonJoints;
             }
-            if (parts.Any(p => p.Mesh != null && p.Mesh.HasDeformers))
+            if (parts.Any(p => p.Mesh != null && p.Mesh.HasDeformers) && !model.Meshes.Any(HmSkinning.IsSkinned))
             {
                 model.Skeleton = 0;
                 model.Word8 = 0;
@@ -355,11 +431,13 @@ namespace Nautilus2027.Formats
                         if (written.Add(Path.Combine(texDir, t.FileName.ToUpperInvariant())))
                             File.WriteAllBytes(Path.Combine(texDir, t.FileName.ToUpperInvariant()), t.Bytes);
                     log.Add($"{generic.Count} part(s) without Home data were converted the normal way: " + string.Join(", ", generic.Select(g => g.Name).Distinct().Take(10)));
-                    log.AddRange(built.Log.Where(l => !l.StartsWith("MDL verified")));
+                    log.AddRange(built.Log.Where(l => !l.StartsWith("MDL verified") && !l.Contains("blend shape(s) written")));
                 }
             }
             if (model.Meshes.Count == 0)
                 throw new InvalidDataException("The model has no triangles to convert.");
+            HmFaceShapes.Arrange(model, null, log);
+            HmFaceShapes.Report(model, log);
 
             if (modelMeta == null ? model.Version < 0x0104 : modelMeta.ModelBound != null)
             {
@@ -440,6 +518,7 @@ namespace Nautilus2027.Formats
             r.Details.Add("textures keep their original Home paths and are written under " + dir + " in the game's folder layout");
             if (sidecar == null)
                 r.Details.Add("no .home.json next to the GLB, so unchanged textures were re-encoded rather than copied from the originals");
+            r.Details.AddRange(doc.Notes.Where(n => n.Contains("blend shape") || n.StartsWith("the skeleton is ")));
             r.Details.AddRange(log.Distinct());
             r.Details.AddRange(textureNotes.Take(40));
             if (textureNotes.Count > 40) r.Details.Add($"... and {textureNotes.Count - 40} more texture notes");
@@ -793,8 +872,12 @@ namespace Nautilus2027.Formats
             }
             r.Details.AddRange(scene.Notes);
             r.Details.AddRange(notes);
+            int shapeCount = model.Meshes.Sum(m => m.Shapes.Count);
+            if (shapeCount > 0)
+                r.Details.Add(target == "OBJ" ? "the model has blend shapes, which OBJ can't hold; use FBX or GLB to keep them"
+                    : $"{shapeCount} blend shape(s) included as {(target == "FBX" ? "shape keys" : "morph targets")}, under the names the game uses where they are known");
             if (model.Meshes.Any(m => m.HasDeformers))
-                r.Details.Add("some elements use blend shapes / cloth data, which isn't exported");
+                r.Details.Add("some elements have cloth or other deformer data, which isn't exported");
             return r;
         }
 
@@ -1224,18 +1307,6 @@ namespace Nautilus2027.Formats
             return (center, half);
         }
 
-        private static bool Legacy33HullContainsTriangle(Mdl2Hkx.HkxConvexHull hull,
-            Mdl2Hkx.Vec3 a, Mdl2Hkx.Vec3 b, Mdl2Hkx.Vec3 c, double tolerance)
-        {
-            foreach (var point in new[] { a, b, c })
-            foreach (var plane in hull.Planes)
-            {
-                double signed = plane.Normal.X * point.X + plane.Normal.Y * point.Y + plane.Normal.Z * point.Z + plane.Distance;
-                if (signed > tolerance * Math.Max(1.0, plane.Normal.Length)) return false;
-            }
-            return true;
-        }
-
         private static byte[] BuildHomeHkxFromLegacy33(HkxCollisionDocument document, out List<string> conversionDetails)
         {
             conversionDetails = new List<string>();
@@ -1533,7 +1604,7 @@ namespace Nautilus2027.Formats
             if (ext != ".hkx" && ext != ".json" && !model)
                 return ConvertToCollision(input, target, outputDir, overwrite, complexity, hkxTargetVersion, maxTriangles);
 
-            string temp = Path.Combine(Path.GetTempPath(), "Nautilus-HKX-Scale-" + Guid.NewGuid().ToString("N"));
+            string temp = Path.Combine(AppTemp.Root, "hkx-scale_" + Guid.NewGuid().ToString("N"));   // Nautilus's Temp folder (v1.38)
             try
             {
                 Directory.CreateDirectory(temp);
@@ -1925,7 +1996,7 @@ namespace Nautilus2027.Formats
             }
             else if (ModelExtensions.Contains(ext))
             {
-                tempDirectory = Path.Combine(Path.GetTempPath(), "Nautilus-HKX-JSON-" + Guid.NewGuid().ToString("N"));
+                tempDirectory = Path.Combine(AppTemp.Root, "hkx-json_" + Guid.NewGuid().ToString("N"));
                 try
                 {
                     Directory.CreateDirectory(tempDirectory);
@@ -2205,6 +2276,9 @@ namespace Nautilus2027.Formats
             int verts = model.Meshes.Sum(m => m.VertexCount);
             int tris = model.Meshes.Sum(m => HmCore.DecodeTriangles(m.Indices, m.Prim).Count);
             sb.AppendLine($"     Home model, version 0x{model.Version:X4}, {model.Meshes.Count} element(s), {verts:N0} vertices, {tris:N0} triangles");
+            var shapes = model.Meshes.SelectMany(m => m.Shapes.Select(s => s.Name)).Distinct().Select(HmCore.NameOf).ToList();
+            if (shapes.Count > 0)
+                sb.AppendLine($"     Blend shapes: {shapes.Count} ({string.Join(", ", shapes.Take(12))}{(shapes.Count > 12 ? ", ..." : "")})");
             if (model.Skeleton != 0 || model.Meshes.Any(m => m.HasDeformers))
             {
                 sb.AppendLine($"     Skinned: skeleton 0x{model.Skeleton:x8}, {model.Word8} joint(s)");
@@ -2214,6 +2288,7 @@ namespace Nautilus2027.Formats
             }
             string objRoot = HomeObjects.ObjectRoot(path);
             if (objRoot != null) sb.AppendLine($"     In Home object {Path.GetFileName(objRoot)}");
+            if (ModelSize.Of(model).At(100) is V3 size) sb.AppendLine($"     In Home: {ModelSize.Text(size)}");
             var overrides = HomeObjects.TextureOverrides(path, model, null);
             if (model.ModelBound != null)
                 sb.AppendLine($"     Bounding sphere radius {model.ModelBound[3]:0.###}");

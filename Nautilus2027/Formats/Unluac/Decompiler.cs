@@ -3,7 +3,6 @@
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -56,24 +55,24 @@ namespace Nautilus2027.Unluac
           declList = new Declaration[function.maximumStackSize];
           int scopeEnd = length + function.header.version.outerblockscopeadjustment.get().Value;
           int i;
-          for(i = 0; i < Math.Min(function.numParams, function.maximumStackSize); i++) {
+          for(i = 0; i < Math.Min(function.numParams, function.maximumStackSize); i++) { UnluacAbort.Check();
             declList[i] = new Declaration("A" + i + "_" + function.level, 0, scopeEnd);
           }
           if(getVersion().varargtype.get() != Version.VarArgType.ELLIPSIS && (function.vararg & 1) != 0 && i < function.maximumStackSize) {
             declList[i++] = new Declaration("arg", 0, scopeEnd);
           }
-          for(; i < function.maximumStackSize; i++) {
+          for(; i < function.maximumStackSize; i++) { UnluacAbort.Check();
             declList[i] = new Declaration("L" + i + "_" + function.level, 0, scopeEnd);
           }
         }
       } else if(function.locals.Length >= function.numParams) {
         declList = new Declaration[function.locals.Length];
-        for(int i = 0; i < declList.Length; i++) {
+        for(int i = 0; i < declList.Length; i++) { UnluacAbort.Check();
           declList[i] = new Declaration(function.locals[i], code);
         }
       } else {
         declList = new Declaration[function.numParams];
-        for(int i = 0; i < declList.Length; i++) {
+        for(int i = 0; i < declList.Length; i++) { UnluacAbort.Check();
           declList[i] = new Declaration("_ARG_" + i + "_", 0, length - 1);
         }
       }
@@ -104,11 +103,11 @@ namespace Nautilus2027.Unluac
       state.outer = blocks[0];
       findScopedInitialDeclares(blocks);
       state.flags = new byte[code.Length + 1];
-      for(int i = 1; i <= code.Length; i++) {
+      for(int i = 1; i <= code.Length; i++) { UnluacAbort.Check();
         if(result.labels[i]) state.flags[i] |= (byte) Flag.LABELS.bit;
       }
       processSequence(state, blocks, 1, code.Length);
-      foreach(Block block in blocks) {
+      foreach(Block block in blocks) { UnluacAbort.Check();
         block.resolve(state.r);
       }
       handleUnusedConstants(state.outer);
@@ -135,7 +134,7 @@ namespace Nautilus2027.Unluac
         if(expression.isConstant()) {
           int index = expression.getConstantIndex();
           if(index >= 0) {
-            while(index > nextConstant1) {
+            while(index > nextConstant1) { UnluacAbort.Check();
               unusedConstants.Add(nextConstant1++);
             }
             if(index == nextConstant1) {
@@ -178,11 +177,11 @@ namespace Nautilus2027.Unluac
 
     private void findScopedInitialDeclares(List<Block> blocks) {
       if(Environment.GetEnvironmentVariable("UNLUAC_NO_SCOPEDINIT") == "1") return;
-      for(int i = initialDeclareCount(); i < declList.Length; i++) {
+      for(int i = initialDeclareCount(); i < declList.Length; i++) { UnluacAbort.Check();
         Declaration decl = declList[i];
         if(decl.begin != 0 || decl.forLoop || decl.forLoopExplicit) continue;
         Block best = null;
-        foreach(Block block in blocks) {
+        foreach(Block block in blocks) { UnluacAbort.Check();
           if(block is DoEndBlock && block.begin <= 1 && block.scopeEnd() == decl.end && (best == null || best.contains(block))) best = block;
         }
         if(best == null) continue;
@@ -207,7 +206,7 @@ namespace Nautilus2027.Unluac
       case Version.VarArgType.ELLIPSIS:
         break;
       }
-      for(int i = initdeclcount; i < declList.Length; i++) {
+      for(int i = initdeclcount; i < declList.Length; i++) { UnluacAbort.Check();
         if(declList[i].begin == 0 && !isScopedInitialDeclare(declList[i])) {
           initdecls.Add(declList[i]);
         }
@@ -215,7 +214,7 @@ namespace Nautilus2027.Unluac
       if(initdecls.Count > 0) {
         @out.print("local ");
         @out.print(initdecls[0].name);
-        for(int i = 1; i < initdecls.Count; i++) {
+        for(int i = 1; i < initdecls.Count; i++) { UnluacAbort.Check();
           @out.print(", ");
           @out.print(initdecls[i].name);
         }
@@ -283,7 +282,7 @@ namespace Nautilus2027.Unluac
   
     private void handleSetList(List<Operation> operations, State state, int line, int stack, int count, int offset) {
       Expression table = state.r.getValue(stack, line);
-      for(int i = 1; i <= count; i++) {
+      for(int i = 1; i <= count; i++) { UnluacAbort.Check();
         operations.Add(new TableSet(line, table, ConstantExpression.createInteger(offset + i), state.r.getExpression(stack + i, line), false, state.r.getUpdated(stack + i, line)));
       }
     }
@@ -575,7 +574,7 @@ namespace Nautilus2027.Unluac
         case OpId.CONCAT: {
           Expression value = r.getExpression(C, line);
           //Remember that CONCAT is right associative.
-          while(C-- > B) {
+          while(C-- > B) { UnluacAbort.Check();
             value = Expression.make(Expression.BinaryOperation.CONCAT, r.getExpression(C, line), value);
           }
           operations.Add(new RegisterSet(line, A, value));        
@@ -585,7 +584,7 @@ namespace Nautilus2027.Unluac
           if(B < 2) throw new InvalidOperationException();
           B--;
           Expression value = r.getExpression(A + B, line);
-          while(B-- > 0) {
+          while(B-- > 0) { UnluacAbort.Check();
             value = Expression.make(Expression.BinaryOperation.CONCAT, r.getExpression(A + B, line), value);
           }
           operations.Add(new RegisterSet(line, A, value));        
@@ -616,7 +615,7 @@ namespace Nautilus2027.Unluac
           if(C == 0) C = registers - A + 1;
           Expression function = r.getExpression(A, line);
           Expression[] arguments = new Expression[B - 1];
-          for(int register = A + 1; register <= A + B - 1; register++) {
+          for(int register = A + 1; register <= A + B - 1; register++) { UnluacAbort.Check();
             arguments[register - A - 1] = r.getExpression(register, line);
           }
           FunctionCall value = new FunctionCall(function, arguments, multiple);
@@ -637,7 +636,7 @@ namespace Nautilus2027.Unluac
           if(B == 0) B = registers - A;
           Expression function = r.getExpression(A, line);
           Expression[] arguments = new Expression[B - 1];
-          for(int register = A + 1; register <= A + B - 1; register++) {
+          for(int register = A + 1; register <= A + B - 1; register++) { UnluacAbort.Check();
             arguments[register - A - 1] = r.getExpression(register, line);
           }
           FunctionCall value = new FunctionCall(function, arguments, true);
@@ -649,7 +648,7 @@ namespace Nautilus2027.Unluac
         case OpId.RETURN54: {
           if(B == 0) B = registers - A + 1;
           Expression[] values = new Expression[B - 1];
-          for(int register = A; register <= A + B - 2; register++) {
+          for(int register = A; register <= A + B - 2; register++) { UnluacAbort.Check();
             values[register - A] = r.getExpression(register, line);
           }
           operations.Add(new ReturnOperation(line, values));
@@ -721,7 +720,7 @@ namespace Nautilus2027.Unluac
           operations.Add(new RegisterSet(line, A, new ClosureExpression(f, line + 1)));
           if(function.header.version.upvaluedeclarationtype.get() == Version.UpvalueDeclarationType.INLINE) {
             // Handle upvalue declarations
-            for(int i = 0; i < f.numUpvalues; i++) {
+            for(int i = 0; i < f.numUpvalues; i++) { UnluacAbort.Check();
               LUpvalue upvalue = f.upvalues[i];
               switch(code.op(line + 1 + i).id) {
                 case OpId.MOVE:
@@ -798,14 +797,14 @@ namespace Nautilus2027.Unluac
         //Console.WriteLine("-- added statemtent @" + line);
         if(assign != null) {
           bool declare = false;
-          foreach(Declaration newLocal in r.getNewLocals(line, block.closeRegister)) {
+          foreach(Declaration newLocal in r.getNewLocals(line, block.closeRegister)) { UnluacAbort.Check();
             if(assign.getFirstTarget().isDeclaration(newLocal)) {
               declare = true;
               break;
             }
           }
           //Console.WriteLine("-- checking for multiassign @" + nextLine);
-          while(!declare && nextLine < block.end) {
+          while(!declare && nextLine < block.end) { UnluacAbort.Check();
             Op op = code.op(nextLine);
             if(isMoveIntoTarget(r, nextLine)) {
               //Console.WriteLine("-- found multiassign @" + nextLine);
@@ -825,7 +824,7 @@ namespace Nautilus2027.Unluac
             int lastUsed = getMoveIntoTargetValueRegister(r, line, line);
             int lastLoaded = getRegister(line - 1);
             if(!r.isLocal(lastLoaded, line - 1)) {
-              while(lastUsed < lastLoaded) {
+              while(lastUsed < lastLoaded) { UnluacAbort.Check();
                 lastUsed++;
                 assign.addExcessValue(r.getValue(lastUsed, line), r.getUpdated(lastUsed, line), lastUsed);
               }
@@ -833,7 +832,7 @@ namespace Nautilus2027.Unluac
           }
         }
       }
-      foreach(Statement stmt in stmts) {
+      foreach(Statement stmt in stmts) { UnluacAbort.Check();
         block.addStatement(stmt);
       }
       return assign;
@@ -860,7 +859,7 @@ namespace Nautilus2027.Unluac
       int blockStatementIndex = 0;
       List<Block> blockContainers = new List<Block>(blocks.Count);
       List<Block> blockStatements = new List<Block>(blocks.Count);
-      foreach(Block block in blocks) {
+      foreach(Block block in blocks) { UnluacAbort.Check();
         if(block.isContainer()) {
           blockContainers.Add(block);
         } else {
@@ -874,7 +873,7 @@ namespace Nautilus2027.Unluac
       bool[] labels_handled = new bool[code.Length + 1];
     
       int line = 1;
-      while(true) {
+      while(true) { UnluacAbort.Check();
         int nextline = line;
         List<Operation> operations = null;
         List<Declaration> prevLocals = null;
@@ -890,7 +889,7 @@ namespace Nautilus2027.Unluac
           prevLocals = r.getNewLocals(line - 1);
         } else {
           List<Declaration> locals0 = r.getNewLocals(line, blockStack.peek().closeRegister);
-          while(blockContainerIndex < blockContainers.Count && blockContainers[blockContainerIndex].begin <= line) {
+          while(blockContainerIndex < blockContainers.Count && blockContainers[blockContainerIndex].begin <= line) { UnluacAbort.Check();
             Block next = blockContainers[blockContainerIndex++];
             if(!locals0.isEmpty() && next.allowsPreDeclare() &&
               (locals0[0].end > next.scopeEnd() || locals0[0].register < next.closeRegister)
@@ -898,7 +897,7 @@ namespace Nautilus2027.Unluac
               Assignment declaration = new Assignment();
               int declareEnd = locals0[0].end;
               declaration.declare(locals0[0].begin);
-              while(!locals0.isEmpty() && locals0[0].end == declareEnd && (next.closeRegister == -1 || locals0[0].register < next.closeRegister)) {
+              while(!locals0.isEmpty() && locals0[0].end == declareEnd && (next.closeRegister == -1 || locals0[0].register < next.closeRegister)) { UnluacAbort.Check();
                 Declaration decl = locals0[0];
                 declaration.addLast(new VariableTarget(decl), ConstantExpression.createNil(line), line);
                 locals0.RemoveAt(0);
@@ -917,7 +916,7 @@ namespace Nautilus2027.Unluac
             if(scopedInitDecls.TryGetValue(next, out var scopedDecls)) {
               Assignment declaration = new Assignment();
               declaration.declare(0);
-              foreach(Declaration decl in scopedDecls) {
+              foreach(Declaration decl in scopedDecls) { UnluacAbort.Check();
                 declaration.addLast(new VariableTarget(decl), ConstantExpression.createNil(line), line);
               }
               next.addStatement(declaration);
@@ -958,7 +957,7 @@ namespace Nautilus2027.Unluac
         // Need to capture the assignment (if any) to attach local variable declarations
         Assignment assignment = null;
       
-        foreach(Operation operation in operations) {
+        foreach(Operation operation in operations) { UnluacAbort.Check();
           Assignment operationAssignment = processOperation(state, operation, line, nextline, block);
           if(operationAssignment != null) {
             assignment = operationAssignment;
@@ -978,7 +977,7 @@ namespace Nautilus2027.Unluac
             assignment = new Assignment();
             block.addStatement(assignment);
           } else {
-            foreach(Declaration decl in locals) {
+            foreach(Declaration decl in locals) { UnluacAbort.Check();
               if(assignment.assigns(decl)) {
                 scopeEnd = decl.end;
                 break;
@@ -989,7 +988,7 @@ namespace Nautilus2027.Unluac
           bool firstProcess = !assignment.isDeclaration();
           assignment.declare(locals[0].begin);
           int lastAssigned = locals[0].register;
-          foreach(Declaration decl in locals) {
+          foreach(Declaration decl in locals) { UnluacAbort.Check();
             if((scopeEnd == -1 || decl.end == scopeEnd) && decl.register >= block.closeRegister) {
               assignment.addLast(new VariableTarget(decl), r.getValue(decl.register, line + 1), r.getUpdated(decl.register, line - 1));
               lastAssigned = decl.register;
@@ -999,7 +998,7 @@ namespace Nautilus2027.Unluac
           if(firstProcess) {
             // only populate once (excess detection can fail on later lines)
             int lastLoaded = getRegister(line);
-            while(lastAssigned < lastLoaded) {
+            while(lastAssigned < lastLoaded) { UnluacAbort.Check();
               lastAssigned++;
               assignment.addExcessValue(r.getValue(lastAssigned, line + 1), r.getUpdated(lastAssigned, line), lastAssigned);
             }
@@ -1136,7 +1135,7 @@ namespace Nautilus2027.Unluac
     }
   
     public virtual int getRegister(int line) {
-      while(code.isUpvalueDeclaration(line) || code.op(line) == Op.EXTRAARG || code.op(line) == Op.EXTRABYTE) {
+      while(code.isUpvalueDeclaration(line) || code.op(line) == Op.EXTRAARG || code.op(line) == Op.EXTRABYTE) { UnluacAbort.Check();
         if(line == 1) return -1;
         line--;
       }

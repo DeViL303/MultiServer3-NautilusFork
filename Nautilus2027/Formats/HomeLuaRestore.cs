@@ -1625,7 +1625,7 @@ namespace Nautilus2027.Formats
             {
                 UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true
             };
-            using var p = Process.Start(psi);
+            using var p = ProcessGuard.Start(psi);   // ends with Nautilus (1.40)
             var ms = new MemoryStream();
             var outTask = p.StandardOutput.BaseStream.CopyToAsync(ms);
             var errTask = p.StandardError.ReadToEndAsync();
@@ -1939,10 +1939,6 @@ namespace Nautilus2027.Formats
             }
             return Compiles(o, outp, tmp + ".sa.lua") ? true : (object)false;
         }
-
-        /// <summary>The .luac with restored local tables (and readable names) written in, for any Lua 5.1 decompiler.</summary>
-        public static byte[] Annotate(byte[] data, bool readableNames = true) =>
-            Build(data, new Dictionary<string, string>(), out _, readableNames ? new HashSet<string>() : null);
 
         static byte[] Build(byte[] data, Dictionary<string, string> choice, out int restored, HashSet<string> plain = null)
         {
@@ -2577,7 +2573,7 @@ namespace Nautilus2027.Formats
         public static Result Restore(string luacPath, Options o)
         {
             var res = new Result();
-            string tmpDir = Path.Combine(Path.GetTempPath(), "nautilus_luarestore_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            string tmpDir = Path.Combine(AppTemp.Root, "luarestore_" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(tmpDir);
             string tmp = Path.Combine(tmpDir, "f");
             void Log(string s) { o.Log?.Invoke(s); if (DebugLog.On) DebugLog.Write("LUA", s); }

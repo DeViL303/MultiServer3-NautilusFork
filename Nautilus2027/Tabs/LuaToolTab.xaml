@@ -3,7 +3,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:Nautilus2027"
              xmlns:colorpicker="clr-namespace:ColorPicker;assembly=ColorPicker"
-             xmlns:xctk="http://schemas.xceed.com/wpf/xaml/toolkit"
              xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf">
     <UserControl.Resources>
         <ResourceDictionary>
@@ -24,7 +23,7 @@
             <StackPanel Grid.Column="0" HorizontalAlignment="Center">
                 <TextBlock Text="LUA Compiler" Style="{StaticResource ToolTitleTextBlockStyle}"/>
                 <Border x:Name="LUACompilerDragArea" Style="{StaticResource DragAreaStyle2}" Drop="LuaDragDropHandler" MouseLeftButtonUp="ClickToBrowseHandlerLUACompiler">
-                    <TextBlock x:Name="LUACompilerDragAreaText" Text="Drag Folders or LUA Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
+                    <TextBlock x:Name="LUACompilerDragAreaText" Text="Drag Folders, LUA Files or Objects (zip, BAR, SDAT, SHARC) Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
                 </Border>
 
                 <!-- Toggle and Button -->
@@ -40,14 +39,14 @@
                 </StackPanel>
 
                 <!-- Text Area -->
-                <TextBox x:Name="LUACompilerTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The LUA files to compile or check: drag files or folders onto the drop area above or here. Progress and errors are logged here. Double-click to open the output folder." local:FileDrop.Handler="LuaDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="LUACompilerTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="LUACompilerTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The LUA files to compile or check: drag files, folders or objects (zip, BAR, SDAT, SHARC) onto the drop area above or here. Progress and errors are logged here. Double-click to open the output folder." local:FileDrop.Handler="LuaDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="LUACompilerTextBox_MouseDoubleClick"/>
             </StackPanel>
 
             <!-- Right Side: LUAC Decompiler -->
             <StackPanel Grid.Column="1" HorizontalAlignment="Center">
                 <TextBlock Text="LUAC Decompiler" Style="{StaticResource ToolTitleTextBlockStyle}"/>
                 <Border x:Name="LUACDecompilerDragArea" Style="{StaticResource DragAreaStyle2}" Drop="LuacDragDropHandler" MouseLeftButtonUp="ClickToBrowseHandlerLUACDecompiler">
-                    <TextBlock x:Name="LUACDecompilerDragAreaText" Text="Drag Folders or LUAC Files Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
+                    <TextBlock x:Name="LUACDecompilerDragAreaText" Text="Drag Folders, LUAC Files or Objects (zip, BAR, SDAT, SHARC) Here / Click to Browse" Style="{StaticResource DragAreaTextBlockStyle}"/>
                 </Border>
 
 
@@ -62,7 +61,7 @@
                 </StackPanel>
 
                 <!-- Text Area -->
-                <TextBox x:Name="LUACDecompilerTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The LUAC files to decompile: drag files or folders onto the drop area above or here. Progress and results are logged here. Double-click to open the output folder." local:FileDrop.Handler="LuacDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="LUACDecompilerTextBox_MouseDoubleClick"/>
+                <TextBox x:Name="LUACDecompilerTextBox" ToolTipService.InitialShowDelay="1500" ToolTip="The LUAC files to decompile: drag files, folders or objects (zip, BAR, SDAT, SHARC) onto the drop area above or here. Progress and results are logged here. Double-click to open the output folder." local:FileDrop.Handler="LuacDragDropHandler" Style="{StaticResource FileListTextBoxStyle}" MouseDoubleClick="LUACDecompilerTextBox_MouseDoubleClick"/>
             </StackPanel>
         </Grid>
     </StackPanel>

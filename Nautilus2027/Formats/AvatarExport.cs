@@ -21,25 +21,11 @@ namespace Nautilus2027.Formats
             {
                 var key = (t, alpha, tint);
                 if (textures.TryGetValue(key, out int at)) return at;
-                int w = t.Width, h = t.Height;
-                var d = (byte[])t.Pixels.Clone();
-                if (tint != Vector3.One)
-                    for (int i = 0; i < d.Length; i += 4)
-                    {
-                        // the same sums as on screen, kept in the picture
-                        float r = d[i], g = d[i + 1], b = d[i + 2];
-                        if (grey) r = g = b = (r + g + b) / 3 * 1.54f;
-                        d[i] = Clamp(r * tint.X); d[i + 1] = Clamp(g * tint.Y); d[i + 2] = Clamp(b * tint.Z);
-                    }
-                if (alpha != null)
-                    for (int y = 0; y < h; y++)
-                        for (int x = 0; x < w; x++) d[(y * w + x) * 4 + 3] = alpha.Pixels[(y * alpha.Height / h * alpha.Width + x * alpha.Width / w) * 4];
-                scene.Textures.Add(new ExportTexture { Name = stem, Ext = "png", Mime = "image/png", Bytes = ImageCodec.EncodePng(new RgbaImage(w, h, d)) });
+                scene.Textures.Add(new ExportTexture { Name = stem, Ext = "png", Mime = "image/png", Bytes = ImageCodec.EncodePng(Paint(t, alpha, tint, grey)) });
                 return textures[key] = scene.Textures.Count - 1;
             }
 
-            var skin = model.Skin.BodyTint;
-            skin = new Vector3((float)Math.Pow(skin.X, 1 / 2.2), (float)Math.Pow(skin.Y, 1 / 2.2), (float)Math.Pow(skin.Z, 1 / 2.2));
+            var skin = SkinTint(model);
             var used = new Dictionary<string, int>();
             foreach (var m in model.Meshes)
             {
@@ -68,6 +54,32 @@ namespace Nautilus2027.Formats
                 });
             }
             return HmExport.WriteGlb(scene);
+        }
+
+        /// <summary>The colour of the body's skin, for a picture's own numbers (not linear light).</summary>
+        internal static Vector3 SkinTint(AvatarModel model)
+        {
+            var skin = model.Skin.BodyTint;
+            return new Vector3((float)Math.Pow(skin.X, 1 / 2.2), (float)Math.Pow(skin.Y, 1 / 2.2), (float)Math.Pow(skin.Z, 1 / 2.2));
+        }
+
+        /// <summary>A texture as it looks on the avatar: coloured, and with the holes of its alpha map.</summary>
+        internal static RgbaImage Paint(AvatarTexture t, AvatarTexture alpha, Vector3 tint, bool grey)
+        {
+            int w = t.Width, h = t.Height;
+            var d = (byte[])t.Pixels.Clone();
+            if (tint != Vector3.One)
+                for (int i = 0; i < d.Length; i += 4)
+                {
+                    // the same sums as on screen, kept in the picture
+                    float r = d[i], g = d[i + 1], b = d[i + 2];
+                    if (grey) r = g = b = (r + g + b) / 3 * 1.54f;
+                    d[i] = Clamp(r * tint.X); d[i + 1] = Clamp(g * tint.Y); d[i + 2] = Clamp(b * tint.Z);
+                }
+            if (alpha != null)
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++) d[(y * w + x) * 4 + 3] = alpha.Pixels[(y * alpha.Height / h * alpha.Width + x * alpha.Width / w) * 4];
+            return new RgbaImage(w, h, d);
         }
 
         private static byte Clamp(float v) => (byte)Math.Max(0, Math.Min(255, v + 0.5f));

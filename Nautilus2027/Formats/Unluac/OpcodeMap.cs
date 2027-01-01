@@ -3,7 +3,6 @@
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -14,11 +13,11 @@ namespace Nautilus2027.Unluac
   
     public OpcodeMap(Dictionary<int, Op> useropmap) {
       int max = -1;
-      foreach(int opcode in useropmap.Keys) {
+      foreach(int opcode in useropmap.Keys) { UnluacAbort.Check();
         max = Math.Max(opcode, max);
       }
       map = new Op[max + 1];
-      foreach(var entry in useropmap) {
+      foreach(var entry in useropmap) { UnluacAbort.Check();
         map[entry.Key] = entry.Value;
       }
       init_lookup();
@@ -327,7 +326,7 @@ namespace Nautilus2027.Unluac
     }
   
     private void allow_ops_lookup(Op[] ops) {
-      foreach(Op op in ops) {
+      foreach(Op op in ops) { UnluacAbort.Check();
         string name = op.name;
         if(!lookup.ContainsKey(name)) {
           lookup[name] = op;
@@ -338,7 +337,7 @@ namespace Nautilus2027.Unluac
     }
   
     private void setup_lookup(bool validate) {
-      for(int i = 0; i < map.Length; i++) {
+      for(int i = 0; i < map.Length; i++) { UnluacAbort.Check();
         if(map[i] != null) {
           string name = map[i].name;
           if(!lookup.ContainsKey(name)) {

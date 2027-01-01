@@ -84,6 +84,31 @@ namespace Nautilus2027.Formats.Home
             return null;
         }
 
+        /// <summary>
+        /// The avatar rig with exactly these joints (its key and joint order), or null. A model made on the avatar's skeleton in
+        /// an editor has to use that key and order, or the game can't put it on the avatar; a default Blender export has lost both.
+        /// </summary>
+        public static (uint Key, List<uint> Order, string Label)? AvatarRig(IReadOnlyCollection<uint> hashes, out string hint)
+        {
+            hint = null;
+            try
+            {
+                var set = new HashSet<uint>(hashes);
+                foreach (var p in Profiles.Value)
+                    if (p.Skeleton.Joints.Count == hashes.Count && set.SetEquals(HashSetOf(p.Skeleton)))
+                        return (p.Skeleton.Key, p.Skeleton.Joints.Select(j => j.Hash).ToList(), p.Label);
+                foreach (var p in Profiles.Value.Where(p => p.Kind == "BODY"))
+                {
+                    int common = HashSetOf(p.Skeleton).Count(set.Contains), all = p.Skeleton.Joints.Count;
+                    if (common < all * 3 / 4) continue;
+                    hint = $"the skeleton is nearly the {p.Label}, but {all - common} of its {all} joints are missing and {set.Count - common} are extra; avatar clothing needs exactly the avatar's joints";
+                    break;
+                }
+            }
+            catch (IOException) { }   // the reference rigs aren't there
+            return null;
+        }
+
         /// <summary>Human-readable classification for Inspect; unknown SK08 rigs are still valid generic skeletons.</summary>
         public static string Describe(HmSkeletonFile sk)
         {

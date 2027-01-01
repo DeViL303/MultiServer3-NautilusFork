@@ -41,8 +41,6 @@ namespace Nautilus2027.Formats
         private static int Round(int n, int by) => n < 0 ? -((-n + by / 2) / by) : (n + by / 2) / by;
         private static int Limit(int v) => Math.Max(-100, Math.Min(100, v));
         private static int ToSteps(int id, int value) => Round(Limit(value) * Steps(id), 100);
-        /// <summary>The value the file can hold that is nearest to this one.</summary>
-        public static int Nearest(int id, int value) => Round(ToSteps(id, value) * 100, Steps(id));
 
         // ------------------------------------------------------------------ the bits
 

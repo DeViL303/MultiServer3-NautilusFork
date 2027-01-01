@@ -48,6 +48,8 @@ namespace Nautilus2027.Formats.Home
         /// <summary>Skinning: 4 joint indices and 4 weights per vertex (null = not skinned).</summary>
         public int[] Joints;
         public float[] Weights;
+        /// <summary>Blend shapes: name, moved vertices, xyz offset per moved vertex.</summary>
+        public List<(string Name, int[] Vertices, float[] Offsets)> Shapes = new List<(string, int[], float[])>();
         /// <summary>Index of the MDL element this mesh came from (-1 if none).</summary>
         public int SourceIndex = -1;
     }
@@ -239,6 +241,8 @@ namespace Nautilus2027.Formats.Home
                     else m.N[3 * k + 1] = 1;
                     if (U != null && U[k].Length >= 2) { m.UV[2 * k] = (float)U[k][0]; m.UV[2 * k + 1] = (float)U[k][1]; }
                 }
+                foreach (var sh in me.Shapes)
+                    if (sh.Vertices.Length > 0 && sh.Vertices.All(v => v < n)) m.Shapes.Add((HmCore.NameOf(sh.Name), sh.Vertices, sh.Offsets));
                 for (int k = 0; k < tris.Count; k++) { m.Tris[3 * k] = tris[k][0]; m.Tris[3 * k + 1] = tris[k][1]; m.Tris[3 * k + 2] = tris[k][2]; }
                 if (homeData)
                 {
@@ -357,6 +361,34 @@ namespace Nautilus2027.Formats.Home
                 accessors.Add(a);
                 return accessors.Count - 1;
             }
+            // offsets of the moved vertices only (a sparse accessor: every other vertex is 0)
+            int AddOffsets(int[] vertices, float[] offsets, int vertexCount)
+            {
+                var order = Enumerable.Range(0, vertices.Length).OrderBy(i => vertices[i]).ToList();
+                var ib = new byte[vertices.Length * 4];
+                Buffer.BlockCopy(order.Select(i => vertices[i]).ToArray(), 0, ib, 0, ib.Length);
+                var vals = order.SelectMany(i => new[] { offsets[3 * i], offsets[3 * i + 1], offsets[3 * i + 2] }).ToArray();
+                var vb = new byte[vals.Length * 4];
+                Buffer.BlockCopy(vals, 0, vb, 0, vb.Length);
+                double Lim(int c, bool max)
+                {
+                    double r = vertices.Length < vertexCount ? 0 : vals[c];
+                    for (int i = c; i < vals.Length; i += 3) r = max ? Math.Max(r, vals[i]) : Math.Min(r, vals[i]);
+                    return r;
+                }
+                accessors.Add(new Dictionary<string, object>
+                {
+                    ["componentType"] = 5126, ["count"] = vertexCount, ["type"] = "VEC3",
+                    ["min"] = new[] { Lim(0, false), Lim(1, false), Lim(2, false) }, ["max"] = new[] { Lim(0, true), Lim(1, true), Lim(2, true) },
+                    ["sparse"] = new Dictionary<string, object>
+                    {
+                        ["count"] = vertices.Length,
+                        ["indices"] = new Dictionary<string, object> { ["bufferView"] = AddView(ib, null), ["componentType"] = 5125 },
+                        ["values"] = new Dictionary<string, object> { ["bufferView"] = AddView(vb, null) },
+                    },
+                });
+                return accessors.Count - 1;
+            }
             int AddBytes(byte[] arr, int comps, string type, bool normalized)
             {
                 var a = new Dictionary<string, object> { ["bufferView"] = AddView(arr, 34962), ["componentType"] = 5121, ["count"] = arr.Length / comps, ["type"] = type };
@@ -448,8 +480,16 @@ namespace Nautilus2027.Formats.Home
                 bool skinned = m.Joints != null && m.Weights != null && m.Joints.Length == n * 4 && m.Weights.Length == n * 4 && scene.Joints.Count > 0;
                 if (skinned)
                 {
-                    attributes["JOINTS_0"] = AddU16(m.Joints, 4, "VEC4");
-                    attributes["WEIGHTS_0"] = AddFloats(m.Weights, 4, "VEC4", 34962, false);
+                    // a joint may only be there once per vertex: Blender keeps the last weight it finds for it instead of adding them up
+                    var js = (int[])m.Joints.Clone(); var ws = (float[])m.Weights.Clone();
+                    for (int v = 0; v < js.Length; v += 4)
+                        for (int k = v; k < v + 4; k++)
+                        {
+                            for (int f = v; f < k && ws[k] != 0; f++) if (js[f] == js[k]) { ws[f] += ws[k]; ws[k] = 0; }
+                            if (ws[k] == 0) js[k] = 0;
+                        }
+                    attributes["JOINTS_0"] = AddU16(js, 4, "VEC4");
+                    attributes["WEIGHTS_0"] = AddFloats(ws, 4, "VEC4", 34962, false);
                 }
                 foreach (var kv in m.Custom)
                 {
@@ -462,7 +502,15 @@ namespace Nautilus2027.Formats.Home
                     : new Dictionary<string, object> { ["attributes"] = attributes, ["indices"] = AddIndices(m.Tris, n), ["mode"] = 4 };
                 if (m.Material >= 0 && m.Material < materials.Count) prim["material"] = m.Material;
                 var meshJson = new Dictionary<string, object> { ["name"] = m.Name, ["primitives"] = new List<object> { prim } };
-                if (m.Home != null) meshJson["extras"] = new Dictionary<string, object> { ["home"] = m.Home };
+                var meshExtras = new Dictionary<string, object>();
+                if (m.Home != null) meshExtras["home"] = m.Home;
+                if (m.Shapes.Count > 0)
+                {
+                    prim["targets"] = m.Shapes.Select(s => (object)new Dictionary<string, object> { ["POSITION"] = AddOffsets(s.Vertices, s.Offsets, n) }).ToList();
+                    meshJson["weights"] = m.Shapes.Select(_ => 0).ToArray();
+                    meshExtras["targetNames"] = m.Shapes.Select(s => s.Name).ToArray();
+                }
+                if (meshExtras.Count > 0) meshJson["extras"] = meshExtras;
                 meshes.Add(meshJson);
                 var meshNode = new Dictionary<string, object> { ["name"] = m.Name, ["mesh"] = meshes.Count - 1 };
                 if (skinned) meshNode["skin"] = 0;
@@ -1270,6 +1318,24 @@ namespace Nautilus2027.Formats.Home
             {
                 var jointIds = AddFbxSkeleton(scene, objects, conns, Id);
                 AddFbxSkin(scene, meshIds, jointIds, objects, conns, Id);
+            }
+            foreach (var (m, geo, _) in meshIds)
+            {
+                if (m.Shapes.Count == 0) continue;
+                long bs = Id();
+                objects.Add(N("Deformer", Ps(L_(bs), S(Cls(m.Name, "Deformer")), S("BlendShape")), Ns(N("Version", Ps(I(100))))));
+                conns.Add(N("C", Ps(S("OO"), L_(bs), L_(geo))));
+                foreach (var s in m.Shapes)
+                {
+                    long ch = Id(), sg = Id();
+                    objects.Add(N("Geometry", Ps(L_(sg), S(Cls(s.Name, "Geometry")), S("Shape")), Ns(
+                        N("Version", Ps(I(100))), N("Indexes", Ps(AI((int[])s.Vertices.Clone()))), N("Vertices", Ps(AD(s.Offsets.Select(x => (double)x).ToArray()))),
+                        N("Normals", Ps(AD(new double[s.Offsets.Length]))))));
+                    objects.Add(N("Deformer", Ps(L_(ch), S(Cls(s.Name, "SubDeformer")), S("BlendShapeChannel")), Ns(
+                        N("Version", Ps(I(100))), N("DeformPercent", Ps(D(0))), N("FullWeights", Ps(AD(new double[] { 100 }))))));
+                    conns.Add(N("C", Ps(S("OO"), L_(ch), L_(bs))));
+                    conns.Add(N("C", Ps(S("OO"), L_(sg), L_(ch))));
+                }
             }
             int Count(string t) => objects.Count(o => o.Name == t);
             var defChildren = new List<FNode> { N("Version", Ps(I(100))), N("Count", Ps(I(1 + objects.Count))), N("ObjectType", Ps(S("GlobalSettings")), Ns(N("Count", Ps(I(1))))) };

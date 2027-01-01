@@ -3,7 +3,6 @@
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -216,7 +215,7 @@ namespace Nautilus2027.Unluac
   
   
     protected void parse_tail(ByteBuffer buffer, BHeader header, LHeaderParseState s) {
-      for(int i = 0; i < luacTail.Length; i++) {
+      for(int i = 0; i < luacTail.Length; i++) { UnluacAbort.Check();
         if(buffer.get() != luacTail[i]) {
           throw new InvalidOperationException("The input file does not have the header tail of a valid Lua file (it may be corrupted).");
         }

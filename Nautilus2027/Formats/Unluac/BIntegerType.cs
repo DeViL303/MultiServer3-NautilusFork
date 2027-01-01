@@ -2,9 +2,7 @@
 // Copyright (c) 2011-2020 tehtmi, with portions Copyright (c) 2014 Thomas Klaeger. MIT licence: see LICENSE-unluac.txt.
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
-using System.Collections.Generic;
 using System.Numerics;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -66,7 +64,7 @@ namespace Nautilus2027.Unluac
           start = intSize - 1;
           delta = -1;
         }
-        for(int i = start; i >= 0 && i < intSize; i += delta) {
+        for(int i = start; i >= 0 && i < intSize; i += delta) { UnluacAbort.Check();
           bytes[i] = unchecked((byte) buffer.get());
         }
         if(signed) {
@@ -102,7 +100,7 @@ namespace Nautilus2027.Unluac
     public override BInteger parse(ByteBuffer buffer, BHeader header) {
       long x = 0;
       sbyte b;
-      do {
+      do { UnluacAbort.Check();
         b = buffer.get();
         x = (x << 7) | (long)(b & 0x7F);
       } while((b & 0x80) == 0);

@@ -24,7 +24,7 @@ namespace Nautilus2027.Formats.Home
         {
             if (m.Meshes.Count == 0) throw new InvalidDataException("the model has no meshes");
             uint blendIdx = HmCore.HashName("IN.blendIndices"), blendW = HmCore.HashName("IN.blendWeights");
-            if (m.Skeleton != 0 || m.Meshes.Any(me => me.HasDeformers || me.Fields.Any(f => f.Name == blendIdx || f.Name == blendW)))
+            if (m.Skeleton != 0 || m.Meshes.Any(me => me.HasDeformers || me.Shapes.Count > 0 || me.Fields.Any(f => f.Name == blendIdx || f.Name == blendW)))
                 throw new NotSupportedException("The old (MR04) model type is written for static models only: this model is skinned (or has blend shapes / cloth), which the old type stores in separate skinning records that this converter doesn't write. Use an HM version (1.01 - 1.04) for it.");
             for (int i = 0; i < m.Meshes.Count; i++)
             {

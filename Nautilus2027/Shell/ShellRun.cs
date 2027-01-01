@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -17,18 +18,19 @@ namespace Nautilus2027
     /// Everything a right-click job makes goes next to the file (or folder) it was started on, never to the Output folders:
     ///  - as soon as the job is asked for, an empty placeholder (0-byte file, or empty folder) with the expected output name is
     ///    put next to the input, so something appears straight away (<see cref="CreatePlaceholders"/>);
-    ///  - every tool writes into a hidden staging folder beside the input (<see cref="Staged"/>): the converters are given it
-    ///    as their output folder (<see cref="OutputFor"/>), the older tools have their tab's Output folders pointed at it;
+    ///  - every tool writes into a staging folder in Nautilus's own Temp folder (<see cref="AppTemp"/>, never beside the
+    ///    input: v1.38) (<see cref="Staged"/>): the converters are given it as their output folder (<see cref="OutputFor"/>),
+    ///    the older tools have their tab's Output folders pointed at it;
     ///  - what was made is then moved next to the input, replacing its placeholder; placeholders nothing was made for are
-    ///    deleted (<see cref="RemovePlaceholders"/>).
-    /// Right-click jobs never overwrite an existing file: an output that would replace one gets _01, _02... added (with "Skip"
-    /// chosen in Settings it is dropped instead).
+    ///    deleted (<see cref="RemovePlaceholders"/>); the staging folder is deleted.
+    /// Right-click jobs never overwrite anything: an output (file or folder) whose name is taken gets " (1)", " (2)"... added
+    /// (v1.38: always, whatever Settings says for the tabs).
     /// </summary>
     internal static class ShellRun
     {
         private static MainWindow Main => MainWindow.Instance;
 
-        /// <summary>Prefix of the staging folders made beside the inputs (skipped when searching folders).</summary>
+        /// <summary>Prefix of the staging folders older versions made beside the inputs (still skipped when searching folders).</summary>
         public const string StagingPrefix = ".nautilus_";
 
         /// <summary>The folder a file (or folder) is in: where a right-click job's output goes.</summary>
@@ -90,6 +92,15 @@ namespace Nautilus2027
         /// <summary>Everything saved next to the inputs by the current menu entry.</summary>
         public static List<string> Made { get; } = new List<string>();
 
+        // 1.40: goes up whenever a running job shows a sign of life (a log line, a step, a new list); the right-click worker's
+        // watchdog (ShellHost) stops a job that shows none for a long time
+        private static long _activity;
+        public static long Activity => Interlocked.Read(ref _activity);
+        private static void Alive() => Interlocked.Increment(ref _activity);
+
+        /// <summary>Length of the running tool's log box (UI thread): a job that writes to it is alive.</summary>
+        public static int CurrentLogLength() { try { return _currentLog?.Text.Length ?? 0; } catch (Exception) { return 0; } }
+
         public static void BeginAction()
         {
             RunLog.Clear();
@@ -110,6 +121,7 @@ namespace Nautilus2027
         /// <summary>Puts exactly these files in a tool's list (replacing what was listed), as if they had been dropped on it.</summary>
         public static void SetList(TextBox list, IEnumerable<string> files)
         {
+            Alive();
             if (_currentLog != null) RunLog.AppendLine(_currentLog.Text);   // keep the log of the previous run
             _currentLog = list;
             list.Text = string.Join(Environment.NewLine, files);
@@ -119,9 +131,27 @@ namespace Nautilus2027
         /// <summary>Adds a line to a tool's list / log box.</summary>
         public static void Note(TextBox list, string line)
         {
+            Alive();
             if (list != null) LogBox.Line(list, line, log: true);
             else Main?.LogDebugInfo(line);
             if (list != null && !ReferenceEquals(list, _currentLog)) RunLog.AppendLine(line);
+        }
+
+        /// <summary>
+        /// A step of a running job: shown in the "Please wait" box while a right-click job runs (the tool's log box has the
+        /// line already). Safe from any thread.
+        /// </summary>
+        public static void Progress(string line)
+        {
+            Alive();
+            try
+            {
+                var app = Application.Current;
+                if (app == null || string.IsNullOrEmpty(line)) return;
+                if (app.Dispatcher.CheckAccess()) ShellPopup.Step(line);
+                else app.Dispatcher.BeginInvoke(new Action(() => ShellPopup.Step(line)));
+            }
+            catch (Exception) { }
         }
 
         /// <summary>All elements of a type under <paramref name="root"/> (logical tree, so tabs never shown work too).</summary>
@@ -194,7 +224,8 @@ namespace Nautilus2027
                 try
                 {
                     string p = Full(o.Path);
-                    if (File.Exists(p) || Directory.Exists(p)) continue;
+                    if (IsPlaceholder(p)) continue;
+                    if (File.Exists(p) || Directory.Exists(p)) p = o.Folder ? UniqueDirectory(p) : UniqueFile(p);   // the name the output will get
                     if (o.Folder) Directory.CreateDirectory(p);
                     else using (File.Create(p)) { }
                     Placeholders[p] = action.Id;
@@ -257,15 +288,11 @@ namespace Nautilus2027
         public static async Task Staged(string tabKey, string destDir, Func<Task> job, Func<string, List<string>> moveOut, TextBox log)
         {
             destDir = Full(destDir);
-            string staging = Path.Combine(destDir, StagingPrefix + Guid.NewGuid().ToString("N").Substring(0, 8));
-            try
-            {
-                Directory.CreateDirectory(staging);
-                try { File.SetAttributes(staging, File.GetAttributes(staging) | FileAttributes.Hidden); } catch (Exception) { }
-            }
+            string staging;
+            try { staging = AppTemp.NewFolder("job"); }
             catch (Exception ex)
             {
-                Note(log, $"-- ERROR: can't write to {destDir}: {ex.Message}");
+                Note(log, $"-- ERROR: can't make a temp folder in {AppTemp.Root}: {ex.Message}");
                 return;
             }
 
@@ -297,21 +324,22 @@ namespace Nautilus2027
 
             try
             {
-                if (Directory.Exists(staging))
+                if (Directory.Exists(staging) && Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories).Any())
                 {
-                    if (!Directory.EnumerateFileSystemEntries(staging).Any())
-                        Directory.Delete(staging);
-                    else
-                    {
-                        // something couldn't be moved: keep it where the user can see it
-                        string kept = UniqueDirectory(Path.Combine(destDir, "Nautilus_leftover"));
-                        File.SetAttributes(staging, File.GetAttributes(staging) & ~FileAttributes.Hidden);
-                        Directory.Move(staging, kept);
-                        Note(log, $"-- ERROR: some output couldn't be moved next to the input and was left in {kept}");
-                    }
+                    // output that couldn't be moved next to the input: kept in Nautilus's Temp\Kept, never next to the input
+                    Directory.CreateDirectory(AppTemp.KeptRoot);
+                    string kept = UniqueDirectory(Path.Combine(AppTemp.KeptRoot, Path.GetFileName(destDir) + "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss")));
+                    MoveDirectoryAnywhere(staging, kept);
+                    Note(log, $"-- ERROR: some output couldn't be moved next to the input; it was kept in {kept}");
                 }
             }
-            catch (Exception ex) { Main.LogDebugInfo($"Right-click menu: could not tidy {staging}: {ex.Message}"); }
+            catch (Exception ex)
+            {
+                // never delete output: it stays in the job's temp folder (cleaned only once it is a day old)
+                Note(log, $"-- ERROR: some output couldn't be moved next to the input; it is in {staging} ({ex.Message})");
+                return;
+            }
+            AppTemp.Delete(staging);
         }
 
         /// <summary>
@@ -341,16 +369,14 @@ namespace Nautilus2027
         }
 
         /// <summary>
-        /// After unpacking <paramref name="archive"/>: the mapped folder(s) (in staging\Complete) go next to the archive. A folder
-        /// named just like the archive gets its type added (foo.sdat -> foo_sdat), so it can't clash with the folder the
-        /// archive was made from; folders the mapper named (UUID_T035, Scene$name_T037...) keep their name so they repack right.
+        /// Extract Here / Extract to... (v1.38): after extracting <paramref name="archive"/> into <paramref name="staging"/>, all of
+        /// it goes into ONE folder in <paramref name="destDir"/> named like the archive (foo.sdat -> foo; a taken name gets
+        /// " (1)", " (2)"...). The mapped folder(s) the mapper left in staging\Complete (and anything else it made) are used:
+        /// one folder becomes the archive's folder itself; several (inner archives) go inside it. Reports go inside too.
         /// </summary>
-        public static List<string> MoveOutUnpacked(string staging, string archive)
+        public static List<string> MoveOutExtracted(string staging, string destDir, string archive)
         {
-            string destDir = BesideInput(archive);
-            string stem = Path.GetFileNameWithoutExtension(archive);
             string complete = Path.Combine(staging, "Complete");
-
             var folders = new List<string>();
             var loose = new List<string>();
             if (Directory.Exists(complete))
@@ -359,84 +385,138 @@ namespace Nautilus2027
                 loose.AddRange(Directory.GetFiles(complete));
             }
             folders.AddRange(Directory.GetDirectories(staging).Where(d => !string.Equals(Path.GetFileName(d), "Complete", StringComparison.OrdinalIgnoreCase)));
-            // the unpacker works on a copy of a BAR / SHARC in its output folder: that copy is not output
-            loose.AddRange(Directory.GetFiles(staging).Where(f => !string.Equals(Path.GetFileName(f), Path.GetFileName(archive), StringComparison.OrdinalIgnoreCase)));
-
-            var made = new List<string>();
-            foreach (string d in folders)
+            foreach (string f in Directory.GetFiles(staging))
             {
-                if (!Directory.EnumerateFileSystemEntries(d).Any()) { TryDeleteDir(d); continue; }
-                string name = Path.GetFileName(d);
-                string bare = name.EndsWith("_CHECK", StringComparison.OrdinalIgnoreCase) ? name.Substring(0, name.Length - 6) : name;
-                string check = name.Substring(bare.Length);
-                if (string.Equals(bare, stem, StringComparison.OrdinalIgnoreCase)) name = UnpackedName(archive) + check;
-                made.Add(MoveDirectory(d, Path.Combine(destDir, name)));
+                // not output: a copy of the BAR / SHARC (older unpackers), the decrypted .dat an SDAT is extracted from
+                string fn = Path.GetFileName(f);
+                if (string.Equals(fn, Path.GetFileName(archive), StringComparison.OrdinalIgnoreCase) ||
+                    (archive.EndsWith(".sdat", StringComparison.OrdinalIgnoreCase) &&
+                     string.Equals(fn, Path.GetFileNameWithoutExtension(archive) + ".dat", StringComparison.OrdinalIgnoreCase)))
+                {
+                    try { File.Delete(f); } catch (Exception) { }
+                }
+                else loose.Add(f);
             }
-
-            // reports and other loose files go inside the (first) unpacked folder
-            string into = made.FirstOrDefault(Directory.Exists) ?? destDir;
-            var inputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Full(archive) };
-            foreach (string f in loose)
-            {
-                string moved = MoveFile(f, Path.Combine(into, Path.GetFileName(f)), inputs, "_report");
-                if (moved != null && into == destDir) made.Add(moved);
-            }
+            var made = MoveOutAsFolder(destDir, ExtractedName(archive), folders, loose);
+            TryDeleteDir(complete);
             return made;
         }
 
-        /// <summary>Folder name an unpacked archive gets when the mapper keeps the archive's name: foo.sdat -> foo_sdat.</summary>
-        public static string UnpackedName(string archive) =>
-            Path.GetFileNameWithoutExtension(archive) + "_" + Path.GetExtension(archive).TrimStart('.').ToLowerInvariant();
+        /// <summary>
+        /// Puts what a job made into one folder named <paramref name="name"/> in <paramref name="destDir"/> (a taken name gets
+        /// " (1)"...): a single folder (with nothing else) is moved there as it is; otherwise a new folder holds the folders and
+        /// files. Empty folders are dropped. Returns the folder made (or nothing when the job made nothing).
+        /// </summary>
+        public static List<string> MoveOutAsFolder(string destDir, string name, IList<string> folders, IList<string> files)
+        {
+            var dirs = folders.Where(d => Directory.Exists(d) && Directory.EnumerateFileSystemEntries(d, "*", SearchOption.AllDirectories).Any(File.Exists)).ToList();
+            foreach (string d in folders.Except(dirs)) TryDeleteDir(d);
+            var loose = files.Where(File.Exists).ToList();
+            if (dirs.Count == 0 && loose.Count == 0) return new List<string>();
+
+            string target = Path.Combine(Full(destDir), name);
+            string made;
+            if (dirs.Count == 1) made = MoveDirectory(dirs[0], target);
+            else
+            {
+                made = UniqueDirectory(target);
+                Directory.CreateDirectory(made);
+                foreach (string d in dirs) MoveDirectoryAnywhere(d, UniqueDirectory(Path.Combine(made, Path.GetFileName(d))));
+            }
+            var none = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string f in loose) MoveFile(f, Path.Combine(made, Path.GetFileName(f)), none, null);
+            return new List<string> { made };
+        }
+
+        /// <summary>The folder an archive or bank is extracted into: its name without the extension (foo.sdat -> foo).</summary>
+        public static string ExtractedName(string file) => Path.GetFileNameWithoutExtension(Full(file));
 
         private static string MoveFile(string src, string target, HashSet<string> inputs, string clashSuffix)
         {
             if (inputs.Contains(Full(target)))
                 target = WithSuffix(target, string.IsNullOrEmpty(clashSuffix) ? "_out" : clashSuffix);   // never replace an input
             ClearPlaceholder(target);
-            if (File.Exists(target) || Directory.Exists(target))
-            {
-                if (Main._settings.FileOverwriteBehavior == OverwriteBehavior.Skip)
-                {
-                    Main.LogDebugInfo($"Right-click menu: skipped {Path.GetFileName(target)}: it already exists (Settings: Skip)");
-                    try { File.Delete(src); } catch (Exception) { }
-                    return null;
-                }
-                target = UniqueFile(target);
-            }
-            File.Move(src, target);
+            if (File.Exists(target) || Directory.Exists(target)) target = UniqueFile(target);   // never overwrite: NAME (1).ext ...
+            File.Move(src, target);   // works across drives (copy, then delete)
             return target;
         }
 
         private static string MoveDirectory(string src, string target)
         {
             ClearPlaceholder(target);
-            if (Directory.Exists(target) || File.Exists(target)) target = UniqueDirectory(target);
-            Directory.Move(src, target);
+            if (Directory.Exists(target) || File.Exists(target)) target = UniqueDirectory(target);   // never merge or overwrite: NAME (1) ...
+            MoveDirectoryAnywhere(src, target);
             return target;
+        }
+
+        /// <summary>
+        /// Directory.Move, or (another drive than Nautilus's Temp folder) a copy of everything followed by deleting the
+        /// source. <paramref name="target"/> must not exist.
+        /// </summary>
+        public static void MoveDirectoryAnywhere(string src, string target)
+        {
+            string a = Path.GetPathRoot(Path.GetFullPath(src)), b = Path.GetPathRoot(Path.GetFullPath(target));
+            if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase))
+            {
+                Directory.Move(src, target);
+                return;
+            }
+            CopyDirectory(src, target);
+            AppTemp.Delete(src);
+        }
+
+        private static void CopyDirectory(string src, string target)
+        {
+            Directory.CreateDirectory(target);
+            foreach (string f in Directory.GetFiles(src)) File.Copy(f, Path.Combine(target, Path.GetFileName(f)), false);
+            foreach (string d in Directory.GetDirectories(src)) CopyDirectory(d, Path.Combine(target, Path.GetFileName(d)));
         }
 
         private static string WithSuffix(string path, string suffix) =>
             Path.Combine(Path.GetDirectoryName(path) ?? "", Path.GetFileNameWithoutExtension(path) + suffix + Path.GetExtension(path));
 
-        /// <summary>name_01.ext, name_02.ext... (the converters' Rename style).</summary>
-        private static string UniqueFile(string path)
+        /// <summary>
+        /// A name nothing has yet: NAME (1).ext, NAME (2).ext... One of our own empty placeholders counts as free (it is
+        /// where this output was announced) and is removed so the output can take its place.
+        /// </summary>
+        internal static string UniqueFile(string path)
         {
-            string dir = Path.GetDirectoryName(path) ?? "", name = Path.GetFileNameWithoutExtension(path), ext = Path.GetExtension(path);
+            string dir = Path.GetDirectoryName(path) ?? "", file = Path.GetFileName(path);
+            // two-part extensions stay together: foo.bar.map -> foo (1).bar.map, next to foo (1).BAR
+            string ext = DoubleExtensions.FirstOrDefault(x => file.Length > x.Length && file.EndsWith(x, StringComparison.OrdinalIgnoreCase)) ?? Path.GetExtension(file);
+            ext = file.Substring(file.Length - ext.Length);
+            string name = file.Substring(0, file.Length - ext.Length);
             for (int i = 1; ; i++)
             {
-                string candidate = Path.Combine(dir, $"{name}_{i:D2}{ext}");
-                if (!File.Exists(candidate) && !Directory.Exists(candidate)) return candidate;
+                string candidate = Path.Combine(dir, $"{name} ({i}){ext}");
+                if (Free(candidate)) return candidate;
             }
         }
 
-        private static string UniqueDirectory(string path)
+        private static readonly string[] DoubleExtensions =
         {
-            if (!Directory.Exists(path) && !File.Exists(path)) return path;
+            ".bar.map", ".sdat.map", ".sharc.map", ".dat.map", ".bnk.json", ".atmos.json", ".cdata.json", ".efx.json", ".probe.json", ".rig.json", ".avtr.json",
+        };
+
+        /// <summary>A folder name nothing has yet: NAME (1), NAME (2)... (our own empty placeholders count as free).</summary>
+        internal static string UniqueDirectory(string path)
+        {
+            if (Free(path)) return path;
             for (int i = 1; ; i++)
             {
-                string candidate = $"{path}_{i:D2}";
-                if (!Directory.Exists(candidate) && !File.Exists(candidate)) return candidate;
+                string candidate = $"{path} ({i})";
+                if (Free(candidate)) return candidate;
             }
+        }
+
+        private static bool Free(string candidate)
+        {
+            if (IsPlaceholder(candidate))
+            {
+                ClearPlaceholder(candidate);
+                if (!File.Exists(candidate) && !Directory.Exists(candidate)) return true;
+            }
+            return !File.Exists(candidate) && !Directory.Exists(candidate);
         }
 
         private static void TryDeleteDir(string d)

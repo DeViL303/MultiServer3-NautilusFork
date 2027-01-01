@@ -3,7 +3,6 @@
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -50,7 +49,7 @@ namespace Nautilus2027.Unluac
       JavaUtil.StableSort(entries);
       w.visitExpression(this);
       bool lastEntry = false;
-      foreach(Entry entry in entries) {
+      foreach(Entry entry in entries) { UnluacAbort.Check();
         entry.key.walk(w);
         if(!lastEntry) {
           entry.value.walk(w);
@@ -63,7 +62,7 @@ namespace Nautilus2027.Unluac
   
       public override int getConstantIndex() {
       int index = -1;
-      foreach(Entry entry in entries) {
+      foreach(Entry entry in entries) { UnluacAbort.Check();
         index = Math.Max(entry.key.getConstantIndex(), index);
         index = Math.Max(entry.value.getConstantIndex(), index);
       }
@@ -80,7 +79,7 @@ namespace Nautilus2027.Unluac
         //Console.WriteLine(" -- " + (isObject && entries.Count > 2));
         //Console.WriteLine(" -- " + (!isObject));
         if(!lineBreak) {
-          foreach(Entry entry in entries) {
+          foreach(Entry entry in entries) { UnluacAbort.Check();
             Expression value = entry.value;
             if(!(value.isBrief())) {
               lineBreak = true;
@@ -95,7 +94,7 @@ namespace Nautilus2027.Unluac
         }
         printEntry(d, 0, @out);
         if(!entries[0].value.isMultiple()) {
-          for(int index = 1; index < entries.Count; index++) {
+          for(int index = 1; index < entries.Count; index++) { UnluacAbort.Check();
             @out.print(",");
             if(lineBreak) {
               @out.println();

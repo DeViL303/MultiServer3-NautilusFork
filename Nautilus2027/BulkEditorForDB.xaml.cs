@@ -4,7 +4,6 @@ using System.Data.SQLite;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
-using SevenZip.Compression.LZ;
 
 namespace Nautilus2027
 {
@@ -184,6 +183,11 @@ namespace Nautilus2027
                 {
                     await connection.OpenAsync();
                     LogDebugInfo("SQLite connection opened successfully.");
+                    if (!MainWindow.HasObjectsColumn(connection, "ArchiveTimeStamp"))
+                    {
+                        MessageBox.Show("This catalogue has no ArchiveTimeStamp column, so there are no timestamps to set.", "Nothing to do", MessageBoxButton.OK, MessageBoxImage.Information);
+                        return;
+                    }
 
                     using (SQLiteTransaction transaction = connection.BeginTransaction())
                     {
@@ -230,6 +234,11 @@ namespace Nautilus2027
                 {
                     await connection.OpenAsync();
                     LogDebugInfo("SQLite connection opened successfully.");
+                    if (!MainWindow.HasOdcDigestColumn(connection))
+                    {
+                        MessageBox.Show("This catalogue has no OdcSha1Digest column, so there are no SHA1s to empty.", "Nothing to do", MessageBoxButton.OK, MessageBoxImage.Information);
+                        return;
+                    }
 
                     using (SQLiteTransaction transaction = connection.BeginTransaction())
                     {
@@ -262,6 +271,52 @@ namespace Nautilus2027
         }
 
 
+
+        // The OdcSha1Digest column: EBOOT v47 and later load SDC / ODC files without a SHA1 and work with or without
+        // the column, so it can go (78,000 x 20 random bytes that do not compress). Stock EBOOTs need it.
+        private async void RemoveSha1ColumnButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (MessageBox.Show("This takes the OdcSha1Digest column out of the Objects table, which makes the HCDB smaller.\n\n" +
+                                "Only EBOOT v47 and later can use a catalogue without it. Stock EBOOTs need the column (\"Add SHA1 Column Back\" puts an empty one back).\n\nRemove it?",
+                                "Remove SHA1 column", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            await ChangeSha1Column(remove: true);
+            _dbEditor.PopulateGridWithEntriesSafe(0, 25);
+        }
+
+        private async void AddSha1ColumnBackButton_Click(object sender, RoutedEventArgs e)
+        {
+            await ChangeSha1Column(remove: false);
+            _dbEditor.PopulateGridWithEntriesSafe(0, 25);
+        }
+
+        private async Task ChangeSha1Column(bool remove)
+        {
+            try
+            {
+                using (var connection = new SQLiteConnection($"Data Source={_sqlFilePath};Version=3;"))
+                {
+                    await connection.OpenAsync();
+                    bool has = MainWindow.HasOdcDigestColumn(connection);
+                    if (remove != has)
+                    {
+                        MessageBox.Show(remove ? "This catalogue has no OdcSha1Digest column already." : "This catalogue has the OdcSha1Digest column already.", "Nothing to do", MessageBoxButton.OK, MessageBoxImage.Information);
+                        return;
+                    }
+                    // SQLite 3.6.23 in the EBOOT reads the result: DROP / ADD COLUMN only rewrite the table's CREATE text and rows
+                    string sql = remove ? "ALTER TABLE Objects DROP COLUMN OdcSha1Digest" : "ALTER TABLE Objects ADD COLUMN OdcSha1Digest BLOB( 20 )";
+                    using (var command = new SQLiteCommand(sql, connection)) await command.ExecuteNonQueryAsync();
+                    using (var vacuum = new SQLiteCommand("VACUUM", connection)) await vacuum.ExecuteNonQueryAsync();
+                    string done = remove ? "OdcSha1Digest column removed (catalogue for EBOOT v47 and later)." : "Empty OdcSha1Digest column added back (stock EBOOTs need the digests filled in).";
+                    LogDebugInfo(done + " Database vacuumed.");
+                    MessageBox.Show(done, "Success", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogDebugInfo($"Error changing the SHA1 column: {ex.Message}");
+                MessageBox.Show($"Error changing the SHA1 column: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
 
         private async void RemoveAllMetaDataEntriesButton_Click(object sender, RoutedEventArgs e)
         {
@@ -888,6 +943,11 @@ namespace Nautilus2027
                 {
                     await connection.OpenAsync();
                     LogDebugInfo("SQLite connection opened successfully.");
+                    if (!MainWindow.HasObjectsColumn(connection, "Version"))
+                    {
+                        MessageBox.Show("This catalogue has no Version column, so there are no versions to set.", "Nothing to do", MessageBoxButton.OK, MessageBoxImage.Information);
+                        return;
+                    }
 
                     using (SQLiteTransaction transaction = connection.BeginTransaction())
                     {

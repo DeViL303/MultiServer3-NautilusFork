@@ -3,9 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Nautilus2027"
         xmlns:colorpicker="clr-namespace:ColorPicker;assembly=ColorPicker"
-        xmlns:xctk="http://schemas.xceed.com/wpf/xaml/toolkit"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
-        Title="Nautilus Toolset v1.35" Height="850" Width="1480" MaxHeight="850" MaxWidth="1480"
+        Title="Nautilus Toolset v1.40" Height="850" Width="1480" MaxHeight="850" MaxWidth="1480"
         ResizeMode="CanMinimize" WindowStyle="None" Background="#242424"
         BorderBrush="#000000"
                 BorderThickness="1">
@@ -152,10 +151,6 @@
                     <local:CheckerTab x:Name="CheckerTabView"/>
                 </TabItem>
 
-                
-                <TabItem Header="CDN Audit" Tag="CDNaudit" Visibility="Collapsed">
-                    <local:CdnAuditTab x:Name="CdnAuditTabView"/>
-                </TabItem>
 
 
                 <TabItem Header="Catalog" Tag="Catalogue">

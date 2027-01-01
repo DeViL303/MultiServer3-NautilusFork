@@ -68,6 +68,8 @@ namespace Nautilus2027.Formats.Home
         public int W60, W62, Material, Stride;
         public List<HomeMetaField> Fields = new List<HomeMetaField>();
         public bool HasDeformers;
+        /// <summary>How many blend shapes the element had (they are in the file as shape keys / morph targets).</summary>
+        public int BlendShapes;
         /// <summary>Original bounding sphere (kept when the geometry still fits inside it).</summary>
         public float[] Bound;
         /// <summary>Tangent w when it is the same for every vertex (otherwise _HOME_TANGENT_W carries it).</summary>
@@ -151,6 +153,7 @@ namespace Nautilus2027.Formats.Home
             Material = me.Material,
             Stride = me.Stride,
             HasDeformers = me.HasDeformers,
+            BlendShapes = me.Shapes.Count,
             Bound = me.Bound?.ToArray(),
             Fields = me.Fields.Select(f => new HomeMetaField { Name = f.Name, Offset = f.Offset, Type = f.Type, Count = f.Count, Normalised = f.Normalised }).ToList(),
         };
@@ -375,11 +378,15 @@ namespace Nautilus2027.Formats.Home
                 indices = HmCore.Stripify(tris);
             }
             uint flags = meta.Flags;
+            bool skinned = fields.Any(f => f.Name == HmSkinning.HBlendIndices);
             if (meta.HasDeformers)
             {
-                flags &= ~1u;
-                log.Add($"{label}: skinning / blend shape data isn't carried through; written as a static element");
+                if (!skinned) flags &= ~1u;   // the weights are in the vertices, so a skinned element stays one
+                log.Add($"{label}: its cloth or other deformer data isn't carried through");
             }
+            var shapes = skinned ? HmBlendShapes.ForElement(part.Shapes, null, n) : new List<HmBlendShape>();
+            if (meta.BlendShapes > 0 && shapes.Count == 0) log.Add($"{label}: the original has {meta.BlendShapes} blend shape(s), but the file has none; they are gone from the new model");
+            if (!skinned && part.Shapes != null && part.Shapes.Count > 0) log.Add($"blend shapes left out: {label} (it has no bones; Home only has blend shapes on models with bones)");
             return new HmMesh
             {
                 Name = meta.NameHash != 0 ? meta.NameHash : HmCore.HashName(label),
@@ -394,6 +401,7 @@ namespace Nautilus2027.Formats.Home
                 Bound = KeepOrCompute(meta.Bound, new HashSet<int>(indices).Select(i => part.P[i]).ToList()),
                 W60 = (ushort)meta.W60,
                 W62 = (ushort)meta.W62,
+                Shapes = shapes,
             };
         }
 

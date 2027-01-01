@@ -76,6 +76,23 @@ namespace Nautilus2027.Formats
             }
         }
 
+        private static Clip Make(byte[] ani)
+        {
+            var a = HmAnimation.Read(ani);
+            var c = new Clip { Duration = Math.Max(0.05f, a.Duration) };
+            foreach (var i in a.Items) c.Items[i.Hash] = i;
+            return c;
+        }
+
+        private int _put;
+        /// <summary>Takes in a clip that isn't the game's own, for the preview, and gives the name to use for it.</summary>
+        public string Put(byte[] ani)
+        {
+            if (ani == null) return null;
+            var c = Make(ani);
+            lock (_clips) { string name = "~" + ++_put % 200; _clips[name] = c; return name; }
+        }
+
         /// <summary>A clip by its file name without .ANI, or null.</summary>
         public Clip Get(string name)
         {
@@ -86,12 +103,7 @@ namespace Nautilus2027.Formats
                 try
                 {
                     byte[] d = Read(name + ".ANI");
-                    if (d != null)
-                    {
-                        var a = HmAnimation.Read(d);
-                        c = new Clip { Duration = Math.Max(0.05f, a.Duration) };
-                        foreach (var i in a.Items) c.Items[i.Hash] = i;
-                    }
+                    if (d != null) c = Make(d);
                 }
                 catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException) { DebugLog.Error("Avatar animations", name, ex); }
                 return _clips[name] = c;

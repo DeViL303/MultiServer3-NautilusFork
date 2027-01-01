@@ -2,8 +2,6 @@
 // Copyright (c) 2011-2020 tehtmi, with portions Copyright (c) 2014 Thomas Klaeger. MIT licence: see LICENSE-unluac.txt.
 // Ported for Nautilus; behaviour must stay byte-identical to the Java original (see the differential tests).
 using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace Nautilus2027.Unluac
 {
@@ -59,7 +57,7 @@ namespace Nautilus2027.Unluac
 
     private void start() {
       if(position == 0) {
-        for(int i = indentationLevel; i != 0; i--) {
+        for(int i = indentationLevel; i != 0; i--) { UnluacAbort.Check();
           @out.print(" ");
           position++;
         }
@@ -75,7 +73,7 @@ namespace Nautilus2027.Unluac
 
     public void print(string s) {
       start();
-      for(int i = 0; i < s.Length; i++) {
+      for(int i = 0; i < s.Length; i++) { UnluacAbort.Check();
         @out.print(unchecked((sbyte) s[i]));
       }
       position += s.Length;

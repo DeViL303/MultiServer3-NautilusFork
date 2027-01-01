@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
-using System.Text;
 
 // Detailed debug log for the format tools (MDL / HKX, ANI / SKN, ATMOS / CDATA, EFX / PROBE, AGF / RIG, BNK). Written only
 // when "Enable Debug Logs" is on in Settings: the main window plugs its LogDebugInfo in here at start-up (logs\debug.log).

@@ -161,6 +161,7 @@ namespace Nautilus2027.Formats.Home
                 return ("glass", "see-through material (alpha " + gm.BaseColor[3].ToString("0.00", CultureInfo.InvariantCulture) + ")");
             if (stats == null) return (gm.AlphaMode == "MASK" ? "alphatest" : "default", "no colour texture alpha");
             if (stats.LowFrac < 0.02) return ("default", "texture alpha is (almost) fully opaque");
+            if (System.Text.RegularExpressions.Regex.IsMatch(gm.Name ?? "", "hair|lash|brow|beard|fringe|bangs", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return ("alphatest", "hair with transparent areas (cut-out)");
             if (stats.DarkWhereClear < 40 && stats.Corr > 0.5) return ("emissive", "black where transparent, alpha follows brightness (glow overlay)");
             return ("alphatest", "texture has transparent areas (cut-out)");
         }
@@ -343,6 +344,7 @@ namespace Nautilus2027.Formats.Home
             bool anySkin = false;
             int skinnedParts = 0;
             var skinDropped = new List<string>();
+            var shapesDropped = new List<string>();
             bool upZ = s.UpAxis == "z";
             foreach (var part in pl.Parts)
             {
@@ -353,17 +355,24 @@ namespace Nautilus2027.Formats.Home
                 if (N != null && N.Count < P.Count) N = null;
                 var tris = part.Tris.Where(t => t[0] >= 0 && t[1] >= 0 && t[2] >= 0 && t[0] < P.Count && t[1] < P.Count && t[2] < P.Count).ToList();
                 if (s.FlipWinding) tris = tris.Select(t => new[] { t[0], t[2], t[1] }).ToList();
-                // skin weights stay on the vertices only while the vertex list is unchanged and the mesh isn't rescaled
-                HmSkin skin = null;
-                if (part.Skin != null && pl.SkeletonKey != 0 && part.Skin.J.Count == P.Count && part.Skin.W.Count == P.Count)
+                // a file without normals gets them, which can split vertices: from says which one of the file each came from
+                int inFile = P.Count; List<int> from = null;
+                if (N == null)
                 {
-                    if (N == null) skinDropped.Add(part.Name + " (no normals in the file)");
-                    else if (upZ || Math.Abs(s.Scale - 1) > 1e-9) skinDropped.Add(part.Name + " (scaled / re-axed, so it would no longer fit the skeleton)");
+                    SmoothNormals(P, tris, cosLim, U, out var P2, out var U2, out var N2, out var T2, out from);
+                    P = P2; U = U2; N = N2; tris = T2;
+                }
+                // skin weights don't fit any more when the mesh is rescaled
+                HmSkin skin = null;
+                if (part.Skin != null && pl.SkeletonKey != 0 && part.Skin.J.Count == inFile && part.Skin.W.Count == inFile)
+                {
+                    if (upZ || Math.Abs(s.Scale - 1) > 1e-9) skinDropped.Add(part.Name + " (scaled / re-axed, so it would no longer fit the skeleton)");
                     else
                     {
                         skin = new HmSkin();
-                        for (int v = 0; v < P.Count; v++)
+                        for (int i = 0; i < P.Count; i++)
                         {
+                            int v = from == null ? i : from[i];
                             var w = part.Skin.W[v].Take(4).Concat(Enumerable.Repeat(0.0, 4)).Take(4).Select(x => Math.Max(0, x)).ToArray();
                             var j = part.Skin.J[v].Take(4).Concat(Enumerable.Repeat(0, 4)).Take(4).Select(x => Math.Max(0, Math.Min(255, x))).ToArray();
                             double sum = w.Sum();
@@ -374,10 +383,19 @@ namespace Nautilus2027.Formats.Home
                         }
                     }
                 }
-                if (N == null)
+                List<SourceShape> shapes = null;
+                if (part.Shapes != null && part.Shapes.Count > 0)
                 {
-                    SmoothNormals(P, tris, cosLim, U, out var P2, out var U2, out var N2, out var T2);
-                    P = P2; U = U2; N = N2; tris = T2;
+                    // Home's own models only have blend shapes on skinned meshes
+                    if (skin == null) shapesDropped.Add(part.Name + (part.Skin == null ? " (it has no bones; Home only has blend shapes on models with bones)" : " (its skin weights could not be used)"));
+                    else if (from == null) shapes = part.Shapes;
+                    else
+                        shapes = part.Shapes.Select(x =>
+                        {
+                            var y = new SourceShape { Name = x.Name };
+                            for (int i = 0; i < from.Count; i++) if (x.Offsets.TryGetValue(from[i], out var o)) y.Offsets[i] = o;
+                            return y;
+                        }).ToList();
                 }
                 // winding that disagrees with the normals (common on double-sided cards): follow the normals
                 int bad = 0, clear = 0;
@@ -412,7 +430,7 @@ namespace Nautilus2027.Formats.Home
                 if (part.Skin != null && skin == null) anySkin = true;
                 if (tris.Count == 0) continue;
                 if (skin != null) skinnedParts++;
-                var meshes = HmCore.BuildMeshes(P, U, N, tris, new HmBuildOptions { Material = matIndex[part.Material], Name = part.Name, Version = s.Version, Skin = skin });
+                var meshes = HmCore.BuildMeshes(P, U, N, tris, new HmBuildOptions { Material = matIndex[part.Material], Name = part.Name, Version = s.Version, Skin = skin, Shapes = shapes });
                 model.Meshes.AddRange(meshes);
                 for (int k = 0; k < meshes.Count; k++) res.MeshNames.Add(meshes.Count > 1 ? part.Name + "_" + (k + 1) : part.Name);
             }
@@ -426,6 +444,9 @@ namespace Nautilus2027.Formats.Home
                 if (pl.SkeletonJoints > 256) log.Add("the skeleton has more than 256 joints; Home joint indices are one byte, so joints past 255 can't be used");
             }
             foreach (var d in skinDropped) log.Add("rigged part converted as static: " + d);
+            foreach (var d in shapesDropped) log.Add("blend shapes left out: " + d);
+            HmFaceShapes.Arrange(model, res.MeshNames, log);
+            HmFaceShapes.Report(model, log);
             if (anySkin && skinnedParts == 0 && skinDropped.Count == 0) log.Add("the model is rigged; it was converted as a static model in its bind pose");
             if (s.Version < 0x0104)
             {
@@ -498,7 +519,7 @@ namespace Nautilus2027.Formats.Home
 
         /// <summary>Normals for sources without them (angle-limited smoothing). Splits vertices per corner.</summary>
         private static void SmoothNormals(List<V3> P, List<int[]> tris, double cosLim, List<V2> U,
-            out List<V3> P2, out List<V2> U2, out List<V3> N2, out List<int[]> T2)
+            out List<V3> P2, out List<V2> U2, out List<V3> N2, out List<int[]> T2, out List<int> from)
         {
             (long, long, long) Key(V3 v) => ((long)HmCore.JsRound(v.X * 1e5), (long)HmCore.JsRound(v.Y * 1e5), (long)HmCore.JsRound(v.Z * 1e5));
             var fn = tris.Select(t => V3.Cross(P[t[1]] - P[t[0]], P[t[2]] - P[t[0]])).ToList();
@@ -514,7 +535,7 @@ namespace Nautilus2027.Formats.Home
             var p2 = new List<V3>();
             var u2 = new List<V2>();
             var n2 = new List<V3>();
-            var t2 = new List<int[]>();
+            var t2 = new List<int[]>(); var was = new List<int>();
             var lut = new Dictionary<(int, long, long, long), int>();
             for (int f = 0; f < tris.Count; f++)
             {
@@ -532,7 +553,7 @@ namespace Nautilus2027.Formats.Home
                     {
                         idx = p2.Count;
                         lut[k] = idx;
-                        p2.Add(P[v]);
+                        p2.Add(P[v]); was.Add(v);
                         u2.Add(U[v]);
                         n2.Add(n);
                     }
@@ -540,7 +561,7 @@ namespace Nautilus2027.Formats.Home
                 }
                 t2.Add(nt);
             }
-            P2 = p2; U2 = u2; N2 = n2; T2 = t2;
+            P2 = p2; U2 = u2; N2 = n2; T2 = t2; from = was;
         }
     }
 }

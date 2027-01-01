@@ -80,23 +80,6 @@ namespace EndianTools
         }
 
         /// <summary>
-        /// Reverse the endianess of a given long.
-        /// <para>change l'endianess d'un long.</para>
-        /// </summary>
-        /// <param name="dataIn">The long to endian-swap.</param>
-        /// <returns>A long.</returns>
-        public static long ReverseLong(long dataIn)
-        {
-#if NET5_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER
-            return BinaryPrimitives.ReverseEndianness(dataIn);
-#else
-            byte[] bytes = BitConverter.GetBytes(dataIn);
-            Array.Reverse(bytes);
-            return BitConverter.ToInt64(bytes, 0);
-#endif
-        }
-
-        /// <summary>
         /// Reverse the endianess of a given ulong.
         /// <para>change l'endianess d'un ulong.</para>
         /// </summary>
@@ -115,49 +98,6 @@ namespace EndianTools
                  | (0x0000FF0000000000) & (dataIn << 24)
                  | (0x00FF000000000000) & (dataIn << 40)
                  | (0xFF00000000000000) & (dataIn << 56);
-#endif
-        }
-
-        /// <summary>
-        /// Reverse the endianess of a given double.
-        /// <para>change l'endianess d'un double.</para>
-        /// </summary>
-        /// <param name="dataIn">The double to endian-swap.</param>
-        /// <returns>A double.</returns>
-        public static double ReverseDouble(double dataIn)
-        {
-            byte[] bytes = BitConverter.GetBytes(dataIn);
-            Array.Reverse(bytes);
-            return BitConverter.ToDouble(bytes, 0);
-        }
-
-        /// <summary>
-        /// Reverse the endianess of a given float.
-        /// <para>change l'endianess d'un float.</para>
-        /// </summary>
-        /// <param name="dataIn">The float to endian-swap.</param>
-        /// <returns>A float.</returns>
-        public static float ReverseFloat(float dataIn)
-        {
-            byte[] bytes = BitConverter.GetBytes(dataIn);
-            Array.Reverse(bytes);
-            return BitConverter.ToSingle(bytes, 0);
-        }
-
-        /// <summary>
-        /// Reverse the endianess of a given short.
-        /// <para>change l'endianess d'un short.</para>
-        /// </summary>
-        /// <param name="dataIn">The short to endian-swap.</param>
-        /// <returns>A short.</returns>
-        public static short ReverseShort(short dataIn)
-        {
-#if NET5_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER
-            return BinaryPrimitives.ReverseEndianness(dataIn);
-#else
-            byte[] bytes = BitConverter.GetBytes(dataIn);
-            Array.Reverse(bytes);
-            return BitConverter.ToInt16(bytes, 0);
 #endif
         }
 
