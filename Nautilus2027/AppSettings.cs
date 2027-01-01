@@ -104,6 +104,13 @@ namespace Nautilus2027
         /// <summary>Interface size in percent (0 = automatic: smaller on high-DPI screens such as 4K at 200% or more).</summary>
         public int UiScalePercent { get; set; }
 
+        /// <summary>Tabs unticked in Settings (TabItem.Tag values, comma-separated), or empty. The hidden ones are
+        /// saved, not the shown ones, so a tab added in a later version shows up by itself.</summary>
+        public string HiddenTabs { get; set; } = "";
+
+        /// <summary>The tabs in the order set by dragging them in Settings (TabItem.Tag values, comma-separated), or empty for the normal order.</summary>
+        public string TabOrder { get; set; } = "";
+
         /// <summary>True once the "add Explorer right-click menu?" question has been answered (or the menu was set up).</summary>
         public bool ShellMenuPromptShown { get; set; }
 

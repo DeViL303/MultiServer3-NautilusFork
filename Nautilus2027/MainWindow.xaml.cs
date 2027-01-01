@@ -73,6 +73,8 @@ namespace Nautilus2027
             // right-click > Nautilus Tools > Edit in Nautilus on an .AVTR
             if (ShellHost.AvatarToEdit != null)
             {
+                // asked for by name, so shown even when it is hidden in Settings
+                foreach (TabItem tab in ListedTabs().Where(t => ReferenceEquals(t.Content, AvatarTabView))) tab.Visibility = Visibility.Visible;
                 SelectLastUsedTab(RememberLastTabUsed.AvatarTool);
                 this.ContentRendered += (s, e) => AvatarTabView.OpenFile(ShellHost.AvatarToEdit);
             }
@@ -114,6 +116,7 @@ namespace Nautilus2027
 
         private void TabControl_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (_movingTabs) return;   // not the user picking a tab
             if (e.Source is TabControl && e.AddedItems.Count > 0)
             {
                 // Assuming each TabItem's Tag property is set to the corresponding enum value

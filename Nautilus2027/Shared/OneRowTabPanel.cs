@@ -29,11 +29,12 @@ namespace Nautilus2027
             var tabs = Shown();
             if (tabs.Count == 0) return new Size(0, 0);
 
-            double scale = ScaleOf(tabs[0]), width = tabs.Sum(t => t.DesiredSize.Width), room = available.Width;
+            double width = tabs.Sum(t => t.DesiredSize.Width), room = available.Width;
             if (double.IsInfinity(room)) return new Size(width, tabs.Max(t => t.DesiredSize.Height));
 
-            double natural = width / scale, wanted = natural <= room ? 1 : Math.Floor(room / natural * 1000) / 1000;
-            if (Math.Abs(wanted - scale) > 0.0005)
+            // each tab by its own scale: one that was hidden (in Settings) still has the scale of when it was last shown
+            double natural = tabs.Sum(t => t.DesiredSize.Width / ScaleOf(t)), wanted = natural <= room ? 1 : Math.Floor(room / natural * 1000) / 1000;
+            if (tabs.Any(t => Math.Abs(wanted - ScaleOf(t)) > 0.0005))
             {
                 foreach (UIElement t in tabs)
                 {

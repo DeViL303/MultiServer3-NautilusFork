@@ -32,9 +32,10 @@
         </Grid.RowDefinitions>
     <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
         <StackPanel Background="#242424">
-            <!-- Output folders: one per tab; each tool writes to its own folder inside it (rows built in SettingsTab.xaml.cs) -->
-            <TextBlock Text="Output folders (one per tab; each tool of the tab writes into its own folder inside it)" Foreground="#A0A0A0" Margin="10,8,5,2"/>
-            <StackPanel x:Name="OutputFoldersPanel"/>
+            <!-- One row per tab: shown or not, its place in the tab row, and its output folder; each tool writes to its own folder inside it
+                 (rows built in SettingsTab.xaml.cs) -->
+            <TextBlock Text="Tabs and output folders (untick a tab to hide it, drag a row up or down to move its tab; each tool of a tab writes into its own folder inside the tab's folder)" Foreground="#A0A0A0" Margin="10,4,5,2"/>
+            <StackPanel x:Name="OutputFoldersPanel" MouseMove="TabRows_MouseMove" MouseLeftButtonUp="TabRows_MouseLeftButtonUp" LostMouseCapture="TabRows_LostMouseCapture"/>
 
             <StackPanel Orientation="Horizontal" Margin="5,5,5,8">
                 <TextBlock Text="Enable Debug Logs:" Foreground="White" VerticalAlignment="Center" Width="160" Margin="0,0,5,0"/>
@@ -65,7 +66,7 @@
                 <Button Content="Set Up..." Cursor="Hand" Style="{StaticResource DarkModeButtonSmallStyle}" FontSize="14" Width="90" Click="ShellMenuButton_Click"
                         ToolTip="Add, change or remove the &quot;Nautilus Tools&quot; sub-menu that Windows Explorer shows when you right-click Home files and folders"/>
             </StackPanel>
-            <StackPanel Orientation="Horizontal" Height="0" Margin="5,5,5,8">
+            <StackPanel Orientation="Horizontal" Height="0" Margin="5,0">
                 <TextBlock Text="Show ALL Items:" Foreground="White" VerticalAlignment="Center" Width="163" Margin="0,0,2,0"/>
                 <CheckBox x:Name="ToggleSwitchLiteCatalogue" Style="{StaticResource ModernToggleSwitchStyle}" Checked="ToggleSwitchLiteCatalogue_Checked" Unchecked="ToggleSwitchLiteCatalogue_Checked"/>
             </StackPanel>
@@ -94,7 +95,7 @@
                                         </ControlTemplate>
                                     </ToggleButton.Template>
                                 </ToggleButton>
-                                <Popup Name="Popup" IsOpen="{Binding IsChecked, ElementName=DropDownToggle, Mode=TwoWay}" Placement="Right" VerticalOffset="-110" HorizontalOffset="30" PlacementTarget="{Binding ElementName=DropDownToggle}"  StaysOpen="False">
+                                <Popup Name="Popup" IsOpen="{Binding IsChecked, ElementName=DropDownToggle, Mode=TwoWay}" Placement="Right" VerticalOffset="-170" HorizontalOffset="120" PlacementTarget="{Binding ElementName=DropDownToggle}"  StaysOpen="False">
                                     <Border Name="DropDownBorder" BorderBrush="{Binding SelectedThemeColor, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" 
                 BorderThickness="1"  Background="#242424" MaxHeight="200" Margin="0" MaxWidth="200" >
                                         <colorpicker:StandardColorPicker x:Name="NewColorPicker" SelectedColor="{Binding ThemeColor, Mode=TwoWay}" Width="200" Height="380" ColorChanged="NewColorPicker_ColorChanged"/>
@@ -104,8 +105,12 @@
                         </ControlTemplate>
                     </ComboBox.Template>
                 </ComboBox>
+                <TextBlock Text="#" Foreground="#A0A0A0" FontSize="14" VerticalAlignment="Center" Margin="12,0,2,0"/>
+                <TextBox x:Name="ThemeHexBox" Style="{StaticResource SettingsTextBoxStyle}" Width="80" Height="22" Margin="0" Padding="4,0,0,0"
+                         FontFamily="Consolas" FontWeight="Bold" Foreground="White" VerticalContentAlignment="Center" VerticalAlignment="Center"
+                         CharacterCasing="Upper" MaxLength="7" TextChanged="ThemeHexBox_TextChanged" LostFocus="ThemeHexBox_LostFocus" KeyDown="ThemeHexBox_KeyDown"
+                         ToolTip="The theme colour as a hex code (RRGGBB). Type or paste your own, with or without the #; it is used as soon as all 6 digits are in"/>
             </StackPanel>
-
 
         </StackPanel>
     </ScrollViewer>

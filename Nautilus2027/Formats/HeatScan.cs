@@ -560,7 +560,7 @@ namespace Nautilus2027.Formats
         {
             var h = new SocketsHttpHandler { MaxConnectionsPerServer = Math.Clamp(parallel, 1, 32), AutomaticDecompression = DecompressionMethods.None, PooledConnectionLifetime = TimeSpan.FromMinutes(5) };
             var c = new HttpClient(h) { Timeout = TimeSpan.FromMinutes(5) };
-            c.DefaultRequestHeaders.UserAgent.ParseAdd("Nautilus-Toolset/1.40 (heat scan)");
+            c.DefaultRequestHeaders.UserAgent.ParseAdd("Nautilus-Toolset/1.41 (heat scan)");
             return c;
         }
 

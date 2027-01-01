@@ -1,5 +1,5 @@
 <h1 align="center">
-   Nautilus Toolset v1.40
+   Nautilus Toolset v1.41
 </h1>
 <h2 align="center">
    
@@ -1441,14 +1441,22 @@ Set your output paths and various other options here.
 
 At first boot, a settings.xml is created next to the exe. This also sets all output paths next to the exe in Output folder. 
 
+Tabs:
+- The list has a row for every tab except Settings, which can't be hidden and stays last.
+- Untick a tab to hide it from the tab row, tick it to bring it back. Hiding a tab only hides its button: its options and the Explorer right-click menu keep working.
+- Drag a row up or down (by its name or any empty part) to change the order of the tabs.
+
 Output Folders:
 - There is one output folder per tab, and each tool on that tab writes into its own folder inside it.
 - eg: Output/MDL_HKX/MDL/ for the Model Converter and Output/MDL_HKX/HKX/ for the Collision Converter.
-- Tabs that don't write files (SceneIDs, Path2Hash etc.) have no output folder.
+- Tabs that don't write files (SceneIDs, Path2Hash etc.) have no output folder, only a tick box.
 
 Interface Size:
 - Auto (default) makes the window smaller on high-DPI screens such as 4K at 200% or more, where Windows would otherwise show it very large.
 - Or choose a fixed size from 100% down to 50%.
+
+Theme Color:
+- Click the colour to open the colour picker, or type / paste a hex code (RRGGBB, with or without the #) in the box next to it.
 
 Debug Logs: If this is enabled you will find detailed logs of all operations performed in logs/debug.log next to the exe. 
 

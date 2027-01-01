@@ -44,7 +44,7 @@ namespace Nautilus2027.Formats
         private static HttpClient MakeHttp()
         {
             var h = new HttpClient(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All, PooledConnectionLifetime = TimeSpan.FromMinutes(10), ConnectTimeout = TimeSpan.FromSeconds(15), MaxConnectionsPerServer = 8 }) { Timeout = TimeSpan.FromMinutes(5) };
-            h.DefaultRequestHeaders.UserAgent.ParseAdd("Nautilus-Toolset/1.40");
+            h.DefaultRequestHeaders.UserAgent.ParseAdd("Nautilus-Toolset/1.41");
             return h;
         }
 

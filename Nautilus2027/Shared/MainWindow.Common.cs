@@ -52,6 +52,7 @@ namespace Nautilus2027
         private void ApplySettingsToUI()
         {
             // Each tab fills its own controls from the saved settings.
+            ApplyTabOrderAndHiding();   // before the Settings tab lists them and the last used tab is picked
             SettingsTabView.ApplySettings(_settings);
             SceneListTabView.ApplySettings(_settings);
             TssTabView.ApplySettings(_settings);
@@ -412,9 +413,70 @@ namespace Nautilus2027
             // out of step with the tab order, so some tabs reopened as a different tab.)
             var tab = MainTabControl.Items.OfType<TabItem>()
                 .FirstOrDefault(t => string.Equals(t.Tag?.ToString(), lastTabUsed.ToString(), StringComparison.Ordinal));
-            MainTabControl.SelectedIndex = tab != null && tab.Visibility == Visibility.Visible
-                ? MainTabControl.Items.IndexOf(tab)
-                : 0;
+            // a hidden (or unknown) tab: the first one that is shown. Settings can't be hidden, so there always is one
+            if (tab == null || tab.Visibility != Visibility.Visible)
+                tab = MainTabControl.Items.OfType<TabItem>().First(t => t.Visibility == Visibility.Visible);
+            MainTabControl.SelectedItem = tab;
+        }
+
+        // ------------------------------------------------------------------ hidden tabs and tab order (Settings)
+
+        private bool _movingTabs;   // the tab order is being changed: no tab was picked by the user
+
+        /// <summary>The tabs listed in Settings, in their current order: they can be hidden and moved. All but Settings itself,
+        /// which stays last and is needed to change them back.</summary>
+        internal System.Collections.Generic.List<TabItem> ListedTabs() =>
+            MainTabControl.Items.OfType<TabItem>().Where(t => !ReferenceEquals(t.Content, SettingsTabView)).ToList();
+
+        private static string[] SavedTabs(string tags) =>
+            (tags ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        private void ApplyTabOrderAndHiding()
+        {
+            var tabs = ListedTabs();
+            var hidden = SavedTabs(_settings.HiddenTabs);
+            foreach (TabItem tab in tabs)
+                tab.Visibility = hidden.Contains(tab.Tag?.ToString()) ? Visibility.Collapsed : Visibility.Visible;
+
+            var order = SavedTabs(_settings.TabOrder).Distinct().SelectMany(tag => tabs.Where(t => t.Tag?.ToString() == tag)).ToList();
+            if (order.Count == 0) return;
+            // a tab the saved order doesn't know (added in a later version) goes after the one it normally follows
+            for (int i = 0; i < tabs.Count; i++)
+                if (!order.Contains(tabs[i])) order.Insert(i == 0 ? 0 : order.IndexOf(tabs[i - 1]) + 1, tabs[i]);
+            MoveTabs(order);
+        }
+
+        private void MoveTabs(System.Collections.Generic.IReadOnlyList<TabItem> order)
+        {
+            _movingTabs = true;
+            try
+            {
+                // Settings is selected meanwhile: taking out the selected tab (or any, with none selected) would select another
+                MainTabControl.SelectedItem = MainTabControl.Items.OfType<TabItem>().First(t => ReferenceEquals(t.Content, SettingsTabView));
+                for (int i = 0; i < order.Count; i++)
+                {
+                    if (ReferenceEquals(MainTabControl.Items[i], order[i])) continue;
+                    MainTabControl.Items.Remove(order[i]);
+                    MainTabControl.Items.Insert(i, order[i]);
+                }
+            }
+            finally { _movingTabs = false; }
+        }
+
+        /// <summary>Shows or hides one tab and remembers it.</summary>
+        internal void SetTabShown(TabItem tab, bool shown)
+        {
+            tab.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+            _settings.HiddenTabs = string.Join(",", ListedTabs().Where(t => t.Visibility != Visibility.Visible).Select(t => t.Tag));
+            SettingsManager.SaveSettings(_settings);
+        }
+
+        /// <summary>Puts the listed tabs in this order (all of them, from the Settings tab) and remembers it.</summary>
+        internal void SetTabOrder(System.Collections.Generic.IReadOnlyList<TabItem> order)
+        {
+            MoveTabs(order);
+            _settings.TabOrder = string.Join(",", order.Select(t => t.Tag));
+            SettingsManager.SaveSettings(_settings);
         }
 
 
